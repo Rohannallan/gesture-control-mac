@@ -44,9 +44,15 @@ MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
 # but more amplified jitter.
 ACTIVE_REGION = (0.075, 0.075, 0.925, 0.925)
 
-# Pointer anchor landmark: 8 = index fingertip (the brief), 5 = index knuckle
-# (moves far less during a pinch; try it if clicks slip off target).
+# The cursor follows the index fingertip (8) while the hand is open. Pinching
+# curls that fingertip ~100 px across the screen, so the cursor is really
+# "index knuckle (5) + fingertip offset": the offset trails the fingertip by
+# POINTER_FINGER_LAG and stops updating once either pinch ratio drops below
+# POINTER_FREEZE, which leaves the knuckle (barely moved by a pinch) in charge.
 POINTER_LANDMARK = 8
+POINTER_BASE = 5
+POINTER_FINGER_LAG = 0.15  # seconds
+POINTER_FREEZE = 0.40
 
 # One Euro filter, applied in normalized screen space (0..1).
 # MIN_CUTOFF lower -> steadier when still but laggier. BETA higher -> less lag
@@ -303,6 +309,7 @@ def main():
     pinched = scrolling = had_hand = False
     scroll_last = scroll_rem = 0.0
     click_run = scroll_run = 0
+    finger_offset, pointer_t = None, 0.0
     last_click_t, last_click_pos = -1e9, np.zeros(2)
     drag_offset = np.zeros(2)
     frozen = None  # cursor position held during a non-drag pinch
@@ -349,8 +356,16 @@ def main():
                     rec_writer.writerow([rec_label, f"{now:.3f}", w, h]
                                         + [f"{getattr(q, a):.5f}" for pts in (lm, wl) for q in pts for a in "xyz"])
                     rec_rows += 1
-                p = lm[POINTER_LANDMARK]
-                pos = smooth(to_region(p.x, p.y), now)
+                tip, base = lm[POINTER_LANDMARK], lm[POINTER_BASE]
+                base_pos = to_region(base.x, base.y)
+                reach = to_region(tip.x, tip.y) - base_pos
+                if finger_offset is None:
+                    finger_offset = reach
+                elif min(ratio, mratio) > POINTER_FREEZE:  # hand open: let the fingertip steer
+                    dt = now - pointer_t
+                    finger_offset = finger_offset + dt / (POINTER_FINGER_LAG + dt) * (reach - finger_offset)
+                pointer_t = now
+                pos = smooth(base_pos + finger_offset, now)
                 history.append((now, pos))
                 while history and now - history[0][0] > 0.5:
                     history.popleft()
@@ -429,6 +444,7 @@ def main():
                     mouse.release((loc.x, loc.y))
                 pinched = scrolling = False
                 click_run = scroll_run = 0
+                finger_offset = None
                 frozen, ratio, mratio = None, float("nan"), float("nan")
                 smooth.reset()
                 history.clear()

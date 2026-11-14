@@ -52,7 +52,8 @@ Taking your hand out of view always gives the mouse back.
 ## How it works
 
 - The blue rectangle in the preview is the active region. It maps to the whole primary display.
-- The index fingertip drives the cursor, smoothed with a One Euro filter.
+- The index fingertip drives the cursor, smoothed with a One Euro filter. While a pinch is closing
+  the cursor follows the index knuckle instead, so curling the finger does not drag it off target.
 - Pinch = thumb-tip to index-tip distance ÷ hand size, with separate enter and exit thresholds.
 - Pinching pulls the fingertip toward the thumb, so the click lands where the cursor was
   120 ms earlier and the cursor holds still while pinched.
