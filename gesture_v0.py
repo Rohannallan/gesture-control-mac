@@ -1,6 +1,8 @@
 """Gesture Control Mac - V0 feasibility prototype.
 
 Built-in camera -> MediaPipe hand landmarks -> cursor -> pinch click.
+Gestures: thumb+index pinch = click, two quick pinches = double-click (open),
+thumb+middle pinch held while moving the hand up/down = scroll.
 Everything runs locally. No frame is saved or leaves the Mac.
 
 Run:   .venv/bin/python gesture_v0.py
@@ -9,9 +11,13 @@ Keys (OpenCV window must be focused):
     c  toggle pinch click
     d  toggle drag (pinch-hold) instead of instant click
     r  reset metrics
+    1 / 2 / 3  record labelled samples while you hold an index pinch /
+               middle pinch / open hand; 0 stops (see SAMPLES_PATH)
+    4  record a normal-use session (keeps recording after the window loses focus)
     q / Esc  quit and print the metrics summary
 """
 
+import csv
 import math
 import statistics
 import threading
@@ -45,22 +51,49 @@ POINTER_LANDMARK = 8
 # One Euro filter, applied in normalized screen space (0..1).
 # MIN_CUTOFF lower -> steadier when still but laggier. BETA higher -> less lag
 # when moving fast. BETA = 0 makes it a plain EMA.
-SMOOTH_MIN_CUTOFF = 1.2  # Hz
-SMOOTH_BETA = 6.0
+# Speed is measured in screen-widths per second, so these depend on the
+# ACTIVE_REGION size: a bigger region means smaller speeds and less jitter.
+SMOOTH_MIN_CUTOFF = 2.5  # Hz
+SMOOTH_BETA = 20.0
 
-# Pinch = thumb-tip to index-tip distance / hand size (wrist to middle knuckle).
-PINCH_ENTER = 0.22  # below this -> pinched
-PINCH_EXIT = 0.35  # above this -> released (hysteresis)
+# Pinch = thumb-tip to fingertip distance / hand size (wrist to middle knuckle),
+# measured in the flat image. Thresholds below come from recorded samples
+# (pinch_samples.csv): the MIDDLE finger is what tells the two gestures apart.
+# In a click pinch it stays well clear of the thumb (0.65+); in a scroll pinch
+# it sits at 0.13-0.30, while the index tip lands anywhere from 0.1 to 0.7.
+PINCH_ENTER = 0.22  # index: below this -> click pinch...
+MIDDLE_CLEAR = 0.55  # ...but only while the middle finger is at least this far away
+# Kept just above the highest value seen during a held pinch (0.23), so a
+# small opening between the two halves of a double pinch counts as a release.
+PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)
+SCROLL_ENTER = 0.30  # middle: below this -> scroll pinch, whatever the index does
+SCROLL_EXIT = 0.50  # middle: above this -> scroll released
+GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 
 # Pinching drags the index tip toward the thumb, so the cursor slips just
 # before the click. Click where the cursor was this long ago instead.
 CLICK_LOOKBACK_S = 0.12
 
+# Two thumb+index pinches this close in time and place = one double-click.
+DOUBLE_PINCH_S = 1.5  # max seconds between the two pinch starts
+DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
+
+# Scroll = hold a thumb+middle-finger pinch and move the hand up/down. The page
+# follows the hand. Pixels scrolled per full screen-height of hand travel;
+# make it negative to reverse the direction.
+SCROLL_GAIN = 3000
+
+# Diagnostic recorder: every frame's landmarks, tagged with the pose you say
+# you are holding, so the gesture rules can be designed from real data.
+SAMPLES_PATH = Path(__file__).parent / "pinch_samples.csv"
+RECORD_KEYS = {ord("1"): "index_pinch", ord("2"): "middle_pinch", ord("3"): "open",
+               ord("4"): "session", ord("0"): ""}
+
 MIN_DETECTION_CONFIDENCE = 0.5
 MIN_TRACKING_CONFIDENCE = 0.5
 # ----------------------------------------------------------------------------
 
-WRIST, THUMB_TIP, INDEX_TIP, MIDDLE_MCP = 0, 4, 8, 9
+WRIST, THUMB_TIP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP = 0, 4, 8, 9, 12
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
     (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
@@ -132,9 +165,12 @@ class Mouse:
         self.x0, self.y0 = b.origin.x, b.origin.y
         self.w, self.h = b.size.width, b.size.height
         self.down = False
+        self.clicks = 1  # 2 marks the press/release as a double-click
 
     def _post(self, kind, pos):
         ev = Quartz.CGEventCreateMouseEvent(None, kind, pos, Quartz.kCGMouseButtonLeft)
+        if kind != Quartz.kCGEventMouseMoved:
+            Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, self.clicks)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
     def to_screen(self, n):
@@ -147,8 +183,9 @@ class Mouse:
         kind = Quartz.kCGEventLeftMouseDragged if self.down else Quartz.kCGEventMouseMoved
         self._post(kind, pos)
 
-    def press(self, pos):
+    def press(self, pos, clicks=1):
         if not self.down:
+            self.clicks = clicks
             self._post(Quartz.kCGEventLeftMouseDown, pos)
             self.down = True
 
@@ -157,6 +194,11 @@ class Mouse:
             self._post(Quartz.kCGEventLeftMouseUp, pos)
             self.down = False
 
+    def scroll(self, pixels):
+        """Vertical scroll at the cursor. Positive moves the page content down."""
+        ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 1, pixels)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+
 
 class Metrics:
     def __init__(self):
@@ -164,7 +206,7 @@ class Metrics:
 
     def reset(self):
         self.start = time.perf_counter()
-        self.frames = self.hand_frames = self.dropouts = self.clicks = 0
+        self.frames = self.hand_frames = self.dropouts = self.clicks = self.double_clicks = 0
         self.infer_ms, self.latency_ms = [], []
 
     def summary(self):
@@ -179,7 +221,7 @@ class Metrics:
             f"processed FPS       {self.frames / dur if dur else 0:6.1f}   (target >= 20)",
             f"hand detected       {100 * self.hand_frames / max(self.frames, 1):6.1f} % of frames",
             f"tracking dropouts   {self.dropouts:6d}",
-            f"clicks emitted      {self.clicks:6d}",
+            f"clicks emitted      {self.clicks:6d}   (of which double-clicks: {self.double_clicks})",
         ]
         if self.infer_ms:
             lines.append(f"inference ms        median {statistics.median(self.infer_ms):.1f}   p95 {pct(self.infer_ms, 0.95):.1f}")
@@ -191,11 +233,11 @@ class Metrics:
         return "\n".join(lines)
 
 
-def pinch_ratio(lm, w, h):
-    """Thumb-index distance over hand size, in pixel space (aspect-correct)."""
+def pinch_ratio(lm, w, h, tip):
+    """Thumb-to-fingertip distance over hand size, in pixel space (aspect-correct)."""
     def d(a, b):
         return math.hypot((lm[a].x - lm[b].x) * w, (lm[a].y - lm[b].y) * h)
-    return d(THUMB_TIP, INDEX_TIP) / max(d(WRIST, MIDDLE_MCP), 1e-6)
+    return d(THUMB_TIP, tip) / max(d(WRIST, MIDDLE_MCP), 1e-6)
 
 
 def to_region(x, y):
@@ -204,7 +246,7 @@ def to_region(x, y):
     return np.array([(x - l) / (r - l), (y - t) / (b - t)])
 
 
-def draw_overlay(frame, lm, lines, pinched):
+def draw_overlay(frame, lm, lines, pinched, scrolling):
     h, w = frame.shape[:2]
     l, t, r, b = ACTIVE_REGION
     cv2.rectangle(frame, (int(l * w), int(t * h)), (int(r * w), int(b * h)), (255, 200, 0), 1)
@@ -217,6 +259,8 @@ def draw_overlay(frame, lm, lines, pinched):
         color = (0, 0, 255) if pinched else (0, 255, 255)
         cv2.line(frame, pts[THUMB_TIP], pts[INDEX_TIP], color, 2)
         cv2.circle(frame, pts[POINTER_LANDMARK], 7, color, 2)
+        if scrolling:
+            cv2.line(frame, pts[THUMB_TIP], pts[MIDDLE_TIP], (255, 0, 255), 2)
     for i, text in enumerate(lines):
         y = 18 + 18 * i
         cv2.putText(frame, text, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
@@ -256,11 +300,15 @@ def main():
 
     control = drag = False
     clicking = True
-    pinched = had_hand = False
+    pinched = scrolling = had_hand = False
+    scroll_last = scroll_rem = 0.0
+    click_run = scroll_run = 0
+    last_click_t, last_click_pos = -1e9, np.zeros(2)
     drag_offset = np.zeros(2)
     frozen = None  # cursor position held during a non-drag pinch
     seq, fps, last_t, last_ts_ms = 0, 0.0, time.perf_counter(), 0
-    ratio = float("nan")
+    ratio = mratio = float("nan")
+    rec_label, rec_file, rec_writer, rec_rows = "", None, None, 0
 
     print(__doc__)
     try:
@@ -287,35 +335,85 @@ def main():
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
-                ratio = pinch_ratio(lm, w, h)
+                ratio = pinch_ratio(lm, w, h, INDEX_TIP)
+                mratio = pinch_ratio(lm, w, h, MIDDLE_TIP)
+                if rec_label:
+                    wl = result.hand_world_landmarks[0]
+                    if rec_file is None:
+                        new = not SAMPLES_PATH.exists()
+                        rec_file = open(SAMPLES_PATH, "a", newline="")
+                        rec_writer = csv.writer(rec_file)
+                        if new:
+                            rec_writer.writerow(["label", "t", "w", "h"]
+                                                + [f"{k}{i}{a}" for k in ("img", "world") for i in range(21) for a in "xyz"])
+                    rec_writer.writerow([rec_label, f"{now:.3f}", w, h]
+                                        + [f"{getattr(q, a):.5f}" for pts in (lm, wl) for q in pts for a in "xyz"])
+                    rec_rows += 1
                 p = lm[POINTER_LANDMARK]
                 pos = smooth(to_region(p.x, p.y), now)
                 history.append((now, pos))
                 while history and now - history[0][0] > 0.5:
                     history.popleft()
 
-                was = pinched
-                pinched = ratio < (PINCH_EXIT if pinched else PINCH_ENTER)
-                if pinched and not was:
-                    # Anchor the click where the cursor was before the pinch moved the fingertip.
+                # One gesture at a time. The middle finger decides which: near the
+                # thumb = scroll, well clear of it = the index is free to click.
+                was, was_scrolling = pinched, scrolling
+                if scrolling:
+                    scrolling = mratio < SCROLL_EXIT
+                elif pinched:
+                    pinched = ratio < PINCH_EXIT
+                else:
+                    click_run = click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
+                    scroll_run = scroll_run + 1 if mratio < SCROLL_ENTER else 0
+                    if scroll_run >= GESTURE_FRAMES:
+                        scrolling = True
+                    elif click_run >= GESTURE_FRAMES:
+                        pinched = True
+                    if pinched or scrolling:
+                        click_run = scroll_run = 0
+
+                if (pinched and not was) or (scrolling and not was_scrolling):
+                    # Anchor where the cursor was before the pinch moved the fingertip.
                     anchor = next((q for ts, q in history if now - ts <= CLICK_LOOKBACK_S), pos)
-                    drag_offset = anchor - pos
                     frozen = anchor
+
+                if pinched and not was:
                     if control and clicking:
+                        double = (now - last_click_t <= DOUBLE_PINCH_S
+                                  and np.linalg.norm(anchor - last_click_pos) <= DOUBLE_PINCH_RADIUS)
+                        if double:
+                            anchor = frozen = last_click_pos  # land exactly on the first click
+                            last_click_t = -1e9  # a third pinch starts a fresh click
+                            metrics.double_clicks += 1
+                        else:
+                            last_click_t, last_click_pos = now, anchor
                         spos = mouse.to_screen(anchor)
                         mouse.move(spos)
-                        mouse.press(spos)
+                        mouse.press(spos, 2 if double else 1)
                         if not drag:
                             mouse.release(spos)
                         metrics.clicks += 1
+                    drag_offset = anchor - pos
                 elif was and not pinched:
                     mouse.release(mouse.to_screen(pos + drag_offset))
                     frozen = None
                     smooth.reset()  # avoid a slide from the frozen spot
+                elif scrolling and not was_scrolling:
+                    scroll_last, scroll_rem = pos[1], 0.0
+                elif scrolling:
+                    scroll_rem += (pos[1] - scroll_last) * SCROLL_GAIN
+                    scroll_last = pos[1]
+                    step = int(scroll_rem)  # carry the sub-pixel remainder
+                    scroll_rem -= step
+                    if step and control:
+                        mouse.scroll(step)
+                elif was_scrolling:
+                    frozen = None
+                    smooth.reset()
 
                 if control:
-                    if pinched and not (drag and mouse.down):
-                        target = frozen  # hold still during a click pinch
+                    if scrolling or (pinched and not (drag and mouse.down)):
+                        target = frozen  # hold still during a click pinch or a scroll
                     elif pinched:
                         target = pos + drag_offset
                     else:
@@ -329,19 +427,23 @@ def main():
                 if mouse.down:
                     loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
                     mouse.release((loc.x, loc.y))
-                pinched, frozen, ratio = False, None, float("nan")
+                pinched = scrolling = False
+                click_run = scroll_run = 0
+                frozen, ratio, mratio = None, float("nan"), float("nan")
                 smooth.reset()
                 history.clear()
 
             lat = metrics.latency_ms[-1] if (control and lm and metrics.latency_ms) else float("nan")
             draw_overlay(frame, lm, [
                 f"FPS {fps:4.1f}   infer {metrics.infer_ms[-1]:4.1f} ms   frame->cursor {lat:4.1f} ms",
-                f"hand {'YES' if lm else 'no '}   dropouts {metrics.dropouts}   pinch ratio {ratio:.2f}"
-                f"  [{'PINCHED' if pinched else 'open'}]",
+                f"hand {'YES' if lm else 'no '}   dropouts {metrics.dropouts}   pinch {ratio:.2f}"
+                f"   scroll {mratio:.2f}  [{'PINCHED' if pinched else 'SCROLL' if scrolling else 'open'}]",
                 f"[m] control {'ON' if control else 'off'}   [c] click {'ON' if clicking else 'off'}"
-                f"   [d] drag {'ON' if drag else 'off'}   clicks {metrics.clicks}",
-                "[r] reset metrics   [q] quit",
-            ], pinched)
+                f"   [d] drag {'ON' if drag else 'off'}   clicks {metrics.clicks}"
+                f" (double {metrics.double_clicks})",
+                "[r] reset metrics   [q] quit"
+                + (f"   REC {rec_label}: {rec_rows} rows  [0] stop" if rec_label else ""),
+            ], pinched, scrolling)
             cv2.imshow("Gesture Control V0", frame)
 
             key = cv2.waitKey(1) & 0xFF
@@ -355,6 +457,8 @@ def main():
                 drag = not drag
             elif key == ord("r"):
                 metrics.reset()
+            elif key in RECORD_KEYS:
+                rec_label = RECORD_KEYS[key]
             if key in (ord("m"), ord("c"), ord("d")) and mouse.down:
                 loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
                 mouse.release((loc.x, loc.y))
@@ -364,6 +468,9 @@ def main():
         if mouse.down:
             loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
             mouse.release((loc.x, loc.y))
+        if rec_file:
+            rec_file.close()
+            print(f"Saved {rec_rows} labelled samples to {SAMPLES_PATH}")
         frames.running = False
         time.sleep(0.05)
         cap.release()

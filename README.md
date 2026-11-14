@@ -56,6 +56,12 @@ Taking your hand out of view always gives the mouse back.
 - Pinch = thumb-tip to index-tip distance ÷ hand size, with separate enter and exit thresholds.
 - Pinching pulls the fingertip toward the thumb, so the click lands where the cursor was
   120 ms earlier and the cursor holds still while pinched.
+- Double pinch = two thumb+index pinches within 1.5 s at the same spot. The second one is
+  sent as a double-click, which opens files, folders and apps.
+- Scroll = hold a thumb+middle-finger pinch and move the hand up or down. The cursor holds
+  still and the page follows the hand.
+- The middle finger tells the two gestures apart: near the thumb means scroll, well clear of
+  it lets the index pinch click. So keep the middle finger extended when clicking.
 
 All thresholds are constants at the top of `gesture_v0.py`.
 
