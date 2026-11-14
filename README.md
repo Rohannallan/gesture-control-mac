@@ -1,0 +1,66 @@
+# Gesture Control Mac — V0 feasibility prototype
+
+Built-in Mac camera → hand landmarks → cursor → pinch click.
+
+This is a throwaway prototype that answers one question: **can the Mac's built-in camera
+track one hand well enough to make cursor control and pinch-to-click usable?**
+The full brief is in `Gesture_Control_Mac_V0_Feasibility_Document.docx`.
+
+Everything runs locally. No cloud, no telemetry, and no camera frame is saved or leaves the Mac.
+
+## Setup (once)
+
+Needs Python 3.12 (MediaPipe does not support newer versions yet) and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+mkdir -p models
+curl -L -o models/hand_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+```
+
+The model download is the only step that needs internet. Nothing is fetched at runtime.
+
+### macOS permissions
+
+Grant both to the app you launch Python from (Terminal, iTerm, your IDE), under
+System Settings → Privacy & Security, then restart that app:
+
+- **Camera** — to read the built-in camera.
+- **Accessibility** — to move the cursor and click. Without it macOS silently ignores the events.
+
+## Run
+
+```sh
+.venv/bin/python gesture_v0.py
+```
+
+A preview window opens with the hand landmarks, FPS and measurements. Mouse control starts **off**.
+The preview window must be focused for the keys to work.
+
+| Key | Action |
+|---|---|
+| `m` | Toggle mouse control |
+| `c` | Toggle pinch click (on by default) |
+| `d` | Toggle drag: pinch-hold drags instead of clicking |
+| `r` | Reset metrics |
+| `q` / `Esc` | Quit and print the metrics summary |
+
+Taking your hand out of view always gives the mouse back.
+
+## How it works
+
+- The blue rectangle in the preview is the active region. It maps to the whole primary display.
+- The index fingertip drives the cursor, smoothed with a One Euro filter.
+- Pinch = thumb-tip to index-tip distance ÷ hand size, with separate enter and exit thresholds.
+- Pinching pulls the fingertip toward the thumb, so the click lands where the cursor was
+  120 ms earlier and the cursor holds still while pinched.
+
+All thresholds are constants at the top of `gesture_v0.py`.
+
+## Running the feasibility test
+
+Follow the protocol in section 8 of the brief and record the outcome in `RESULTS.md`.
+The summary printed on quit gives FPS, detection rate, dropouts, inference time and
+frame-to-cursor latency. That latency figure excludes the camera's own sensor delay (about one frame).
