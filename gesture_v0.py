@@ -73,7 +73,10 @@ MIDDLE_CLEAR = 0.55  # ...but only while the middle finger is at least this far 
 # small opening between the two halves of a double pinch counts as a release.
 PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)
 SCROLL_ENTER = 0.30  # middle: below this -> scroll pinch, whatever the index does
-SCROLL_EXIT = 0.50  # middle: above this -> scroll released
+SCROLL_EXIT = 0.45  # middle: above this -> scroll released...
+# ...but only after it has stayed that way this long. A moving hand blurs, so
+# the pinch can read as open, or the hand vanish, for a few frames mid-scroll.
+SCROLL_GRACE_S = 0.25
 GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 
 # Pinching drags the index tip toward the thumb, so the cursor slips just
@@ -307,7 +310,7 @@ def main():
     control = drag = False
     clicking = True
     pinched = scrolling = had_hand = False
-    scroll_last = scroll_rem = 0.0
+    scroll_last = scroll_rem = scroll_ok_t = 0.0
     click_run = scroll_run = 0
     finger_offset, pointer_t = None, 0.0
     last_click_t, last_click_pos = -1e9, np.zeros(2)
@@ -374,14 +377,16 @@ def main():
                 # thumb = scroll, well clear of it = the index is free to click.
                 was, was_scrolling = pinched, scrolling
                 if scrolling:
-                    scrolling = mratio < SCROLL_EXIT
+                    if mratio < SCROLL_EXIT:
+                        scroll_ok_t = now
+                    scrolling = now - scroll_ok_t <= SCROLL_GRACE_S
                 elif pinched:
                     pinched = ratio < PINCH_EXIT
                 else:
                     click_run = click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
                     scroll_run = scroll_run + 1 if mratio < SCROLL_ENTER else 0
                     if scroll_run >= GESTURE_FRAMES:
-                        scrolling = True
+                        scrolling, scroll_ok_t = True, now
                     elif click_run >= GESTURE_FRAMES:
                         pinched = True
                     if pinched or scrolling:
@@ -415,14 +420,14 @@ def main():
                     smooth.reset()  # avoid a slide from the frozen spot
                 elif scrolling and not was_scrolling:
                     scroll_last, scroll_rem = pos[1], 0.0
-                elif scrolling:
+                elif scrolling and scroll_ok_t == now:  # skip frames where the pinch reads open
                     scroll_rem += (pos[1] - scroll_last) * SCROLL_GAIN
                     scroll_last = pos[1]
                     step = int(scroll_rem)  # carry the sub-pixel remainder
                     scroll_rem -= step
                     if step and control:
                         mouse.scroll(step)
-                elif was_scrolling:
+                elif was_scrolling and not scrolling:
                     frozen = None
                     smooth.reset()
 
@@ -439,15 +444,18 @@ def main():
                 if had_hand:
                     metrics.dropouts += 1
                     had_hand = False
-                if mouse.down:
-                    loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
-                    mouse.release((loc.x, loc.y))
-                pinched = scrolling = False
-                click_run = scroll_run = 0
-                finger_offset = None
-                frozen, ratio, mratio = None, float("nan"), float("nan")
-                smooth.reset()
-                history.clear()
+                if scrolling and now - scroll_ok_t <= SCROLL_GRACE_S:
+                    pass  # brief dropout mid-scroll: keep the scroll alive
+                else:
+                    if mouse.down:
+                        loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+                        mouse.release((loc.x, loc.y))
+                    pinched = scrolling = False
+                    click_run = scroll_run = 0
+                    finger_offset = None
+                    frozen, ratio, mratio = None, float("nan"), float("nan")
+                    smooth.reset()
+                    history.clear()
 
             lat = metrics.latency_ms[-1] if (control and lm and metrics.latency_ms) else float("nan")
             draw_overlay(frame, lm, [
