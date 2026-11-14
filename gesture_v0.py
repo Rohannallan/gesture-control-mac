@@ -36,7 +36,7 @@ MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
 # Part of the (mirrored) camera image that maps to the full primary display.
 # Normalized (left, top, right, bottom). Smaller region = less arm travel,
 # but more amplified jitter.
-ACTIVE_REGION = (0.25, 0.20, 0.75, 0.65)
+ACTIVE_REGION = (0.075, 0.075, 0.925, 0.925)
 
 # Pointer anchor landmark: 8 = index fingertip (the brief), 5 = index knuckle
 # (moves far less during a pinch; try it if clicks slip off target).
