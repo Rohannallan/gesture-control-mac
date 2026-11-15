@@ -23,7 +23,6 @@ class BaselineTuning(unittest.TestCase):
             "SMOOTH_BETA": 20.0,
             "PINCH_ENTER": 0.22,
             "PINCH_EXIT": 0.27,
-            "RELEASE_FRAMES": 2,
             "MIDDLE_CLEAR": 0.55,
             "SCROLL_ENTER": 0.30,
             "SCROLL_EXIT": 0.45,
@@ -81,14 +80,9 @@ class ClickPinch(unittest.TestCase):
         s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (10, hand(index=0.26)))
         self.assertEqual(s[-1], "PINCHED")
 
-    def test_releases_on_the_second_frame_above_the_release_ratio(self):
-        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (3, hand(index=0.28)))
-        self.assertEqual(s[-3:], ["PINCHED", "open", "open"])
-
-    def test_one_frame_above_the_release_ratio_does_not_end_it(self):
-        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (1, hand(index=0.35)), (3, hand(**CLICK)),
-                   (1, hand(**OPEN)), (3, hand(**CLICK)))
-        self.assertEqual(set(s[6:]), {"PINCHED"})
+    def test_releases_above_the_release_ratio_at_once(self):
+        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (2, hand(index=0.28)))
+        self.assertEqual(s[-2:], ["open", "open"])
 
     def test_needs_the_middle_finger_clear_of_the_thumb(self):
         blocked = states((5, hand(**OPEN)), (20, hand(index=0.10, middle=0.50)))

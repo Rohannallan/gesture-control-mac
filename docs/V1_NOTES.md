@@ -3,48 +3,6 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
-## One click per held pinch
-
-**What changed.** A click pinch now ends after two consecutive frames above the release line
-(`RELEASE_FRAMES`), not one.
-
-**Why.** Reported in live use: clicks are inconsistent at some hand angles. A recording made
-for the purpose (`click_angles`: 21 one-second index pinches at varied angles, 75 s) shows
-that with the hand edge-on a held pinch reads 0.17-0.24 with one-frame spikes to 0.29-0.35.
-Each spike ended the pinch and the next frames started a new one.
-
-**Measured on `click_angles`.**
-
-| | Before | After |
-|---|---|---|
-| Clicks from one edge-on hold | 7 (3 marked as double-clicks) | 3 |
-| A second hold that split into a false double-click | 2 clicks | 1 click |
-| Pinch attempts that produced a click | 14 of 21 | 14 of 21 |
-
-The earlier real-use session keeps its ten double-clicks, and the labelled index, middle and
-open takes give the same clicks and scrolls as before.
-
-**Cost.** A click pinch is released one frame (about 33 ms) later, so the opening between the
-two halves of a double pinch has to last two frames. Every double pinch recorded so far does.
-
-**Baselines regenerated.** `double_click__index_pinch_side` and both `single_click__*`: each
-pinch ends one frame later; the presses and releases are identical. No other baseline changed.
-
-**The seven attempts that still fail, and why.**
-- Four are read as a scroll: at those angles the middle fingertip lands on or near the thumb
-  in the flat image. Relaxing the middle-finger rule (0.55 down to 0.40) changed nothing.
-- Three never read below 0.22. Two are edge-on, where the fingertips do not meet in the image.
-  One has the fingers pointing toward the camera, which foreshortens the palm length that
-  pinch distances are divided by.
-- The edge-on hold still splits into three clicks: its reading sits on the release line.
-
-**Tried and not adopted: a tilt-proof hand size.** Dividing by the larger of the palm length
-and palm width / 0.70 (the flat hand's measured width-to-length ratio) makes the
-toward-the-camera attempts register, but the fingertip landmarks jitter at that angle and each
-came out as two clicks, and another attempt changed from click-then-scroll to scroll only.
-Attempts with a click went 14 to 15 of 21; attempts with exactly one click stayed at 9.
-Not enough gain to change how every pinch is measured.
-
 ## A drag survives blur and brief loss of the hand
 
 **What changed.** A click pinch used to end on the first frame it read above 0.27, and a held

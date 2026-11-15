@@ -16,7 +16,6 @@ from gesture_control.config import (
     PINCH_EXIT,
     PINCH_OPEN,
     POINTER_FREEZE,
-    RELEASE_FRAMES,
     SCROLL_ENTER,
     SCROLL_EXIT,
     SCROLL_GRACE_S,
@@ -56,7 +55,7 @@ class GestureRecognizer:
 
     def __init__(self):
         self._pinched = self._scrolling = False
-        self._click_run = self._scroll_run = self._open_run = self._exit_run = 0
+        self._click_run = self._scroll_run = self._open_run = 0
         self._scroll_ok_t = self._pinch_ok_t = 0.0
         self._ratio = self._mratio = float("nan")
 
@@ -76,16 +75,14 @@ class GestureRecognizer:
                 self._open_run = self._open_run + 1 if ratio > PINCH_OPEN else 0
                 self._pinched = now - self._pinch_ok_t <= DRAG_GRACE_S and self._open_run < GESTURE_FRAMES
             else:
-                # One blurred frame must not end the pinch: it would restart as a second click.
-                self._exit_run = self._exit_run + 1 if ratio >= PINCH_EXIT else 0
-                self._pinched = self._exit_run < RELEASE_FRAMES
+                self._pinched = ratio < PINCH_EXIT
         else:
             self._click_run = self._click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
             self._scroll_run = self._scroll_run + 1 if mratio < SCROLL_ENTER else 0
             if self._scroll_run >= GESTURE_FRAMES:
                 self._scrolling, self._scroll_ok_t, self._open_run = True, now, 0
             elif self._click_run >= GESTURE_FRAMES:
-                self._pinched, self._pinch_ok_t, self._open_run, self._exit_run = True, now, 0, 0
+                self._pinched, self._pinch_ok_t, self._open_run = True, now, 0
             if self._pinched or self._scrolling:
                 self._click_run = self._scroll_run = 0
         # A pinch in progress never lets the fingertip steer, even when blur makes it read open.
