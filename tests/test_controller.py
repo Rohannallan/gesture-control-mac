@@ -93,6 +93,18 @@ class Controller(unittest.TestCase):
         self.assertEqual(s.frames(1, GONE).last, [Release(None, 1)])
         self.assertFalse(s.c.holding)
 
+    def test_a_held_button_becomes_a_drag_by_moving_or_by_lasting(self):
+        s = Session(drag=True).frames(5, OPEN).frames(2, PINCH)
+        self.assertEqual((s.c.holding, s.c.dragging), (True, False))  # just pressed: still only a click
+        s.frames(1, PINCH, A + [0.02, 0.0])
+        self.assertFalse(s.c.dragging)  # 2% of the screen is not yet a drag
+        s.frames(1, PINCH, A + [0.04, 0.0])
+        self.assertTrue(s.c.dragging)
+        still = Session(drag=True).frames(5, OPEN).frames(10, PINCH)
+        self.assertFalse(still.c.dragging)  # 0.30 s
+        self.assertTrue(still.frames(2, PINCH).c.dragging)  # 0.37 s
+        self.assertFalse(still.frames(1, OPEN).c.dragging)  # released
+
     def test_toggles_mid_drag_release_and_flip_their_setting(self):
         for name, attr in (("toggle_control", "control"), ("toggle_clicking", "clicking"), ("toggle_drag", "drag")):
             s = Session(drag=True).frames(5, OPEN).frames(3, PINCH)

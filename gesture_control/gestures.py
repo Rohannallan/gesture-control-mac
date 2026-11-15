@@ -49,8 +49,8 @@ class GestureRecognizer:
     One gesture at a time. A pinch must hold for GESTURE_FRAMES frames before it counts.
     A scroll survives SCROLL_GRACE_S of the pinch reading slightly open or the hand
     vanishing, but ends at once when the fingers are plainly apart for GESTURE_FRAMES frames.
-    A click pinch ends the moment it reads open, unless the caller says the button is being
-    held (a drag): then it gets the same tolerance, with DRAG_GRACE_S and PINCH_OPEN.
+    A click pinch ends the moment it reads open, unless the caller says it has become a
+    drag: then it gets the same tolerance, with DRAG_GRACE_S and PINCH_OPEN.
     """
 
     def __init__(self):
@@ -60,7 +60,7 @@ class GestureRecognizer:
         self._ratio = self._mratio = float("nan")
 
     def update(self, landmarks, width, height, now, held=False):
-        """Advance with a visible hand. `held` says the mouse button is down on this pinch (a drag)."""
+        """Advance with a visible hand. `held` says this pinch is an established drag."""
         ratio = self._ratio = pinch_ratio(landmarks, width, height, INDEX_TIP)
         mratio = self._mratio = pinch_ratio(landmarks, width, height, MIDDLE_TIP)
         if self._scrolling:

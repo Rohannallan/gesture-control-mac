@@ -20,7 +20,7 @@ class Pipeline:
 
         Returns (facts, commands).
         """
-        held = self.controller.holding
+        held = self.controller.dragging  # a drag gets tolerance for blur; a click does not
         if hand is None:
             facts = self.recognizer.hand_lost(now, held)
             commands = self.controller.hand_lost(facts)

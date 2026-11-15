@@ -210,6 +210,32 @@ class Drag(unittest.TestCase):
         run = self.drag((10, hand(at=A, **CLICK)), (12, loose))
         self.assertEqual(run.of("up")[0].frame, run.offset + 24 + 7)
 
+    def test_a_quick_pinch_in_drag_mode_is_a_click_and_ends_the_moment_it_reads_open(self):
+        loose = hand(at=A, index=0.30, middle=1.2)
+        run = live(script((10, self.start), (4, hand(at=A, **CLICK)), (3, loose)), setup="md")
+        down, up = run.of("down", "up")
+        self.assertEqual((down.frame - run.offset, up.frame - run.offset), (11, 14))  # first loose frame
+
+    def test_a_double_pinch_with_small_openings_works_in_drag_mode(self):
+        loose = hand(at=A, index=0.30, middle=1.2)
+        run = live(script((10, self.start), (4, hand(at=A, **CLICK)), (2, loose), (4, hand(at=A, **CLICK)), (3, loose)),
+                   setup="md")
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1), ("down", 2), ("up", 2)])
+
+    def test_a_still_hold_only_gets_the_tolerance_once_it_has_lasted_long_enough(self):
+        loose = hand(at=A, index=0.30, middle=1.2)
+        early = live(script((10, self.start), (10, hand(at=A, **CLICK)), (3, loose)), setup="md")  # held 0.27 s
+        self.assertEqual(early.of("up")[0].frame - early.offset, 20)  # ends on the first loose frame
+        late = live(script((10, self.start), (14, hand(at=A, **CLICK)), (3, loose), (5, hand(at=A, **CLICK))), setup="md")
+        self.assertEqual(len(late.of("down")), 1)  # held 0.40 s: three loose frames no longer end it
+
+    def test_moving_makes_it_a_drag_straight_away(self):
+        moved = hand(at=(A[0] + 0.1, A[1]), **CLICK)
+        blurred = hand(at=(A[0] + 0.15, A[1]), index=0.40, middle=1.2)
+        run = live(script((10, self.start), (3, hand(at=A, **CLICK)), (3, moved), (3, blurred), (6, moved)), setup="md")
+        self.assertEqual(len(run.of("down")), 1)
+        self.assertEqual(run.episodes("PINCHED"), 1)
+
     def test_without_drag_mode_a_click_pinch_still_ends_the_moment_it_reads_open(self):
         loose = hand(at=A, index=0.40, middle=1.2)
         run = live(script((10, self.start), (4, hand(at=A, **CLICK)), (3, loose)))

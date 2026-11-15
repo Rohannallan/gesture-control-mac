@@ -15,6 +15,8 @@ from gesture_control.config import (
     CURSOR_HISTORY_S,
     DOUBLE_PINCH_RADIUS,
     DOUBLE_PINCH_S,
+    DRAG_START_DISTANCE,
+    DRAG_START_S,
     SCROLL_GAIN,
 )
 from gesture_control.mapping import to_screen
@@ -62,7 +64,8 @@ class InteractionController:
         self.clicking = True
         self.drag = False  # pinch-hold drags instead of clicking at once
         self._pinched = self._scrolling = False
-        self._down = False
+        self._down = self._dragging = False
+        self._press_t, self._press_pos = 0.0, np.zeros(2)
         self._clicks = 1
         self._history = deque()  # (time, position) for the click lookback
         self._frozen = None  # position the cursor is held at during a click pinch or a scroll
@@ -72,8 +75,16 @@ class InteractionController:
 
     @property
     def holding(self):
-        """Whether the mouse button is currently held down (a drag in progress)."""
+        """Whether the mouse button is currently held down."""
         return self._down
+
+    @property
+    def dragging(self):
+        """Whether the held button has become a drag: held long enough, or moved far enough.
+
+        A press that is neither is still just a click, and must end as promptly as one.
+        """
+        return self._down and self._dragging
 
     def update(self, facts, pos, now):
         """Advance with a visible hand.
@@ -105,6 +116,7 @@ class InteractionController:
                 spos = to_screen(anchor, self.display)
                 out.append(self._move(spos))
                 out += self._press(spos, 2 if double else 1)
+                self._press_t, self._press_pos = now, anchor
                 if not self.drag:
                     out += self._release(spos)
             self._drag_offset = anchor - pos
@@ -124,6 +136,10 @@ class InteractionController:
         elif was_scrolling and not scrolling:
             self._frozen = None
             restart_smoothing = True
+
+        if self._down and not self._dragging:
+            moved = np.linalg.norm(pos + self._drag_offset - self._press_pos)
+            self._dragging = moved >= DRAG_START_DISTANCE or now - self._press_t >= DRAG_START_S
 
         if self.control:
             if scrolling or (pinched and not (self.drag and self._down)):
@@ -166,13 +182,13 @@ class InteractionController:
     def _press(self, pos, clicks):
         if self._down:
             return []
-        self._down, self._clicks = True, clicks
+        self._down, self._dragging, self._clicks = True, False, clicks
         return [Press(pos, clicks)]
 
     def _release(self, pos):
         if not self._down:
             return []
-        self._down = False
+        self._down = self._dragging = False
         return [Release(pos, self._clicks)]
 
     def _release_in_place(self):

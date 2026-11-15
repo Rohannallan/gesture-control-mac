@@ -3,6 +3,57 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## The drag tolerance waits until the pinch has become a drag
+
+**What changed.** The tolerance described in the next entry used to start the moment the
+button went down. With drag mode on, that slowed every click's release and swallowed the
+second half of a double pinch, because a small opening between the two pinches no longer
+ended the first. The tolerance now starts only once the held pinch has lasted 0.35 s
+(`DRAG_START_S`) or moved 3% of the screen (`DRAG_START_DISTANCE`). Until then a held pinch
+ends the moment it reads open, exactly like a click with drag mode off.
+
+**Why.** Reported in live use: double clicks became inconsistent, with the first pinch still
+held when the second began, and release felt delayed.
+
+**Evidence.** The double-pinch takes of the earlier session, replayed with drag mode on:
+
+| | Presses | Marked as double-click |
+|---|---|---|
+| Drag mode off (reference) | 22 | 9 |
+| Drag mode on, tolerance from the press | 15 | 5 |
+| Drag mode on, tolerance once it is a drag | 22 | 9 |
+
+Recorded click and double-click pinches last 0.06–0.33 s and move under 10 px; the recorded
+drags last over 3 s. The drag that used to break mid-move is still one press and one release.
+
+**No baseline changed.**
+
+## What the `click_angles` recording shows (no behaviour change)
+
+21 one-second index pinches at varied hand angles, 75 s, recorded to find why clicks fail at
+some angles. 14 produced a click, 7 did not:
+
+- Four are read as a scroll: at those angles the middle fingertip lands on or near the thumb
+  in the flat image. Relaxing the middle-finger rule (0.55 down to 0.40) changed nothing.
+- Two are edge-on: the thumb and index tips do not meet in the image, so the reading never
+  goes below 0.22.
+- One has the fingers pointing toward the camera, which foreshortens the palm length that
+  pinch distances are divided by.
+
+With the hand edge-on, a held pinch reads 0.17–0.24 with one-frame spikes to 0.29–0.35, and
+each spike ends and restarts the pinch: one hold produced seven clicks.
+
+**Tried and not kept.**
+- *Ending a click pinch after two frames above the release line instead of one.* It cut that
+  hold from seven clicks to three, but it delays every release by a frame, and double clicks
+  were then reported as inconsistent in live use. Reverted.
+- *A tilt-proof hand size* (the larger of palm length and palm width / 0.70). The
+  toward-the-camera attempts registered, but as two clicks each, and another attempt got
+  worse. Attempts with exactly one click stayed at 9 of 21.
+
+These misses come from how one flat image sees the hand at those angles. They fall under the
+accepted V1 limitation on steep hand angles and finger occlusion.
+
 ## A drag survives blur and brief loss of the hand
 
 **What changed.** A click pinch used to end on the first frame it read above 0.27, and a held

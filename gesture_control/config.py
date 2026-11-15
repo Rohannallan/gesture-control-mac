@@ -69,6 +69,12 @@ GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 # apart (above PINCH_OPEN for GESTURE_FRAMES frames; recorded drag releases pass 0.50 quickly).
 DRAG_GRACE_S = 0.25
 PINCH_OPEN = 0.50
+# That tolerance must not slow down a click or swallow the second half of a double pinch, so
+# it only starts once the held pinch has become a drag: held this long, or moved this far
+# (as a fraction of the screen). Recorded click and double-click pinches last 0.06-0.33 s and
+# move under 10 px; recorded drags last over 3 s.
+DRAG_START_S = 0.35
+DRAG_START_DISTANCE = 0.03
 
 # --- Click ------------------------------------------------------------------------------
 # Pinching drags the index tip toward the thumb, so the cursor slips just
