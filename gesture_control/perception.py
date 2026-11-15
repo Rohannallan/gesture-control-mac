@@ -34,7 +34,6 @@ class HandFrame:
     """The 21 landmarks of one hand in one camera frame."""
 
     image: tuple  # of Point, normalized to the frame that was passed in; gestures use x and y only
-    world: tuple  # of Point, in metres around the hand's centre; kept for the recorder, never for gestures
 
 
 class HandLandmarker:
@@ -58,10 +57,7 @@ class HandLandmarker:
         result = self._landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
         if not result.hand_landmarks:
             return None
-        return HandFrame(
-            image=tuple(Point(p.x, p.y, p.z) for p in result.hand_landmarks[0]),
-            world=tuple(Point(p.x, p.y, p.z) for p in result.hand_world_landmarks[0]),
-        )
+        return HandFrame(tuple(Point(p.x, p.y, p.z) for p in result.hand_landmarks[0]))
 
     def close(self):
         self._landmarker.close()

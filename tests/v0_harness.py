@@ -6,7 +6,6 @@ these tests describe what V0 actually does, not what a spec says it should do.
 """
 
 import contextlib
-import csv
 import io
 import sys
 import types
@@ -23,7 +22,7 @@ import gesture_v0 as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
-from gesture_control import config, mapping, perception  # noqa: E402
+from gesture_control import config, mapping, perception, recording  # noqa: E402
 
 FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
 DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
@@ -83,7 +82,7 @@ def _point(p):
     return types.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2]) if len(p) > 2 else 0.0)
 
 
-def run_v0(frames, keys=None, camera_frame=None, samples_path=None):
+def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -178,7 +177,7 @@ def run_v0(frames, keys=None, camera_frame=None, samples_path=None):
             (g, "LatestFrame", FakeLatestFrame),
             (g, "draw_overlay", overlay),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
-            (g, "SAMPLES_PATH", Path(samples_path) if samples_path else Path("/nonexistent/never-written.csv")),
+            (g, "RECORDINGS_DIR", Path(recordings_dir) if recordings_dir else Path("/nonexistent/never-written")),
             (g.cv2, "VideoCapture", FakeCapture),
             (g.cv2, "imshow", lambda *a: None),
             (g.cv2, "waitKey", wait_key),
@@ -193,7 +192,7 @@ def run_v0(frames, keys=None, camera_frame=None, samples_path=None):
         ]:
             stack.enter_context(mock.patch.object(target, name, value))
         stack.enter_context(contextlib.redirect_stdout(out))
-        g.main()
+        g.main(list(argv))
     run.output = out.getvalue()
     run.seen_images = seen_images
     return run
@@ -273,15 +272,9 @@ def screen(at):
 # Recorded hands
 # --------------------------------------------------------------------------------------
 def load_recording(name):
-    """Frames from a recorder CSV (label, t, w, h, then x/y/z for 21 image landmarks)."""
-    frames = []
-    with open(RECORDINGS / f"{name}.csv", newline="") as f:
-        reader = csv.reader(f)
-        next(reader)
-        for row in reader:
-            values = np.array(row[4:67], float).reshape(21, 3)
-            frames.append((float(row[1]), [tuple(p) for p in values]))
-    return frames
+    """Frames from a fixture recording, as (time, landmarks-or-None) pairs."""
+    take = recording.load(RECORDINGS / f"{name}.jsonl")
+    return [(e.t, None if e.hand is None else list(e.hand.image)) for e in take.events if isinstance(e, recording.Frame)]
 
 
 def drop_hand(frames, start, end):

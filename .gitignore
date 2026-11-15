@@ -3,3 +3,4 @@ __pycache__/
 models/*.task
 .DS_Store
 pinch_samples.csv
+recordings/*.jsonl

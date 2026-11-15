@@ -6,18 +6,17 @@ thumb+middle pinch held while moving the hand up/down = scroll.
 Everything runs locally. No frame is saved or leaves the Mac.
 
 Run:   .venv/bin/python gesture_v0.py
+       .venv/bin/python gesture_v0.py --record NAME   (also saves hand landmarks, never
+                                                       images, to recordings/NAME.jsonl)
 Keys (OpenCV window must be focused):
     m  toggle mouse control (starts OFF: landmark-only view)
     c  toggle pinch click
     d  toggle drag (pinch-hold) instead of instant click
     r  reset metrics
-    1 / 2 / 3  record labelled samples while you hold an index pinch /
-               middle pinch / open hand; 0 stops (see SAMPLES_PATH)
-    4  record a normal-use session (keeps recording after the window loses focus)
     q / Esc  quit and print the metrics summary
 """
 
-import csv
+import argparse
 import statistics
 import time
 from pathlib import Path
@@ -26,20 +25,16 @@ import cv2
 
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
 from gesture_control.config import ACTIVE_REGION, POINTER_LANDMARK
-from gesture_control.gestures import GestureRecognizer
-from gesture_control.interaction import InteractionController, Press
+from gesture_control.interaction import Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import HAND_CONNECTIONS, INDEX_TIP, MIDDLE_TIP, THUMB_TIP, HandLandmarker
-from gesture_control.tracking import PointerTracker
+from gesture_control.pipeline import Pipeline
+from gesture_control.recording import Recorder
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
-
-# Diagnostic recorder: every frame's landmarks, tagged with the pose you say
-# you are holding, so the gesture rules can be designed from real data.
-SAMPLES_PATH = Path(__file__).parent / "pinch_samples.csv"
-RECORD_KEYS = {ord("1"): "index_pinch", ord("2"): "middle_pinch", ord("3"): "open",
-               ord("4"): "session", ord("0"): ""}
+RECORDINGS_DIR = Path(__file__).parent / "recordings"
+TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 class Metrics:
@@ -96,7 +91,14 @@ def draw_overlay(frame, lm, lines, pinched, scrolling):
         cv2.putText(frame, text, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Control the Mac cursor with hand gestures from the built-in camera.")
+    parser.add_argument("--record", metavar="NAME", help="save this run's hand landmarks to recordings/NAME.jsonl")
+    args = parser.parse_args(argv)
+    record_path = RECORDINGS_DIR / f"{args.record}.jsonl" if args.record else None
+    if record_path and record_path.exists():
+        raise SystemExit(f"{record_path} already exists. Pick another name or delete it first.")
+
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
     if not ensure_event_access():
@@ -113,15 +115,14 @@ def main():
 
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
-    recognizer = GestureRecognizer()
-    pointer = PointerTracker()
-    controller = InteractionController(output.display)
+    pipeline = Pipeline(output.display)
+    controller = pipeline.controller
     metrics = Metrics()
+    recorder = None
 
     pinched = scrolling = had_hand = False
     seq, fps, last_t = 0, 0.0, time.perf_counter()
     ratio = mratio = float("nan")
-    rec_label, rec_file, rec_writer, rec_rows = "", None, None, 0
 
     def send(commands):
         for command in commands:
@@ -148,42 +149,25 @@ def main():
             fps = 0.9 * fps + 0.1 / max(now - last_t, 1e-6) if fps else 1 / max(now - last_t, 1e-6)
             last_t = now
 
+            if record_path and recorder is None:
+                RECORDINGS_DIR.mkdir(exist_ok=True)
+                recorder = Recorder(record_path, w, h)
+            if recorder:
+                recorder.frame(now, hand)
+
             lm = hand.image if hand else None
+            facts, commands = pipeline.step(hand, w, h, now)
+            send(commands)
+            ratio, mratio = facts.index_ratio, facts.middle_ratio
+            pinched, scrolling = facts.pinched, facts.scrolling
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
-                facts = recognizer.update(lm, w, h, now)
-                ratio, mratio = facts.index_ratio, facts.middle_ratio
-                pinched, scrolling = facts.pinched, facts.scrolling
-                if rec_label:
-                    wl = hand.world
-                    if rec_file is None:
-                        new = not SAMPLES_PATH.exists()
-                        rec_file = open(SAMPLES_PATH, "a", newline="")
-                        rec_writer = csv.writer(rec_file)
-                        if new:
-                            rec_writer.writerow(["label", "t", "w", "h"]
-                                                + [f"{k}{i}{a}" for k in ("img", "world") for i in range(21) for a in "xyz"])
-                    rec_writer.writerow([rec_label, f"{now:.3f}", w, h]
-                                        + [f"{getattr(q, a):.5f}" for pts in (lm, wl) for q in pts for a in "xyz"])
-                    rec_rows += 1
-                pos = pointer.update(lm, facts.fingertip_steers, now)
-                commands, restart_smoothing = controller.update(facts, pos, now)
-                send(commands)
-                if restart_smoothing:
-                    pointer.restart_smoothing()
                 if controller.control:
                     metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
-            else:
-                if had_hand:
-                    metrics.dropouts += 1
-                    had_hand = False
-                facts = recognizer.hand_lost(now)
-                ratio, mratio = facts.index_ratio, facts.middle_ratio
-                pinched, scrolling = facts.pinched, facts.scrolling
-                send(controller.hand_lost(facts))
-                if not scrolling:  # otherwise a brief dropout mid-scroll: keep the scroll alive
-                    pointer.reset()
+            elif had_hand:
+                metrics.dropouts += 1
+                had_hand = False
 
             lat = metrics.latency_ms[-1] if (controller.control and lm and metrics.latency_ms) else float("nan")
             draw_overlay(frame, lm, [
@@ -194,30 +178,26 @@ def main():
                 f"   [d] drag {'ON' if controller.drag else 'off'}   clicks {metrics.clicks}"
                 f" (double {metrics.double_clicks})",
                 "[r] reset metrics   [q] quit"
-                + (f"   REC {rec_label}: {rec_rows} rows  [0] stop" if rec_label else ""),
+                + (f"   REC {record_path.stem}: {recorder.frames} frames" if recorder else ""),
             ], pinched, scrolling)
             cv2.imshow("Gesture Control V0", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
-            elif key == ord("m"):
-                send(controller.toggle_control())
-            elif key == ord("c"):
-                send(controller.toggle_clicking())
-            elif key == ord("d"):
-                send(controller.toggle_drag())
+            elif key in TOGGLE_KEYS:
+                send(pipeline.toggle(TOGGLE_KEYS[key]))
+                if recorder:
+                    recorder.toggle(TOGGLE_KEYS[key])
             elif key == ord("r"):
                 metrics.reset()
-            elif key in RECORD_KEYS:
-                rec_label = RECORD_KEYS[key]
     except KeyboardInterrupt:
         pass
     finally:
-        send(controller.shutdown())
-        if rec_file:
-            rec_file.close()
-            print(f"Saved {rec_rows} labelled samples to {SAMPLES_PATH}")
+        send(pipeline.shutdown())
+        if recorder:
+            recorder.close()
+            print(f"Saved {recorder.frames} frames to {record_path}")
         frames.running = False
         time.sleep(0.05)
         cap.release()

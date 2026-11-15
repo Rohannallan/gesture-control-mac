@@ -74,8 +74,28 @@ All tuning values live in `gesture_control/config.py`.
 
 The tests run the real `gesture_v0.py` loop on scripted and recorded hand landmarks, with the
 camera, the hand model and macOS event posting replaced. They need no camera, no model file
-and no permissions, and they do not move the mouse. They pin down what V0 does today, so the
-V1 refactor can be checked against it. See `tests/fixtures/README.md` for the recordings.
+and no permissions, and they do not move the mouse. They pin down the behaviour that passed
+feasibility testing, so the V1 work can be checked against it. See `tests/fixtures/README.md`
+for the recordings.
+
+## Recording and replay
+
+Record a run's hand landmarks (never camera images) to `recordings/NAME.jsonl`:
+
+```
+.venv/bin/python gesture_v0.py --record NAME
+```
+
+Replay a recording through the same gesture code the live app uses, with no camera and
+without touching the mouse:
+
+```
+.venv/bin/python -m gesture_control.replay recordings/NAME.jsonl
+.venv/bin/python -m gesture_control.replay recordings/NAME.jsonl --events
+```
+
+Recordings stay on this Mac: `recordings/*.jsonl` is git-ignored. See `recordings/README.md`
+for the file format and for how a recording becomes a regression test.
 
 ## Running the feasibility test
 

@@ -71,12 +71,15 @@ class Perception(unittest.TestCase):
     def test_no_hand_gives_none(self):
         self.assertIsNone(self.make(hand=False).detect(self.frame(), 1.0))
 
-    def test_a_hand_comes_back_as_21_image_and_21_world_points(self):
+    def test_a_hand_comes_back_as_21_image_points(self):
         hand = self.make().detect(self.frame(), 1.0)
-        self.assertEqual((len(hand.image), len(hand.world)), (21, 21))
+        self.assertEqual(len(hand.image), 21)
         self.assertEqual(hand.image[8], perception.Point(0.08, 0.16, -0.008))
-        self.assertEqual(hand.world[8].x, 0.58)
         self.assertEqual((hand.image[8].x, hand.image[8].y), (0.08, 0.16))
+
+    def test_depth_estimated_world_landmarks_are_not_exposed(self):
+        hand = self.make().detect(self.frame(), 1.0)
+        self.assertEqual([f.name for f in dataclasses.fields(hand)], ["image"])
 
     def test_the_result_cannot_be_modified(self):
         hand = self.make().detect(self.frame(), 1.0)

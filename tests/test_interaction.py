@@ -1,9 +1,6 @@
 """What V0 sends to macOS for each gesture: moves, clicks, double-clicks, drags, scrolls."""
 
-import csv
-import tempfile
 import unittest
-from pathlib import Path
 
 import v0_harness as h
 from v0_harness import CLICK, DISPLAY_H, DISPLAY_W, LOOSE, OPEN, SCROLL, hand, live, pointer, script
@@ -280,26 +277,6 @@ class ScrollGrace(unittest.TestCase):
     def test_no_click_slips_out_when_a_scroll_breaks_and_resumes(self):
         run = self.with_gap((10, None))
         self.assertEqual(run.of("down", "up"), [])
-
-
-class Recorder(unittest.TestCase):
-    def test_nothing_is_written_unless_a_record_key_is_pressed(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "samples.csv"
-            h.run_v0(script((10, hand(**OPEN))), samples_path=path)
-            self.assertFalse(path.exists())
-
-    def test_record_key_writes_one_labelled_landmark_row_per_frame_with_a_hand(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "samples.csv"
-            h.run_v0(script((4, hand(**OPEN)), (2, None), (3, hand(**OPEN))), keys={0: "2", 6: "0"}, samples_path=path)
-            with open(path, newline="") as f:
-                rows = list(csv.reader(f))
-        self.assertEqual(rows[0][:5], ["label", "t", "w", "h", "img0x"])
-        self.assertEqual(len(rows[0]), 4 + 2 * 21 * 3)
-        # Frames 1-3 and 6: the key takes effect after its frame, 4-5 had no hand, 0 stopped it.
-        self.assertEqual([r[0] for r in rows[1:]], ["middle_pinch"] * 4)
-        self.assertEqual(rows[1][2:4], ["640", "480"])
 
 
 if __name__ == "__main__":

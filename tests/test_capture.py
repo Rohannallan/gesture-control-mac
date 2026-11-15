@@ -51,7 +51,7 @@ class OpenCamera(unittest.TestCase):
                 mock.patch.object(g, "MODEL_PATH", g.Path(__file__)), \
                 mock.patch.object(Quartz, "CGPreflightPostEventAccess", lambda: True):
             with self.assertRaises(SystemExit) as exit_:
-                g.main()
+                g.main([])
         self.assertEqual(str(exit_.exception), "no camera")
 
 

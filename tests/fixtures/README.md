@@ -2,11 +2,11 @@
 
 ## recordings/
 
-Hand-landmark sessions captured with the V0 recorder (keys `1`–`3` in `gesture_v0.py`) on the
-development Mac. Each row is one processed camera frame: `label, t, w, h`, then `x, y, z` for
-the 21 MediaPipe image landmarks, normalized to the mirrored 640×480 frame. `t` is seconds
-from the start of the take. There are no camera images, and the 3D world landmarks the
-recorder also writes were dropped because V0 does not use them.
+Hand-landmark sessions from the development Mac, in the recording format described in
+`recordings/README.md`. They were captured with the V0 feasibility recorder and converted:
+`t` is seconds from the start of the take, and each frame holds `[x, y]` for the 21 landmarks.
+There are no camera images. These takes contain no frames without a hand and no toggles; the
+tests add those.
 
 | File | What was recorded |
 |---|---|
@@ -23,6 +23,6 @@ frames removed to imitate lost tracking.
 
 ## expected/
 
-What V0 at tag `v0-feasibility-pass` produced for each replay scenario: the gesture state on
+What the code at tag `v0-feasibility-pass` produced for each replay scenario: the gesture state on
 every frame, every button and scroll event, and every cursor position, on a fake 1000×800
 display. `test_replay_regressions.py` explains how and when to regenerate them.
