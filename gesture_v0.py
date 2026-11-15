@@ -18,7 +18,6 @@ Keys (OpenCV window must be focused):
 """
 
 import csv
-import math
 import statistics
 import time
 from collections import deque
@@ -35,23 +34,13 @@ from gesture_control.config import (
     CURSOR_HISTORY_S,
     DOUBLE_PINCH_RADIUS,
     DOUBLE_PINCH_S,
-    GESTURE_FRAMES,
-    MIDDLE_CLEAR,
-    PINCH_ENTER,
-    PINCH_EXIT,
-    POINTER_BASE,
-    POINTER_FINGER_LAG,
-    POINTER_FREEZE,
     POINTER_LANDMARK,
-    SCROLL_ENTER,
-    SCROLL_EXIT,
     SCROLL_GAIN,
-    SCROLL_GRACE_S,
-    SMOOTH_BETA,
-    SMOOTH_D_CUTOFF,
-    SMOOTH_MIN_CUTOFF,
 )
-from gesture_control.perception import HandLandmarker
+from gesture_control.gestures import GestureRecognizer
+from gesture_control.mapping import Display, to_screen
+from gesture_control.perception import HAND_CONNECTIONS, INDEX_TIP, MIDDLE_TIP, THUMB_TIP, HandLandmarker
+from gesture_control.tracking import PointerTracker
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
@@ -62,48 +51,12 @@ SAMPLES_PATH = Path(__file__).parent / "pinch_samples.csv"
 RECORD_KEYS = {ord("1"): "index_pinch", ord("2"): "middle_pinch", ord("3"): "open",
                ord("4"): "session", ord("0"): ""}
 
-WRIST, THUMB_TIP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP = 0, 4, 8, 9, 12
-HAND_CONNECTIONS = [
-    (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
-    (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
-    (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
-]
-
-
-class OneEuro:
-    """One Euro filter for a small vector (Casiez et al. 2012)."""
-
-    def __init__(self, min_cutoff, beta, d_cutoff=SMOOTH_D_CUTOFF):
-        self.min_cutoff, self.beta, self.d_cutoff = min_cutoff, beta, d_cutoff
-        self.reset()
-
-    def reset(self):
-        self.x = self.dx = self.t = None
-
-    @staticmethod
-    def _alpha(dt, cutoff):
-        return 1.0 / (1.0 + 1.0 / (2 * math.pi * cutoff * dt))
-
-    def __call__(self, x, t):
-        if self.x is None:
-            self.x, self.dx, self.t = x, np.zeros_like(x), t
-            return x
-        dt = max(t - self.t, 1e-3)
-        a_d = self._alpha(dt, self.d_cutoff)
-        self.dx = a_d * (x - self.x) / dt + (1 - a_d) * self.dx
-        cutoff = self.min_cutoff + self.beta * float(np.linalg.norm(self.dx))
-        a = self._alpha(dt, cutoff)
-        self.x, self.t = a * x + (1 - a) * self.x, t
-        return self.x
-
-
 class Mouse:
     """Thin wrapper over Quartz CGEvents for the primary display."""
 
     def __init__(self):
         b = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
-        self.x0, self.y0 = b.origin.x, b.origin.y
-        self.w, self.h = b.size.width, b.size.height
+        self.display = Display(b.origin.x, b.origin.y, b.size.width, b.size.height)
         self.down = False
         self.clicks = 1  # 2 marks the press/release as a double-click
 
@@ -115,9 +68,7 @@ class Mouse:
 
     def to_screen(self, n):
         """Normalized (0..1) -> screen points, kept 1pt inside the display."""
-        x = self.x0 + min(max(n[0], 0.0), 1.0) * (self.w - 1)
-        y = self.y0 + min(max(n[1], 0.0), 1.0) * (self.h - 1)
-        return (x, y)
+        return to_screen(n, self.display)
 
     def move(self, pos):
         kind = Quartz.kCGEventLeftMouseDragged if self.down else Quartz.kCGEventMouseMoved
@@ -173,19 +124,6 @@ class Metrics:
         return "\n".join(lines)
 
 
-def pinch_ratio(lm, w, h, tip):
-    """Thumb-to-fingertip distance over hand size, in pixel space (aspect-correct)."""
-    def d(a, b):
-        return math.hypot((lm[a].x - lm[b].x) * w, (lm[a].y - lm[b].y) * h)
-    return d(THUMB_TIP, tip) / max(d(WRIST, MIDDLE_MCP), 1e-6)
-
-
-def to_region(x, y):
-    """Camera-normalized point -> 0..1 inside the active region (unclamped)."""
-    l, t, r, b = ACTIVE_REGION
-    return np.array([(x - l) / (r - l), (y - t) / (b - t)])
-
-
 def draw_overlay(frame, lm, lines, pinched, scrolling):
     h, w = frame.shape[:2]
     l, t, r, b = ACTIVE_REGION
@@ -226,16 +164,16 @@ def main():
 
     frames = LatestFrame(cap)
     mouse = Mouse()
-    smooth = OneEuro(SMOOTH_MIN_CUTOFF, SMOOTH_BETA)
+    recognizer = GestureRecognizer()
+    pointer = PointerTracker()
     metrics = Metrics()
     history = deque()  # (time, normalized screen pos) for click lookback
 
     control = drag = False
     clicking = True
     pinched = scrolling = had_hand = False
-    scroll_last = scroll_rem = scroll_ok_t = 0.0
-    click_run = scroll_run = 0
-    finger_offset, pointer_t = None, 0.0
+    scroll_last = scroll_rem = 0.0
+    scroll_live = False
     last_click_t, last_click_pos = -1e9, np.zeros(2)
     drag_offset = np.zeros(2)
     frozen = None  # cursor position held during a non-drag pinch
@@ -265,8 +203,10 @@ def main():
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
-                ratio = pinch_ratio(lm, w, h, INDEX_TIP)
-                mratio = pinch_ratio(lm, w, h, MIDDLE_TIP)
+                was, was_scrolling = pinched, scrolling
+                facts = recognizer.update(lm, w, h, now)
+                ratio, mratio = facts.index_ratio, facts.middle_ratio
+                pinched, scrolling, scroll_live = facts.pinched, facts.scrolling, facts.scroll_live
                 if rec_label:
                     wl = hand.world
                     if rec_file is None:
@@ -279,38 +219,10 @@ def main():
                     rec_writer.writerow([rec_label, f"{now:.3f}", w, h]
                                         + [f"{getattr(q, a):.5f}" for pts in (lm, wl) for q in pts for a in "xyz"])
                     rec_rows += 1
-                tip, base = lm[POINTER_LANDMARK], lm[POINTER_BASE]
-                base_pos = to_region(base.x, base.y)
-                reach = to_region(tip.x, tip.y) - base_pos
-                if finger_offset is None:
-                    finger_offset = reach
-                elif min(ratio, mratio) > POINTER_FREEZE:  # hand open: let the fingertip steer
-                    dt = now - pointer_t
-                    finger_offset = finger_offset + dt / (POINTER_FINGER_LAG + dt) * (reach - finger_offset)
-                pointer_t = now
-                pos = smooth(base_pos + finger_offset, now)
+                pos = pointer.update(lm, facts.fingertip_steers, now)
                 history.append((now, pos))
                 while history and now - history[0][0] > CURSOR_HISTORY_S:
                     history.popleft()
-
-                # One gesture at a time. The middle finger decides which: near the
-                # thumb = scroll, well clear of it = the index is free to click.
-                was, was_scrolling = pinched, scrolling
-                if scrolling:
-                    if mratio < SCROLL_EXIT:
-                        scroll_ok_t = now
-                    scrolling = now - scroll_ok_t <= SCROLL_GRACE_S
-                elif pinched:
-                    pinched = ratio < PINCH_EXIT
-                else:
-                    click_run = click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
-                    scroll_run = scroll_run + 1 if mratio < SCROLL_ENTER else 0
-                    if scroll_run >= GESTURE_FRAMES:
-                        scrolling, scroll_ok_t = True, now
-                    elif click_run >= GESTURE_FRAMES:
-                        pinched = True
-                    if pinched or scrolling:
-                        click_run = scroll_run = 0
 
                 if (pinched and not was) or (scrolling and not was_scrolling):
                     # Anchor where the cursor was before the pinch moved the fingertip.
@@ -337,10 +249,10 @@ def main():
                 elif was and not pinched:
                     mouse.release(mouse.to_screen(pos + drag_offset))
                     frozen = None
-                    smooth.reset()  # avoid a slide from the frozen spot
+                    pointer.restart_smoothing()  # avoid a slide from the frozen spot
                 elif scrolling and not was_scrolling:
                     scroll_last, scroll_rem = pos[1], 0.0
-                elif scrolling and scroll_ok_t == now:  # skip frames where the pinch reads open
+                elif scrolling and scroll_live:  # skip frames where the pinch reads open
                     scroll_rem += (pos[1] - scroll_last) * SCROLL_GAIN
                     scroll_last = pos[1]
                     step = int(scroll_rem)  # carry the sub-pixel remainder
@@ -349,7 +261,7 @@ def main():
                         mouse.scroll(step)
                 elif was_scrolling and not scrolling:
                     frozen = None
-                    smooth.reset()
+                    pointer.restart_smoothing()
 
                 if control:
                     if scrolling or (pinched and not (drag and mouse.down)):
@@ -364,17 +276,15 @@ def main():
                 if had_hand:
                     metrics.dropouts += 1
                     had_hand = False
-                if scrolling and now - scroll_ok_t <= SCROLL_GRACE_S:
-                    pass  # brief dropout mid-scroll: keep the scroll alive
-                else:
+                facts = recognizer.hand_lost(now)
+                ratio, mratio = facts.index_ratio, facts.middle_ratio
+                pinched, scrolling, scroll_live = facts.pinched, facts.scrolling, facts.scroll_live
+                if not scrolling:  # otherwise a brief dropout mid-scroll: keep the scroll alive
                     if mouse.down:
                         loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
                         mouse.release((loc.x, loc.y))
-                    pinched = scrolling = False
-                    click_run = scroll_run = 0
-                    finger_offset = None
-                    frozen, ratio, mratio = None, float("nan"), float("nan")
-                    smooth.reset()
+                    frozen = None
+                    pointer.reset()
                     history.clear()
 
             lat = metrics.latency_ms[-1] if (control and lm and metrics.latency_ms) else float("nan")

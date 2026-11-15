@@ -1,0 +1,85 @@
+"""Gesture recognition: hand landmarks in, gesture facts out. No cursor, no macOS events.
+
+Pinch = thumb-tip to fingertip distance / hand size, measured in the flat image. The
+middle finger tells the two gestures apart: near the thumb means scroll, well clear of it
+leaves the index finger free to click. See config.py for where the thresholds came from.
+"""
+
+import math
+from dataclasses import dataclass
+
+from gesture_control.config import (
+    GESTURE_FRAMES,
+    MIDDLE_CLEAR,
+    PINCH_ENTER,
+    PINCH_EXIT,
+    POINTER_FREEZE,
+    SCROLL_ENTER,
+    SCROLL_EXIT,
+    SCROLL_GRACE_S,
+)
+from gesture_control.perception import INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST
+
+
+def pinch_ratio(landmarks, width, height, tip):
+    """Thumb-to-fingertip distance over hand size, in pixel space (aspect-correct)."""
+    def d(a, b):
+        return math.hypot((landmarks[a].x - landmarks[b].x) * width, (landmarks[a].y - landmarks[b].y) * height)
+    return d(THUMB_TIP, tip) / max(d(WRIST, MIDDLE_MCP), 1e-6)
+
+
+@dataclass(frozen=True)
+class GestureFacts:
+    """What the hand is doing on one frame."""
+
+    index_ratio: float  # thumb to index tip, in hand sizes (nan with no hand)
+    middle_ratio: float  # thumb to middle tip, in hand sizes (nan with no hand)
+    pinched: bool  # a click pinch is active
+    scrolling: bool  # a scroll pinch is active
+    scroll_live: bool  # the scroll pinch was actually seen closed on this frame, not just kept alive
+    fingertip_steers: bool  # hand open enough for the fingertip, not the knuckle, to steer the pointer
+
+
+class GestureRecognizer:
+    """Decides, frame by frame, whether a click pinch or a scroll pinch is active.
+
+    One gesture at a time. A pinch must hold for GESTURE_FRAMES frames before it counts,
+    and a scroll survives SCROLL_GRACE_S of the pinch reading open or the hand vanishing.
+    """
+
+    def __init__(self):
+        self._pinched = self._scrolling = False
+        self._click_run = self._scroll_run = 0
+        self._scroll_ok_t = 0.0
+        self._ratio = self._mratio = float("nan")
+
+    def update(self, landmarks, width, height, now):
+        """Advance with a visible hand."""
+        ratio = self._ratio = pinch_ratio(landmarks, width, height, INDEX_TIP)
+        mratio = self._mratio = pinch_ratio(landmarks, width, height, MIDDLE_TIP)
+        if self._scrolling:
+            if mratio < SCROLL_EXIT:
+                self._scroll_ok_t = now
+            self._scrolling = now - self._scroll_ok_t <= SCROLL_GRACE_S
+        elif self._pinched:
+            self._pinched = ratio < PINCH_EXIT
+        else:
+            self._click_run = self._click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
+            self._scroll_run = self._scroll_run + 1 if mratio < SCROLL_ENTER else 0
+            if self._scroll_run >= GESTURE_FRAMES:
+                self._scrolling, self._scroll_ok_t = True, now
+            elif self._click_run >= GESTURE_FRAMES:
+                self._pinched = True
+            if self._pinched or self._scrolling:
+                self._click_run = self._scroll_run = 0
+        return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE)
+
+    def hand_lost(self, now):
+        """Advance with no hand in view. Everything ends, except a scroll still inside its grace period."""
+        if not (self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S):
+            self.__init__()
+        return self._facts(now, fingertip_steers=False)
+
+    def _facts(self, now, fingertip_steers):
+        return GestureFacts(self._ratio, self._mratio, self._pinched, self._scrolling,
+                            self._scrolling and self._scroll_ok_t == now, fingertip_steers)

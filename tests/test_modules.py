@@ -1,0 +1,148 @@
+"""The tracking, mapping and gesture modules on their own, without the V0 loop around them."""
+
+import dataclasses
+import math
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from v0_harness import CLICK, DT, OPEN, ROOT, SCROLL, hand
+
+from gesture_control import gestures, mapping, tracking
+from gesture_control.perception import INDEX_TIP, Point
+
+W, H = 640, 480
+
+
+def points(**pose):
+    return [Point(*p) for p in hand(**pose)]
+
+
+class Recognizer(unittest.TestCase):
+    def feed(self, *steps):
+        """steps: (count, pose-dict or None). Returns the facts for every frame."""
+        recognizer, out, t = gestures.GestureRecognizer(), [], 50.0
+        for count, pose in steps:
+            for _ in range(count):
+                out.append(recognizer.hand_lost(t) if pose is None else recognizer.update(points(**pose), W, H, t))
+                t += DT
+        return out
+
+    def test_facts_report_both_ratios(self):
+        facts = self.feed((1, dict(index=0.5, middle=0.8)))[0]
+        self.assertAlmostEqual(facts.index_ratio, 0.5, places=6)
+        self.assertAlmostEqual(facts.middle_ratio, 0.8, places=6)
+
+    def test_facts_cannot_be_modified(self):
+        facts = self.feed((1, OPEN))[0]
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            facts.pinched = True
+
+    def test_fingertip_steers_only_while_both_ratios_are_above_the_freeze_ratio(self):
+        self.assertTrue(self.feed((1, dict(index=0.41, middle=0.41)))[0].fingertip_steers)
+        self.assertFalse(self.feed((1, dict(index=0.39, middle=1.2)))[0].fingertip_steers)
+        self.assertFalse(self.feed((1, dict(index=1.0, middle=0.39)))[0].fingertip_steers)
+
+    def test_click_pinch_becomes_active_on_the_second_frame(self):
+        self.assertEqual([f.pinched for f in self.feed((2, OPEN), (3, CLICK))], [False, False, False, True, True])
+
+    def test_only_one_gesture_is_ever_active(self):
+        facts = self.feed((2, OPEN), (4, CLICK), (4, dict(index=0.1, middle=0.15)), (3, OPEN), (4, SCROLL), (4, CLICK))
+        self.assertFalse(any(f.pinched and f.scrolling for f in facts))
+
+    def test_scroll_is_live_only_on_frames_where_the_pinch_is_seen_closed(self):
+        facts = self.feed((2, OPEN), (3, SCROLL), (4, OPEN), (2, SCROLL))
+        self.assertEqual([f.scrolling for f in facts[3:]], [True] * 8)
+        self.assertEqual([f.scroll_live for f in facts[3:]], [True, True, False, False, False, False, True, True])
+
+    def test_losing_the_hand_ends_a_click_pinch_at_once(self):
+        facts = self.feed((2, OPEN), (3, CLICK), (1, None))
+        self.assertTrue(facts[-2].pinched)
+        self.assertFalse(facts[-1].pinched)
+        self.assertTrue(math.isnan(facts[-1].index_ratio))
+
+    def test_losing_the_hand_keeps_a_scroll_for_the_grace_period_only(self):
+        facts = self.feed((2, OPEN), (3, SCROLL), (9, None))
+        gone = facts[5:]
+        self.assertEqual([f.scrolling for f in gone], [True] * 7 + [False] * 2)
+        self.assertFalse(any(f.scroll_live or f.fingertip_steers for f in gone))
+
+    def test_a_pinch_has_to_be_confirmed_again_after_the_hand_was_lost(self):
+        facts = self.feed((2, OPEN), (1, CLICK), (1, None), (1, CLICK))
+        self.assertFalse(facts[-1].pinched)  # one frame before the loss does not carry over
+
+
+class Tracker(unittest.TestCase):
+    def where(self, landmarks):
+        tip = landmarks[INDEX_TIP]
+        return mapping.to_region(tip.x, tip.y)
+
+    def test_first_position_is_the_fingertip(self):
+        pose = points(at=(0.3, 0.7), **OPEN)
+        np.testing.assert_allclose(tracking.PointerTracker().update(pose, True, 10.0), self.where(pose))
+
+    def test_fingertip_movement_is_ignored_while_the_fingertip_does_not_steer(self):
+        tracker, still = tracking.PointerTracker(), points(at=(0.5, 0.6), **OPEN)
+        curled = points(at=(0.5, 0.6), curl=(0, 40), **OPEN)
+        tracker.update(still, True, 10.0)
+        for i in range(1, 20):
+            out = tracker.update(curled, False, 10.0 + i * DT)
+        np.testing.assert_allclose(out, self.where(still), atol=1e-9)
+
+    def test_fingertip_movement_is_followed_while_it_steers(self):
+        tracker, still = tracking.PointerTracker(), points(at=(0.5, 0.6), **OPEN)
+        curled = points(at=(0.5, 0.6), curl=(0, 40), **OPEN)
+        tracker.update(still, True, 10.0)
+        for i in range(1, 120):
+            out = tracker.update(curled, True, 10.0 + i * DT)
+        np.testing.assert_allclose(out, self.where(curled), atol=1e-3)
+
+    def test_restart_smoothing_takes_the_next_position_as_is_but_keeps_the_fingertip_offset(self):
+        tracker = tracking.PointerTracker()
+        a, b = points(at=(0.2, 0.6), **OPEN), points(at=(0.8, 0.6), **OPEN)
+        tracker.update(a, True, 10.0)
+        tracker.restart_smoothing()
+        np.testing.assert_allclose(tracker.update(b, False, 10.0 + DT), self.where(b), atol=1e-9)
+
+    def test_reset_forgets_the_fingertip_offset_too(self):
+        tracker = tracking.PointerTracker()
+        tracker.update(points(at=(0.5, 0.6), **OPEN), True, 10.0)
+        tracker.reset()
+        curled = points(at=(0.5, 0.6), curl=(0, 40), **OPEN)
+        np.testing.assert_allclose(tracker.update(curled, False, 10.5), self.where(curled), atol=1e-9)
+
+
+class Mapping(unittest.TestCase):
+    display = mapping.Display(100.0, 50.0, 1000.0, 800.0)
+
+    def test_to_screen_adds_the_display_origin_and_stays_one_point_inside(self):
+        self.assertEqual(mapping.to_screen((0.0, 0.0), self.display), (100.0, 50.0))
+        self.assertEqual(mapping.to_screen((1.0, 1.0), self.display), (1099.0, 849.0))
+
+    def test_to_screen_clamps(self):
+        self.assertEqual(mapping.to_screen((-1.0, 2.0), self.display), (100.0, 849.0))
+
+
+class Boundaries(unittest.TestCase):
+    def source(self, name):
+        return (Path(ROOT) / "gesture_control" / f"{name}.py").read_text()
+
+    def test_gesture_tracking_and_mapping_code_never_touches_macos_or_the_camera(self):
+        for name in ("gestures", "tracking", "mapping"):
+            for forbidden in ("Quartz", "cv2", "mediapipe"):
+                self.assertNotIn(forbidden, self.source(name), (name, forbidden))
+
+    def test_the_region_transform_is_written_in_one_place(self):
+        files = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]
+        owners = [f.name for f in files if "(r - l)" in f.read_text()]
+        self.assertEqual(owners, ["mapping.py"])
+
+    def test_v0_no_longer_carries_its_own_copy_of_the_extracted_logic(self):
+        v0 = (Path(ROOT) / "gesture_v0.py").read_text()
+        for gone in ("class OneEuro", "def pinch_ratio", "def to_region", "PINCH_ENTER", "POINTER_FREEZE"):
+            self.assertNotIn(gone, v0)
+
+
+if __name__ == "__main__":
+    unittest.main()

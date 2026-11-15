@@ -7,22 +7,24 @@ from unittest import mock
 import numpy as np
 
 import v0_harness as h
-from v0_harness import OPEN, FINGER, FRAME_H, FRAME_W, DISPLAY_H, DISPLAY_W, g, hand, live, script
+from v0_harness import OPEN, FINGER, FRAME_H, FRAME_W, DISPLAY_H, DISPLAY_W, config, g, hand, live, script
+
+from gesture_control import mapping
 
 
 class ActiveRegion(unittest.TestCase):
     def test_region_is_the_centre_85_percent_of_the_frame(self):
-        self.assertEqual(g.ACTIVE_REGION, (0.075, 0.075, 0.925, 0.925))
+        self.assertEqual(config.ACTIVE_REGION, (0.075, 0.075, 0.925, 0.925))
 
     def test_frame_centre_maps_to_region_centre(self):
-        np.testing.assert_allclose(g.to_region(0.5, 0.5), [0.5, 0.5])
+        np.testing.assert_allclose(mapping.to_region(0.5, 0.5), [0.5, 0.5])
 
     def test_region_edges_map_to_zero_and_one(self):
-        np.testing.assert_allclose(g.to_region(0.075, 0.075), [0.0, 0.0], atol=1e-12)
-        np.testing.assert_allclose(g.to_region(0.925, 0.925), [1.0, 1.0], atol=1e-12)
+        np.testing.assert_allclose(mapping.to_region(0.075, 0.075), [0.0, 0.0], atol=1e-12)
+        np.testing.assert_allclose(mapping.to_region(0.925, 0.925), [1.0, 1.0], atol=1e-12)
 
     def test_points_outside_the_region_are_not_clamped_here(self):
-        x, y = g.to_region(0.0, 1.0)
+        x, y = mapping.to_region(0.0, 1.0)
         self.assertLess(x, 0.0)
         self.assertGreater(y, 1.0)
 

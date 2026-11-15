@@ -6,15 +6,21 @@ from pathlib import Path
 
 from v0_harness import ROOT, config, g
 
+from gesture_control import capture, gestures, mapping, perception, tracking
+
 TUNING = sorted(name for name in vars(config) if name.isupper())
 
 
 class SingleSource(unittest.TestCase):
-    def test_v0_uses_the_config_values_themselves(self):
-        used = [name for name in TUNING if hasattr(g, name)]
-        self.assertGreater(len(used), 15)  # the rest have moved to other modules with their code
-        for name in used:
-            self.assertIs(getattr(g, name), getattr(config, name), name)
+    def test_every_module_uses_the_config_values_themselves(self):
+        modules = [g, capture, gestures, mapping, perception, tracking]
+        used = set()
+        for module in modules:
+            for name in TUNING:
+                if hasattr(module, name):
+                    self.assertIs(getattr(module, name), getattr(config, name), (module.__name__, name))
+                    used.add(name)
+        self.assertEqual(sorted(used), TUNING)  # and nothing in the config is unused
 
     def test_no_other_module_defines_a_tuning_value_of_its_own(self):
         sources = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]

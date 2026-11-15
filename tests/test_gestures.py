@@ -2,7 +2,10 @@
 
 import unittest
 
-from v0_harness import CLICK, OPEN, SCROLL, config, g, hand, live, script
+from v0_harness import CLICK, OPEN, SCROLL, config, hand, live, script
+
+from gesture_control import gestures
+from gesture_control.perception import INDEX_TIP, MIDDLE_TIP
 
 
 def states(*steps):
@@ -42,14 +45,14 @@ class BaselineTuning(unittest.TestCase):
 class PinchMeasurement(unittest.TestCase):
     def test_ratio_is_fingertip_gap_over_hand_size_in_pixels(self):
         lm = [type("P", (), dict(x=x, y=y)) for x, y, _ in hand(index=0.5, middle=0.8)]
-        self.assertAlmostEqual(g.pinch_ratio(lm, 640, 480, g.INDEX_TIP), 0.5, places=6)
-        self.assertAlmostEqual(g.pinch_ratio(lm, 640, 480, g.MIDDLE_TIP), 0.8, places=6)
+        self.assertAlmostEqual(gestures.pinch_ratio(lm, 640, 480, INDEX_TIP), 0.5, places=6)
+        self.assertAlmostEqual(gestures.pinch_ratio(lm, 640, 480, MIDDLE_TIP), 0.8, places=6)
 
     def test_ratio_does_not_change_with_hand_size_in_the_frame(self):
         near = [type("P", (), dict(x=x, y=y)) for x, y, _ in hand(index=0.3)]
         far = [type("P", (), dict(x=0.5 + (p.x - 0.5) / 2, y=0.5 + (p.y - 0.5) / 2)) for p in near]
-        self.assertAlmostEqual(g.pinch_ratio(near, 640, 480, g.INDEX_TIP),
-                               g.pinch_ratio(far, 640, 480, g.INDEX_TIP), places=6)
+        self.assertAlmostEqual(gestures.pinch_ratio(near, 640, 480, INDEX_TIP),
+                               gestures.pinch_ratio(far, 640, 480, INDEX_TIP), places=6)
 
 
 class ClickPinch(unittest.TestCase):

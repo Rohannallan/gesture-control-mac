@@ -23,7 +23,7 @@ import gesture_v0 as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
-from gesture_control import config  # noqa: E402
+from gesture_control import config, mapping, perception  # noqa: E402
 
 FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
 DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
@@ -216,7 +216,7 @@ def hand(at=(0.5, 0.5), index=1.0, middle=1.2, curl=(0.0, 0.0)):
     curl:   extra index-fingertip displacement in pixels, to imitate the finger curling
             toward the thumb during a pinch without the knuckle moving.
     """
-    left, top, right, bottom = g.ACTIVE_REGION
+    left, top, right, bottom = config.ACTIVE_REGION
     kx = (left + at[0] * (right - left)) * FRAME_W
     ky = (top + at[1] * (bottom - top)) * FRAME_H
     tip = (kx + curl[0], ky - FINGER + curl[1])
@@ -225,8 +225,9 @@ def hand(at=(0.5, 0.5), index=1.0, middle=1.2, curl=(0.0, 0.0)):
     middle_knuckle = (kx + 20.0, ky)
     wrist = (middle_knuckle[0], middle_knuckle[1] + HAND_SIZE)
     pts = [(kx, ky)] * 21
-    pts[g.WRIST], pts[g.THUMB_TIP], pts[g.INDEX_TIP] = wrist, thumb, tip
-    pts[g.MIDDLE_MCP], pts[g.MIDDLE_TIP], pts[g.POINTER_BASE] = middle_knuckle, middle_tip, (kx, ky)
+    pts[perception.WRIST], pts[perception.THUMB_TIP], pts[perception.INDEX_TIP] = wrist, thumb, tip
+    pts[perception.MIDDLE_MCP], pts[perception.MIDDLE_TIP] = middle_knuckle, middle_tip
+    pts[config.POINTER_BASE] = (kx, ky)
     return [(x / FRAME_W, y / FRAME_H, 0.0) for x, y in pts]
 
 
@@ -290,5 +291,5 @@ def drop_hand(frames, start, end):
 
 def pointer(landmarks):
     """Screen position an open, steady hand with these landmarks points at (its index fingertip)."""
-    x, y = landmarks[g.INDEX_TIP][:2]
-    return screen(g.to_region(x, y))
+    x, y = landmarks[perception.INDEX_TIP][:2]
+    return screen(mapping.to_region(x, y))

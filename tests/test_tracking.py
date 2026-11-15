@@ -4,12 +4,14 @@ import unittest
 
 import numpy as np
 
-from v0_harness import OPEN, g, hand, live, pointer, script
+from v0_harness import OPEN, config, hand, live, pointer, script
+
+from gesture_control import tracking
 
 
 class OneEuroFilter(unittest.TestCase):
     def make(self):
-        return g.OneEuro(g.SMOOTH_MIN_CUTOFF, g.SMOOTH_BETA)
+        return tracking.OneEuro(config.SMOOTH_MIN_CUTOFF, config.SMOOTH_BETA)
 
     def test_first_sample_comes_back_unchanged(self):
         out = self.make()(np.array([0.3, 0.7]), 10.0)
