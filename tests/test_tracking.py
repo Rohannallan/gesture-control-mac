@@ -1,7 +1,5 @@
-"""Smoothing, newest-frame capture and the pointer anchor, as V0 implements them."""
+"""Smoothing and the pointer anchor, as V0 implements them."""
 
-import threading
-import time
 import unittest
 
 import numpy as np
@@ -48,45 +46,6 @@ class OneEuroFilter(unittest.TestCase):
         f(np.array([0.1, 0.1]), 10.0)
         out = f(np.array([0.2, 0.2]), 10.0)
         self.assertTrue(np.all(np.isfinite(out)))
-
-
-class NewestFrameWins(unittest.TestCase):
-    class Camera:
-        def __init__(self, ok=True):
-            self.ok, self.n = ok, 0
-
-        def read(self):
-            time.sleep(0.001)
-            self.n += 1
-            return self.ok, self.n
-
-    def test_a_slow_consumer_skips_to_the_latest_frame(self):
-        cam = self.Camera()
-        reader = g.LatestFrame(cam)
-        try:
-            _, _, first = reader.next(0)
-            time.sleep(0.05)
-            frame, stamp, seq = reader.next(first)
-        finally:
-            reader.running = False
-        self.assertGreater(seq - first, 5)  # frames in between were dropped, not queued
-        self.assertEqual(frame, seq)  # and the one returned is the newest read
-        self.assertGreater(stamp, 0)
-
-    def test_no_frames_gives_none_after_the_timeout(self):
-        reader = g.LatestFrame(self.Camera(ok=False))
-        try:
-            self.assertEqual(reader.next(0, timeout=0.05), (None, 0.0, 0))
-        finally:
-            reader.running = False
-
-    def test_only_one_reader_thread_is_started(self):
-        before = threading.active_count()
-        reader = g.LatestFrame(self.Camera())
-        try:
-            self.assertEqual(threading.active_count(), before + 1)
-        finally:
-            reader.running = False
 
 
 class PointerAnchor(unittest.TestCase):

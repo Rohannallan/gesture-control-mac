@@ -21,8 +21,11 @@ sys.path.insert(0, str(ROOT))
 
 import gesture_v0 as g  # noqa: E402
 import Quartz  # noqa: E402
+from mediapipe.tasks.python import vision  # noqa: E402
 
-FRAME_W, FRAME_H = g.CAMERA_WIDTH, g.CAMERA_HEIGHT
+from gesture_control import config  # noqa: E402
+
+FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
 DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
 FPS = 30.0
 DT = 1 / FPS
@@ -180,7 +183,7 @@ def run_v0(frames, keys=None, camera_frame=None, samples_path=None):
             (g.cv2, "imshow", lambda *a: None),
             (g.cv2, "waitKey", wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),
-            (g.vision.HandLandmarker, "create_from_options", staticmethod(lambda options: FakeLandmarker())),
+            (vision.HandLandmarker, "create_from_options", staticmethod(lambda options: FakeLandmarker())),
             (Quartz, "CGEventPost", post),
             (Quartz, "CGPreflightPostEventAccess", lambda: True),
             (Quartz, "CGDisplayBounds", lambda display: bounds),

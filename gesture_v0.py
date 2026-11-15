@@ -20,31 +20,23 @@ Keys (OpenCV window must be focused):
 import csv
 import math
 import statistics
-import threading
 import time
 from collections import deque
 from pathlib import Path
 
 import cv2
-import mediapipe as mp
 import numpy as np
 import Quartz
-from mediapipe.tasks import python as mp_python
-from mediapipe.tasks.python import vision
 
+from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
 from gesture_control.config import (
     ACTIVE_REGION,
-    CAMERA_HEIGHT,
-    CAMERA_INDEX,
-    CAMERA_WIDTH,
     CLICK_LOOKBACK_S,
     CURSOR_HISTORY_S,
     DOUBLE_PINCH_RADIUS,
     DOUBLE_PINCH_S,
     GESTURE_FRAMES,
     MIDDLE_CLEAR,
-    MIN_DETECTION_CONFIDENCE,
-    MIN_TRACKING_CONFIDENCE,
     PINCH_ENTER,
     PINCH_EXIT,
     POINTER_BASE,
@@ -59,6 +51,7 @@ from gesture_control.config import (
     SMOOTH_D_CUTOFF,
     SMOOTH_MIN_CUTOFF,
 )
+from gesture_control.perception import HandLandmarker
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
@@ -75,35 +68,6 @@ HAND_CONNECTIONS = [
     (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
     (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
 ]
-
-
-class LatestFrame:
-    """Background reader that keeps only the newest camera frame."""
-
-    def __init__(self, cap):
-        self.cap = cap
-        self.cond = threading.Condition()
-        self.frame, self.stamp, self.seq = None, 0.0, 0
-        self.running = True
-        threading.Thread(target=self._loop, daemon=True).start()
-
-    def _loop(self):
-        while self.running:
-            ok, frame = self.cap.read()
-            if not ok:
-                time.sleep(0.005)
-                continue
-            with self.cond:
-                self.frame, self.stamp = frame, time.perf_counter()
-                self.seq += 1
-                self.cond.notify()
-
-    def next(self, last_seq, timeout=1.0):
-        """Block until a frame newer than last_seq exists."""
-        with self.cond:
-            if not self.cond.wait_for(lambda: self.seq != last_seq, timeout):
-                return None, 0.0, last_seq
-            return self.frame, self.stamp, self.seq
 
 
 class OneEuro:
@@ -253,20 +217,12 @@ def main():
         if hasattr(Quartz, "CGRequestPostEventAccess"):
             Quartz.CGRequestPostEventAccess()
 
-    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_AVFOUNDATION)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAMERA_WIDTH)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAMERA_HEIGHT)
-    if not cap.isOpened():
-        raise SystemExit("Could not open the camera. Grant Camera permission to your terminal app\n"
-                         "in System Settings > Privacy & Security > Camera, then retry.")
+    try:
+        cap = open_camera()
+    except CameraUnavailable as error:
+        raise SystemExit(str(error))
 
-    landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=mp_python.BaseOptions(model_asset_path=str(MODEL_PATH)),
-        running_mode=vision.RunningMode.VIDEO,
-        num_hands=1,
-        min_hand_detection_confidence=MIN_DETECTION_CONFIDENCE,
-        min_tracking_confidence=MIN_TRACKING_CONFIDENCE,
-    ))
+    landmarker = HandLandmarker(MODEL_PATH)
 
     frames = LatestFrame(cap)
     mouse = Mouse()
@@ -283,7 +239,7 @@ def main():
     last_click_t, last_click_pos = -1e9, np.zeros(2)
     drag_offset = np.zeros(2)
     frozen = None  # cursor position held during a non-drag pinch
-    seq, fps, last_t, last_ts_ms = 0, 0.0, time.perf_counter(), 0
+    seq, fps, last_t = 0, 0.0, time.perf_counter()
     ratio = mratio = float("nan")
     rec_label, rec_file, rec_writer, rec_rows = "", None, None, 0
 
@@ -298,24 +254,21 @@ def main():
             h, w = frame.shape[:2]
 
             t0 = time.perf_counter()
-            ts_ms = max(int(stamp * 1000), last_ts_ms + 1)
-            last_ts_ms = ts_ms
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            result = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts_ms)
+            hand = landmarker.detect(frame, stamp)
             now = time.perf_counter()
             metrics.infer_ms.append((now - t0) * 1000)
             metrics.frames += 1
             fps = 0.9 * fps + 0.1 / max(now - last_t, 1e-6) if fps else 1 / max(now - last_t, 1e-6)
             last_t = now
 
-            lm = result.hand_landmarks[0] if result.hand_landmarks else None
+            lm = hand.image if hand else None
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
                 ratio = pinch_ratio(lm, w, h, INDEX_TIP)
                 mratio = pinch_ratio(lm, w, h, MIDDLE_TIP)
                 if rec_label:
-                    wl = result.hand_world_landmarks[0]
+                    wl = hand.world
                     if rec_file is None:
                         new = not SAMPLES_PATH.exists()
                         rec_file = open(SAMPLES_PATH, "a", newline="")

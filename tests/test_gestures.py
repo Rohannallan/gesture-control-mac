@@ -2,7 +2,7 @@
 
 import unittest
 
-from v0_harness import CLICK, OPEN, SCROLL, g, hand, live, script
+from v0_harness import CLICK, OPEN, SCROLL, config, g, hand, live, script
 
 
 def states(*steps):
@@ -36,7 +36,7 @@ class BaselineTuning(unittest.TestCase):
             "CAMERA_WIDTH": 640,
             "CAMERA_HEIGHT": 480,
         }
-        self.assertEqual({k: getattr(g, k) for k in expected}, expected)
+        self.assertEqual({k: getattr(config, k) for k in expected}, expected)
 
 
 class PinchMeasurement(unittest.TestCase):
