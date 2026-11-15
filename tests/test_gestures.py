@@ -2,7 +2,7 @@
 
 import unittest
 
-from v0_harness import CLICK, OPEN, SCROLL, config, hand, live, script
+from v0_harness import CLICK, LOOSE, OPEN, SCROLL, config, hand, live, script
 
 from gesture_control import gestures
 from gesture_control.perception import INDEX_TIP, MIDDLE_TIP
@@ -27,6 +27,7 @@ class BaselineTuning(unittest.TestCase):
             "SCROLL_ENTER": 0.30,
             "SCROLL_EXIT": 0.45,
             "SCROLL_GRACE_S": 0.25,
+            "SCROLL_OPEN": 0.75,
             "POINTER_FREEZE": 0.40,
             "POINTER_FINGER_LAG": 0.15,
             "POINTER_LANDMARK": 8,
@@ -115,15 +116,30 @@ class ScrollPinch(unittest.TestCase):
         s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (30, hand(middle=0.44)))
         self.assertEqual(s[-1], "SCROLL")
 
-    def test_survives_an_open_reading_shorter_than_the_grace_period(self):
-        # 7 frames = 0.233 s of the pinch reading open, then closed again.
-        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (7, hand(**OPEN)), (5, hand(**SCROLL)))
+    def test_survives_a_slightly_open_reading_shorter_than_the_grace_period(self):
+        # 7 frames = 0.233 s of the pinch reading slightly open, then closed again.
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (7, hand(**LOOSE)), (5, hand(**SCROLL)))
         self.assertEqual(set(s[6:]), {"SCROLL"})
 
-    def test_ends_once_the_open_reading_outlasts_the_grace_period(self):
-        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (9, hand(**OPEN)))
+    def test_ends_once_a_slightly_open_reading_outlasts_the_grace_period(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (9, hand(**LOOSE)))
         self.assertEqual(s[8:15], ["SCROLL"] * 7)  # frames 1-7 of the opening: still inside 0.25 s
         self.assertEqual(s[15:], ["open", "open"])  # frame 8 onward: 0.267 s, over
+
+    def test_plainly_open_fingers_end_it_on_the_second_frame_without_waiting(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (3, hand(**OPEN)))
+        self.assertEqual(s[8:], ["SCROLL", "open", "open"])
+
+    def test_one_plainly_open_frame_is_not_enough(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (1, hand(**OPEN)), (3, hand(**SCROLL)),
+                   (1, hand(**OPEN)), (1, hand(**LOOSE)), (1, hand(**OPEN)), (3, hand(**SCROLL)))
+        self.assertEqual(set(s[6:]), {"SCROLL"})
+
+    def test_plainly_open_is_measured_against_the_open_ratio(self):
+        below = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (7, hand(middle=0.74)))
+        self.assertEqual(below[-1], "SCROLL")  # still only "slightly open": waits out the grace period
+        above = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (2, hand(middle=0.76)))
+        self.assertEqual(above[-1], "open")
 
     def test_release_is_measured_against_the_release_ratio_not_the_enter_ratio(self):
         s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (20, hand(middle=0.46)))

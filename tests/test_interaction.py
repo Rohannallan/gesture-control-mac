@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import v0_harness as h
-from v0_harness import CLICK, DISPLAY_H, DISPLAY_W, OPEN, SCROLL, hand, live, pointer, script
+from v0_harness import CLICK, DISPLAY_H, DISPLAY_W, LOOSE, OPEN, SCROLL, hand, live, pointer, script
 
 A = (0.40, 0.60)
 
@@ -265,11 +265,17 @@ class ScrollGrace(unittest.TestCase):
         self.assertEqual(run.states[run.offset + 16 + 8], "open")  # 0.267 s after the last good frame
 
     def test_frames_where_the_pinch_reads_open_do_not_scroll(self):
-        open_and_moving = lambda i: hand(at=(A[0], A[1] + 0.02 * (i + 1)), **OPEN)
+        open_and_moving = lambda i: hand(at=(A[0], A[1] + 0.02 * (i + 1)), **LOOSE)
         run = self.with_gap((5, open_and_moving))
         gap = range(run.offset + 16, run.offset + 21)
         self.assertEqual([e for e in run.of("scroll") if e.frame in gap], [])
         self.assertEqual(run.episodes("SCROLL"), 1)
+
+    def test_opening_the_fingers_wide_stops_the_scroll_within_two_frames(self):
+        away = lambda i: hand(at=(A[0], A[1] + 0.02 * (i + 1)), **OPEN)
+        run = live(script((10, hand(at=A, **OPEN)), (6, hand(at=A, **SCROLL)), (10, away)))
+        self.assertEqual(run.states[run.offset + 16:run.offset + 18], ["SCROLL", "open"])
+        self.assertEqual(run.scroll_total, 0)  # the hand moving away afterwards scrolls nothing
 
     def test_no_click_slips_out_when_a_scroll_breaks_and_resumes(self):
         run = self.with_gap((10, None))

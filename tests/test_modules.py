@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from v0_harness import CLICK, DT, OPEN, ROOT, SCROLL, hand
+from v0_harness import CLICK, DT, LOOSE, OPEN, ROOT, SCROLL, hand
 
 from gesture_control import gestures, mapping, tracking
 from gesture_control.perception import INDEX_TIP, Point
@@ -52,9 +52,14 @@ class Recognizer(unittest.TestCase):
         self.assertFalse(any(f.pinched and f.scrolling for f in facts))
 
     def test_scroll_is_live_only_on_frames_where_the_pinch_is_seen_closed(self):
-        facts = self.feed((2, OPEN), (3, SCROLL), (4, OPEN), (2, SCROLL))
+        facts = self.feed((2, OPEN), (3, SCROLL), (4, LOOSE), (2, SCROLL))
         self.assertEqual([f.scrolling for f in facts[3:]], [True] * 8)
         self.assertEqual([f.scroll_live for f in facts[3:]], [True, True, False, False, False, False, True, True])
+
+    def test_plainly_open_frames_split_by_a_lost_hand_do_not_count_as_consecutive(self):
+        facts = self.feed((2, OPEN), (3, SCROLL), (1, OPEN), (1, None), (1, OPEN))
+        self.assertTrue(facts[-1].scrolling)
+        self.assertFalse(self.feed((2, OPEN), (3, SCROLL), (2, OPEN))[-1].scrolling)
 
     def test_losing_the_hand_ends_a_click_pinch_at_once(self):
         facts = self.feed((2, OPEN), (3, CLICK), (1, None))

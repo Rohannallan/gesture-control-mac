@@ -234,6 +234,7 @@ def hand(at=(0.5, 0.5), index=1.0, middle=1.2, curl=(0.0, 0.0)):
 OPEN = dict(index=1.0, middle=1.2)
 CLICK = dict(index=0.10, middle=1.2)
 SCROLL = dict(index=1.0, middle=0.15)
+LOOSE = dict(index=1.0, middle=0.60)  # a scroll pinch reading as slightly open, as blur makes it
 
 
 def script(*steps, start=100.0):

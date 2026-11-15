@@ -56,6 +56,10 @@ SCROLL_EXIT = 0.45  # middle: above this -> scroll released...
 # ...but only after it has stayed that way this long. A moving hand blurs, so
 # the pinch can read as open, or the hand vanish, for a few frames mid-scroll.
 SCROLL_GRACE_S = 0.25
+# Fingers this far apart are plainly open, so the scroll ends without waiting out the grace
+# period. Above the highest reading the grace period ever had to bridge in the recorded
+# samples (0.62), so a held scroll is not cut short.
+SCROLL_OPEN = 0.75
 GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 
 # --- Click ------------------------------------------------------------------------------

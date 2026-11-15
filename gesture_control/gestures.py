@@ -17,6 +17,7 @@ from gesture_control.config import (
     SCROLL_ENTER,
     SCROLL_EXIT,
     SCROLL_GRACE_S,
+    SCROLL_OPEN,
 )
 from gesture_control.perception import INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST
 
@@ -43,13 +44,14 @@ class GestureFacts:
 class GestureRecognizer:
     """Decides, frame by frame, whether a click pinch or a scroll pinch is active.
 
-    One gesture at a time. A pinch must hold for GESTURE_FRAMES frames before it counts,
-    and a scroll survives SCROLL_GRACE_S of the pinch reading open or the hand vanishing.
+    One gesture at a time. A pinch must hold for GESTURE_FRAMES frames before it counts.
+    A scroll survives SCROLL_GRACE_S of the pinch reading slightly open or the hand
+    vanishing, but ends at once when the fingers are plainly apart for GESTURE_FRAMES frames.
     """
 
     def __init__(self):
         self._pinched = self._scrolling = False
-        self._click_run = self._scroll_run = 0
+        self._click_run = self._scroll_run = self._open_run = 0
         self._scroll_ok_t = 0.0
         self._ratio = self._mratio = float("nan")
 
@@ -60,14 +62,15 @@ class GestureRecognizer:
         if self._scrolling:
             if mratio < SCROLL_EXIT:
                 self._scroll_ok_t = now
-            self._scrolling = now - self._scroll_ok_t <= SCROLL_GRACE_S
+            self._open_run = self._open_run + 1 if mratio > SCROLL_OPEN else 0
+            self._scrolling = now - self._scroll_ok_t <= SCROLL_GRACE_S and self._open_run < GESTURE_FRAMES
         elif self._pinched:
             self._pinched = ratio < PINCH_EXIT
         else:
             self._click_run = self._click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
             self._scroll_run = self._scroll_run + 1 if mratio < SCROLL_ENTER else 0
             if self._scroll_run >= GESTURE_FRAMES:
-                self._scrolling, self._scroll_ok_t = True, now
+                self._scrolling, self._scroll_ok_t, self._open_run = True, now, 0
             elif self._click_run >= GESTURE_FRAMES:
                 self._pinched = True
             if self._pinched or self._scrolling:
@@ -76,6 +79,7 @@ class GestureRecognizer:
 
     def hand_lost(self, now):
         """Advance with no hand in view. Everything ends, except a scroll still inside its grace period."""
+        self._open_run = 0  # "plainly apart" has to be seen on consecutive frames
         if not (self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S):
             self.__init__()
         return self._facts(now, fingertip_steers=False)
