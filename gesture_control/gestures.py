@@ -9,10 +9,12 @@ import math
 from dataclasses import dataclass
 
 from gesture_control.config import (
+    DRAG_GRACE_S,
     GESTURE_FRAMES,
     MIDDLE_CLEAR,
     PINCH_ENTER,
     PINCH_EXIT,
+    PINCH_OPEN,
     POINTER_FREEZE,
     SCROLL_ENTER,
     SCROLL_EXIT,
@@ -47,16 +49,18 @@ class GestureRecognizer:
     One gesture at a time. A pinch must hold for GESTURE_FRAMES frames before it counts.
     A scroll survives SCROLL_GRACE_S of the pinch reading slightly open or the hand
     vanishing, but ends at once when the fingers are plainly apart for GESTURE_FRAMES frames.
+    A click pinch ends the moment it reads open, unless the caller says the button is being
+    held (a drag): then it gets the same tolerance, with DRAG_GRACE_S and PINCH_OPEN.
     """
 
     def __init__(self):
         self._pinched = self._scrolling = False
         self._click_run = self._scroll_run = self._open_run = 0
-        self._scroll_ok_t = 0.0
+        self._scroll_ok_t = self._pinch_ok_t = 0.0
         self._ratio = self._mratio = float("nan")
 
-    def update(self, landmarks, width, height, now):
-        """Advance with a visible hand."""
+    def update(self, landmarks, width, height, now, held=False):
+        """Advance with a visible hand. `held` says the mouse button is down on this pinch (a drag)."""
         ratio = self._ratio = pinch_ratio(landmarks, width, height, INDEX_TIP)
         mratio = self._mratio = pinch_ratio(landmarks, width, height, MIDDLE_TIP)
         if self._scrolling:
@@ -65,22 +69,34 @@ class GestureRecognizer:
             self._open_run = self._open_run + 1 if mratio > SCROLL_OPEN else 0
             self._scrolling = now - self._scroll_ok_t <= SCROLL_GRACE_S and self._open_run < GESTURE_FRAMES
         elif self._pinched:
-            self._pinched = ratio < PINCH_EXIT
+            if ratio < PINCH_EXIT:
+                self._pinch_ok_t = now
+            if held:
+                self._open_run = self._open_run + 1 if ratio > PINCH_OPEN else 0
+                self._pinched = now - self._pinch_ok_t <= DRAG_GRACE_S and self._open_run < GESTURE_FRAMES
+            else:
+                self._pinched = ratio < PINCH_EXIT
         else:
             self._click_run = self._click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
             self._scroll_run = self._scroll_run + 1 if mratio < SCROLL_ENTER else 0
             if self._scroll_run >= GESTURE_FRAMES:
                 self._scrolling, self._scroll_ok_t, self._open_run = True, now, 0
             elif self._click_run >= GESTURE_FRAMES:
-                self._pinched = True
+                self._pinched, self._pinch_ok_t, self._open_run = True, now, 0
             if self._pinched or self._scrolling:
                 self._click_run = self._scroll_run = 0
-        return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE)
+        # A pinch in progress never lets the fingertip steer, even when blur makes it read open.
+        return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE and not self._pinched)
 
-    def hand_lost(self, now):
-        """Advance with no hand in view. Everything ends, except a scroll still inside its grace period."""
+    def hand_lost(self, now, held=False):
+        """Advance with no hand in view.
+
+        Everything ends, except a scroll or a held drag still inside its grace period.
+        """
         self._open_run = 0  # "plainly apart" has to be seen on consecutive frames
-        if not (self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S):
+        keep_scroll = self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S
+        keep_drag = held and self._pinched and now - self._pinch_ok_t <= DRAG_GRACE_S
+        if not (keep_scroll or keep_drag):
             self.__init__()
         return self._facts(now, fingertip_steers=False)
 

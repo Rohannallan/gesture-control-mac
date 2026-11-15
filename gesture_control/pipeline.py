@@ -20,13 +20,14 @@ class Pipeline:
 
         Returns (facts, commands).
         """
+        held = self.controller.holding
         if hand is None:
-            facts = self.recognizer.hand_lost(now)
+            facts = self.recognizer.hand_lost(now, held)
             commands = self.controller.hand_lost(facts)
-            if not facts.scrolling:  # otherwise a brief dropout mid-scroll: keep the scroll alive
+            if not (facts.scrolling or facts.pinched):  # otherwise a brief dropout mid-scroll or mid-drag
                 self.pointer.reset()
             return facts, commands
-        facts = self.recognizer.update(hand.image, width, height, now)
+        facts = self.recognizer.update(hand.image, width, height, now, held)
         pos = self.pointer.update(hand.image, facts.fingertip_steers, now)
         commands, restart_smoothing = self.controller.update(facts, pos, now)
         if restart_smoothing:

@@ -21,6 +21,7 @@ SCROLLING = GestureFacts(1.0, 0.15, False, True, True, False)
 SCROLL_KEPT = GestureFacts(1.0, 0.6, False, True, False, False)  # still active, but not seen closed
 GONE = GestureFacts(float("nan"), float("nan"), False, False, False, False)
 GONE_SCROLLING = GestureFacts(1.0, 0.15, False, True, False, False)
+GONE_DRAGGING = GestureFacts(0.1, 1.2, True, False, False, False)  # hand lost, drag kept alive
 A = np.array([0.4, 0.6])
 
 
@@ -38,7 +39,7 @@ class Session:
     def frames(self, count, facts, pos=A):
         for _ in range(count):
             self.t += DT
-            if facts in (GONE, GONE_SCROLLING):
+            if any(facts is lost for lost in (GONE, GONE_SCROLLING, GONE_DRAGGING)):
                 out, restart = self.c.hand_lost(facts), False
             else:
                 out, restart = self.c.update(facts, np.asarray(pos, float), self.t)
@@ -82,6 +83,15 @@ class Controller(unittest.TestCase):
         s = Session(drag=True).frames(5, OPEN).frames(3, PINCH).frames(1, GONE)
         self.assertEqual(s.last, [Release(None, 1)])
         self.assertEqual(s.frames(5, GONE).last, [])
+
+    def test_hand_lost_during_a_kept_drag_keeps_the_button_down(self):
+        s = Session(drag=True).frames(5, OPEN).frames(3, PINCH).frames(4, GONE_DRAGGING)
+        self.assertEqual(s.last, [])
+        self.assertTrue(s.c.holding)
+        s.frames(1, PINCH, A + [0.2, 0.0])
+        self.assertEqual(s.last, [Drag(at(A + [0.2, 0.0]), 1)])  # same drag, picked up where the hand is now
+        self.assertEqual(s.frames(1, GONE).last, [Release(None, 1)])
+        self.assertFalse(s.c.holding)
 
     def test_toggles_mid_drag_release_and_flip_their_setting(self):
         for name, attr in (("toggle_control", "control"), ("toggle_clicking", "clicking"), ("toggle_drag", "drag")):

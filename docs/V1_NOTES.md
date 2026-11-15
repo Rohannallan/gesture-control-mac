@@ -3,6 +3,35 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## A drag survives blur and brief loss of the hand
+
+**What changed.** A click pinch used to end on the first frame it read above 0.27, and a held
+button was released on the first frame without a hand. While the button is held (drag mode),
+the pinch now gets the tolerance a scroll has: it ends after 0.25 s (`DRAG_GRACE_S`) of
+reading open or of the hand being missing, or at once when the thumb–index distance reads
+above 0.50 (`PINCH_OPEN`) on two consecutive frames. A click that is not a drag is unchanged:
+it still ends the moment it reads open, so quick double pinches work as before.
+
+**Why.** Reported in live use: a drag drops when the hand moves a lot or fast.
+
+**Evidence.** A recorded session contains three drags. During one, the thumb–index reading
+jumped from 0.2 to 0.34, 0.38, 0.34 for three frames and came back; the drag was released and
+pressed again 0.2 s later. Another read 0.33, 0.41 just before the hand was lost. Held pinches
+otherwise read up to 0.26, a hair under the 0.27 release line. Replayed with the new rule, the
+broken drag is one press and one release. Real releases in the same session pass 0.50 within
+three frames, so 0.50 separates them from the blur readings (highest 0.41).
+
+**Cost.** Releasing a drag takes about one frame longer when the fingers open wide, and up to
+0.25 s when they open only slightly. Taking the hand away mid-drag now gives the mouse back
+after 0.25 s, not instantly.
+
+**Baselines regenerated.** `drag__index_pinch_front_a`, `drag__index_pinch_front_b` and
+`hand_loss__index_pinch_front_a`: the release comes 1, 4 and 7 frames later respectively.
+No other baseline changed.
+
+**Not yet measured.** Three drags is thin evidence. Record more with `--record` and replay
+them before trusting 0.25 s and 0.50.
+
 ## Scroll ends promptly when the fingers are plainly open
 
 **What changed.** A scroll used to end only after the thumb–middle distance had read above

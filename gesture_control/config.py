@@ -62,6 +62,14 @@ SCROLL_GRACE_S = 0.25
 SCROLL_OPEN = 0.75
 GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 
+# A drag is a click pinch with the button held, and a fast-moving hand blurs: recorded drags
+# show the index reading jump to 0.34-0.41 for up to three frames mid-drag, or the hand
+# vanish. So while the button is held the pinch gets the same tolerance as a scroll: it ends
+# after DRAG_GRACE_S of reading open or missing, or at once when the fingers are plainly
+# apart (above PINCH_OPEN for GESTURE_FRAMES frames; recorded drag releases pass 0.50 quickly).
+DRAG_GRACE_S = 0.25
+PINCH_OPEN = 0.50
+
 # --- Click ------------------------------------------------------------------------------
 # Pinching drags the index tip toward the thumb, so the cursor slips just
 # before the click. Click where the cursor was this long ago instead.

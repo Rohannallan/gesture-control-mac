@@ -33,6 +33,8 @@ class BaselineTuning(unittest.TestCase):
             "POINTER_LANDMARK": 8,
             "POINTER_BASE": 5,
             "GESTURE_FRAMES": 2,
+            "DRAG_GRACE_S": 0.25,
+            "PINCH_OPEN": 0.50,
             "CLICK_LOOKBACK_S": 0.12,
             "DOUBLE_PINCH_S": 1.5,
             "DOUBLE_PINCH_RADIUS": 0.12,

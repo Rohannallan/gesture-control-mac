@@ -110,14 +110,14 @@ class Replay(unittest.TestCase):
             self.assertGreater(len(between), 100, name)
 
     def test_hand_loss(self):
-        """The hand disappears for a second in the middle of that drag: released once, then idle."""
+        """The hand disappears for a second in the middle of that drag: released once the grace period is over, then idle."""
         frames = load_recording("index_pinch_front_a")
         run = self.check("hand_loss__index_pinch_front_a", live(drop_hand(frames, 4.0, 5.0), setup="md"))
         ups = run.of("up")
         self.assertEqual(len(run.of("down")), len(ups))
         first_gone = next(i for i, (t, lm) in enumerate(drop_hand(frames, 4.0, 5.0)) if lm is None)
-        self.assertEqual(ups[0].frame - run.offset, first_gone)
-        gone = range(run.offset + first_gone + 1, run.offset + first_gone + 25)
+        self.assertEqual(ups[0].frame - run.offset, first_gone + 7)  # the eighth frame without a hand
+        gone = range(run.offset + first_gone + 8, run.offset + first_gone + 25)
         self.assertEqual([e for e in run.events if e.frame in gone], [])
 
 

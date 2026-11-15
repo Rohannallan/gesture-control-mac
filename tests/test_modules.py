@@ -20,14 +20,41 @@ def points(**pose):
 
 
 class Recognizer(unittest.TestCase):
-    def feed(self, *steps):
-        """steps: (count, pose-dict or None). Returns the facts for every frame."""
-        recognizer, out, t = gestures.GestureRecognizer(), [], 50.0
+    def feed(self, *steps, held=False):
+        """steps: (count, pose-dict or None). Returns the facts for every frame.
+
+        held: treat every click pinch as a drag, as the pipeline does once the button is down.
+        """
+        recognizer, out, t, pinched = gestures.GestureRecognizer(), [], 50.0, False
         for count, pose in steps:
             for _ in range(count):
-                out.append(recognizer.hand_lost(t) if pose is None else recognizer.update(points(**pose), W, H, t))
+                hold = held and pinched
+                facts = recognizer.hand_lost(t, hold) if pose is None else recognizer.update(points(**pose), W, H, t, hold)
+                pinched = facts.pinched
+                out.append(facts)
                 t += DT
         return out
+
+    def test_a_held_pinch_survives_a_slightly_open_reading_for_the_grace_period_only(self):
+        loose = dict(index=0.40, middle=1.2)
+        facts = self.feed((2, OPEN), (3, CLICK), (9, loose), held=True)
+        self.assertEqual([f.pinched for f in facts[5:]], [True] * 7 + [False] * 2)
+        self.assertFalse(self.feed((2, OPEN), (3, CLICK), (1, loose))[-1].pinched)  # not held: ends at once
+
+    def test_a_held_pinch_ends_on_the_second_frame_of_plainly_open_fingers(self):
+        self.assertEqual([f.pinched for f in self.feed((2, OPEN), (3, CLICK), (3, OPEN), held=True)[5:]],
+                         [True, False, False])
+        below = self.feed((2, OPEN), (3, CLICK), (5, dict(index=0.49, middle=1.2)), held=True)
+        self.assertTrue(below[-1].pinched)  # 0.49 is not "plainly open": still inside the grace period
+
+    def test_a_held_pinch_survives_losing_the_hand_for_the_grace_period_only(self):
+        facts = self.feed((2, OPEN), (3, CLICK), (9, None), held=True)
+        self.assertEqual([f.pinched for f in facts[5:]], [True] * 7 + [False] * 2)
+
+    def test_the_fingertip_never_steers_during_a_pinch_even_when_it_reads_open(self):
+        facts = self.feed((2, OPEN), (3, CLICK), (2, dict(index=0.45, middle=1.2)), held=True)
+        self.assertTrue(facts[-1].pinched)
+        self.assertFalse(facts[-1].fingertip_steers)
 
     def test_facts_report_both_ratios(self):
         facts = self.feed((1, dict(index=0.5, middle=0.8)))[0]

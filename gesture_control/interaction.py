@@ -70,6 +70,11 @@ class InteractionController:
         self._last_click_t, self._last_click_pos = -1e9, np.zeros(2)
         self._scroll_last = self._scroll_rem = 0.0
 
+    @property
+    def holding(self):
+        """Whether the mouse button is currently held down (a drag in progress)."""
+        return self._down
+
     def update(self, facts, pos, now):
         """Advance with a visible hand.
 
@@ -131,9 +136,9 @@ class InteractionController:
         return out, restart_smoothing
 
     def hand_lost(self, facts):
-        """Advance with no hand in view. Gives the mouse back unless a scroll is being kept alive."""
+        """Advance with no hand in view. Gives the mouse back unless a scroll or drag is being kept alive."""
         self._pinched, self._scrolling = facts.pinched, facts.scrolling
-        if facts.scrolling:
+        if facts.scrolling or facts.pinched:
             return []
         self._frozen = None
         self._history.clear()

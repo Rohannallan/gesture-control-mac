@@ -179,16 +179,41 @@ class Drag(unittest.TestCase):
         run = self.drag((60, moved), (5, hand(at=(A[0] + 0.2, A[1]), **OPEN)))
         ups = run.of("up")
         self.assertEqual(len(ups), 1)
-        self.assertEqual(ups[0].frame, run.offset + 74)
+        self.assertEqual(ups[0].frame, run.offset + 75)  # second frame of plainly open fingers
         last_drag = run.of("drag")[-1]
         self.assertTrue(near(pos(ups[0]), pos(last_drag), tol=1.0))
 
-    def test_losing_the_hand_mid_drag_releases_once(self):
-        run = self.drag((10, hand(at=A, **CLICK)), (10, None))
+    def test_losing_the_hand_mid_drag_releases_once_after_the_grace_period(self):
+        run = self.drag((10, hand(at=A, **CLICK)), (12, None))
         ups = run.of("up")
         self.assertEqual(len(ups), 1)
-        self.assertEqual(ups[0].frame, run.offset + 24)  # the first frame without a hand
+        self.assertEqual(ups[0].frame, run.offset + 24 + 7)  # the eighth frame without a hand: 0.267 s
         self.assertEqual(run.states[-1], "open")
+
+    def test_a_brief_loss_of_the_hand_does_not_drop_the_drag(self):
+        moved = hand(at=(A[0] + 0.2, A[1]), **CLICK)
+        run = self.drag((10, hand(at=A, **CLICK)), (5, None), (30, moved), (5, hand(at=(A[0] + 0.2, A[1]), **OPEN)))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+        want = pointer(self.start)[0] + 0.2 * (DISPLAY_W - 1)
+        self.assertAlmostEqual(run.of("drag")[-1].x, want, delta=1.0)  # and it carried on to the new place
+
+    def test_a_blurred_reading_mid_drag_does_not_drop_it(self):
+        # Three frames reading 0.40, as recorded during a fast drag, then closed again.
+        blurred = hand(at=(A[0] + 0.1, A[1]), index=0.40, middle=1.2)
+        run = self.drag((10, hand(at=A, **CLICK)), (3, blurred), (20, hand(at=(A[0] + 0.2, A[1]), **CLICK)),
+                        (5, hand(at=(A[0] + 0.2, A[1]), **OPEN)))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+        self.assertEqual(run.episodes("PINCHED"), 1)
+
+    def test_a_reading_that_stays_slightly_open_ends_the_drag_after_the_grace_period(self):
+        loose = hand(at=A, index=0.40, middle=1.2)
+        run = self.drag((10, hand(at=A, **CLICK)), (12, loose))
+        self.assertEqual(run.of("up")[0].frame, run.offset + 24 + 7)
+
+    def test_without_drag_mode_a_click_pinch_still_ends_the_moment_it_reads_open(self):
+        loose = hand(at=A, index=0.40, middle=1.2)
+        run = live(script((10, self.start), (4, hand(at=A, **CLICK)), (3, loose)))
+        self.assertEqual(run.states[run.offset + 13:run.offset + 15], ["PINCHED", "open"])
 
     def test_quitting_mid_drag_releases_once(self):
         run = self.drag((10, hand(at=A, **CLICK)))
