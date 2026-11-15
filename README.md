@@ -66,6 +66,17 @@ Taking your hand out of view always gives the mouse back.
 
 All thresholds are constants at the top of `gesture_v0.py`.
 
+## Tests
+
+```
+.venv/bin/python -m unittest discover -s tests
+```
+
+The tests run the real `gesture_v0.py` loop on scripted and recorded hand landmarks, with the
+camera, the hand model and macOS event posting replaced. They need no camera, no model file
+and no permissions, and they do not move the mouse. They pin down what V0 does today, so the
+V1 refactor can be checked against it. See `tests/fixtures/README.md` for the recordings.
+
 ## Running the feasibility test
 
 Follow the protocol in section 8 of the brief and record the outcome in `RESULTS.md`.

@@ -1,0 +1,125 @@
+"""Recorded hand sessions replayed through V0, compared with what V0 produced at the baseline.
+
+The recordings are real landmark data from the V0 recorder (no camera images). Each
+scenario is checked two ways: a few plain statements about what must happen, and an exact
+match of every button and scroll event against a stored baseline in fixtures/expected.
+
+If a refactor makes one of these fail, assume the refactor is wrong. To accept a deliberate,
+measured behaviour change, regenerate the baselines with
+
+    UPDATE_BASELINES=1 .venv/bin/python -m unittest discover -s tests
+
+and say why in the commit.
+"""
+
+import json
+import os
+import unittest
+from pathlib import Path
+
+from v0_harness import drop_hand, live, load_recording
+
+EXPECTED = Path(__file__).parent / "fixtures" / "expected"
+POSITION_TOLERANCE = 0.5  # pixels
+
+
+def summarise(run):
+    """Every button and scroll event, plus the per-frame gesture state, in a comparable form."""
+    actions = [[e.frame - run.offset, e.kind, e.clicks, e.scroll, round(e.x, 2), round(e.y, 2)]
+               for e in run.of("down", "up", "scroll")]
+    cursor = [[e.frame - run.offset, e.kind, round(e.x, 2), round(e.y, 2)] for e in run.of("move", "drag")]
+    return {"states": run.states[run.offset:], "actions": actions, "cursor": cursor}
+
+
+class Replay(unittest.TestCase):
+    def check(self, scenario, run):
+        got = summarise(run)
+        path = EXPECTED / f"{scenario}.json"
+        if os.environ.get("UPDATE_BASELINES"):
+            EXPECTED.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(got, separators=(",", ":")) + "\n")
+        want = json.loads(path.read_text())
+        self.assertEqual(got["states"], want["states"], f"{scenario}: gesture states changed")
+        for key, numeric_from in (("actions", 4), ("cursor", 2)):
+            self.assertEqual(len(got[key]), len(want[key]), f"{scenario}: number of {key} events changed")
+            for g_row, w_row in zip(got[key], want[key]):
+                self.assertEqual(g_row[:numeric_from], w_row[:numeric_from], f"{scenario}: {key} event changed")
+                for a, b in zip(g_row[numeric_from:], w_row[numeric_from:]):
+                    self.assertLessEqual(abs(a - b), POSITION_TOLERANCE, f"{scenario}: {key} position moved: {g_row} vs {w_row}")
+        return run
+
+    def test_pointer_normal(self):
+        """An open hand moving around at side-on angles: cursor moves, nothing else."""
+        for name in ("open_side", "open_front_a"):
+            run = self.check(f"pointer_normal__{name}", live(load_recording(name)))
+            self.assertEqual(run.of("down", "up", "drag", "scroll"), [], name)
+            self.assertEqual(set(run.states[run.offset:]), {"open"}, name)
+
+    def test_single_click(self):
+        """One long index pinch, held while the hand rotates: exactly one click."""
+        for name in ("index_pinch_front_a", "index_pinch_front_b"):
+            run = self.check(f"single_click__{name}", live(load_recording(name)))
+            self.assertEqual(run.buttons, [("down", 1), ("up", 1)], name)
+
+    def test_double_click(self):
+        """Six quick index pinches: three double-clicks, each second click exactly on the first."""
+        run = self.check("double_click__index_pinch_side", live(load_recording("index_pinch_side")))
+        downs = run.of("down")
+        self.assertEqual([d.clicks for d in downs], [1, 2, 1, 2, 1, 2])
+        for first, second in zip(downs[0::2], downs[1::2]):
+            self.assertEqual((second.x, second.y), (first.x, first.y))
+
+    def test_click_not_scroll(self):
+        """Index pinches, front-on and side-on, never start a scroll."""
+        for name in ("index_pinch_front_a", "index_pinch_front_b", "index_pinch_side"):
+            run = live(load_recording(name))
+            self.assertEqual(run.episodes("SCROLL"), 0, name)
+            self.assertEqual(run.of("scroll"), [], name)
+
+    def test_scroll_not_click(self):
+        """Middle-finger pinches, front-on and side-on, scroll and never click."""
+        for name, episodes in (("middle_pinch_side", 3), ("middle_pinch_front_a", 1), ("middle_pinch_front_b", 1)):
+            run = self.check(f"scroll_not_click__{name}", live(load_recording(name)))
+            self.assertEqual(run.of("down", "up", "drag"), [], name)
+            self.assertEqual(run.episodes("SCROLL"), episodes, name)
+            self.assertEqual(run.episodes("PINCHED"), 0, name)
+
+    def test_scroll_dropout_grace(self):
+        """The hand vanishes twice for 0.15 s in the middle of a held scroll; the scroll carries on."""
+        frames = load_recording("middle_pinch_side")
+        whole = live(frames)
+        broken = drop_hand(drop_hand(frames, 3.50, 3.65), 4.50, 4.65)
+        run = self.check("scroll_dropout_grace__middle_pinch_side", live(broken))
+        self.assertEqual(run.episodes("SCROLL"), whole.episodes("SCROLL"))
+        self.assertEqual(run.of("down", "up"), [])
+
+    def test_scroll_dropout_longer_than_grace(self):
+        """The same scroll with the hand gone for 0.5 s does end, and restarts afterwards."""
+        frames = load_recording("middle_pinch_side")
+        run = self.check("scroll_dropout_long__middle_pinch_side", live(drop_hand(frames, 3.50, 4.00)))
+        self.assertEqual(run.episodes("SCROLL"), live(frames).episodes("SCROLL") + 1)
+
+    def test_drag(self):
+        """The long held index pinch replayed in drag mode: one press, drag events, one release."""
+        for name in ("index_pinch_front_a", "index_pinch_front_b"):
+            run = self.check(f"drag__{name}", live(load_recording(name), setup="md"))
+            self.assertEqual(run.buttons, [("down", 1), ("up", 1)], name)
+            down, up = run.of("down", "up")
+            between = [e.kind for e in run.events if down.frame < e.frame < up.frame]
+            self.assertEqual(set(between), {"drag"}, name)
+            self.assertGreater(len(between), 100, name)
+
+    def test_hand_loss(self):
+        """The hand disappears for a second in the middle of that drag: released once, then idle."""
+        frames = load_recording("index_pinch_front_a")
+        run = self.check("hand_loss__index_pinch_front_a", live(drop_hand(frames, 4.0, 5.0), setup="md"))
+        ups = run.of("up")
+        self.assertEqual(len(run.of("down")), len(ups))
+        first_gone = next(i for i, (t, lm) in enumerate(drop_hand(frames, 4.0, 5.0)) if lm is None)
+        self.assertEqual(ups[0].frame - run.offset, first_gone)
+        gone = range(run.offset + first_gone + 1, run.offset + first_gone + 25)
+        self.assertEqual([e for e in run.events if e.frame in gone], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

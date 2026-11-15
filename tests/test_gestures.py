@@ -1,0 +1,131 @@
+"""Which pose counts as which gesture, and when, as V0 implements it."""
+
+import unittest
+
+from v0_harness import CLICK, OPEN, SCROLL, g, hand, live, script
+
+
+def states(*steps):
+    run = live(script(*steps))
+    return run.states[run.offset:]
+
+
+class BaselineTuning(unittest.TestCase):
+    """The starting values in docs/v1/V0_BASELINE.md. Changing one needs a measured reason."""
+
+    def test_values(self):
+        expected = {
+            "ACTIVE_REGION": (0.075, 0.075, 0.925, 0.925),
+            "SMOOTH_MIN_CUTOFF": 2.5,
+            "SMOOTH_BETA": 20.0,
+            "PINCH_ENTER": 0.22,
+            "PINCH_EXIT": 0.27,
+            "MIDDLE_CLEAR": 0.55,
+            "SCROLL_ENTER": 0.30,
+            "SCROLL_EXIT": 0.45,
+            "SCROLL_GRACE_S": 0.25,
+            "POINTER_FREEZE": 0.40,
+            "POINTER_FINGER_LAG": 0.15,
+            "POINTER_LANDMARK": 8,
+            "POINTER_BASE": 5,
+            "GESTURE_FRAMES": 2,
+            "CLICK_LOOKBACK_S": 0.12,
+            "DOUBLE_PINCH_S": 1.5,
+            "DOUBLE_PINCH_RADIUS": 0.12,
+            "SCROLL_GAIN": 3000,
+            "CAMERA_WIDTH": 640,
+            "CAMERA_HEIGHT": 480,
+        }
+        self.assertEqual({k: getattr(g, k) for k in expected}, expected)
+
+
+class PinchMeasurement(unittest.TestCase):
+    def test_ratio_is_fingertip_gap_over_hand_size_in_pixels(self):
+        lm = [type("P", (), dict(x=x, y=y)) for x, y, _ in hand(index=0.5, middle=0.8)]
+        self.assertAlmostEqual(g.pinch_ratio(lm, 640, 480, g.INDEX_TIP), 0.5, places=6)
+        self.assertAlmostEqual(g.pinch_ratio(lm, 640, 480, g.MIDDLE_TIP), 0.8, places=6)
+
+    def test_ratio_does_not_change_with_hand_size_in_the_frame(self):
+        near = [type("P", (), dict(x=x, y=y)) for x, y, _ in hand(index=0.3)]
+        far = [type("P", (), dict(x=0.5 + (p.x - 0.5) / 2, y=0.5 + (p.y - 0.5) / 2)) for p in near]
+        self.assertAlmostEqual(g.pinch_ratio(near, 640, 480, g.INDEX_TIP),
+                               g.pinch_ratio(far, 640, 480, g.INDEX_TIP), places=6)
+
+
+class ClickPinch(unittest.TestCase):
+    def test_starts_below_the_enter_ratio(self):
+        self.assertIn("PINCHED", states((5, hand(**OPEN)), (5, hand(index=0.21))))
+
+    def test_does_not_start_above_the_enter_ratio(self):
+        self.assertEqual(set(states((5, hand(**OPEN)), (20, hand(index=0.23)))), {"open"})
+
+    def test_one_frame_is_not_enough(self):
+        self.assertEqual(set(states((5, hand(**OPEN)), (1, hand(**CLICK)), (5, hand(**OPEN)))), {"open"})
+
+    def test_counts_on_the_second_consecutive_frame(self):
+        s = states((5, hand(**OPEN)), (3, hand(**CLICK)))
+        self.assertEqual(s[5:], ["open", "PINCHED", "PINCHED"])
+
+    def test_interrupted_frames_do_not_add_up(self):
+        s = states((5, hand(**OPEN)), (1, hand(**CLICK)), (1, hand(**OPEN)), (1, hand(**CLICK)), (3, hand(**OPEN)))
+        self.assertEqual(set(s), {"open"})
+
+    def test_stays_pinched_between_the_enter_and_release_ratios(self):
+        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (10, hand(index=0.26)))
+        self.assertEqual(s[-1], "PINCHED")
+
+    def test_releases_above_the_release_ratio_at_once(self):
+        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (2, hand(index=0.28)))
+        self.assertEqual(s[-2:], ["open", "open"])
+
+    def test_needs_the_middle_finger_clear_of_the_thumb(self):
+        blocked = states((5, hand(**OPEN)), (20, hand(index=0.10, middle=0.50)))
+        self.assertEqual(set(blocked), {"open"})  # neither a click nor (0.50 > 0.30) a scroll
+        allowed = states((5, hand(**OPEN)), (5, hand(index=0.10, middle=0.60)))
+        self.assertIn("PINCHED", allowed)
+
+    def test_middle_finger_coming_in_later_does_not_end_a_click_pinch(self):
+        s = states((5, hand(**OPEN)), (3, hand(**CLICK)), (5, hand(index=0.10, middle=0.15)))
+        self.assertEqual(s[-1], "PINCHED")
+
+
+class ScrollPinch(unittest.TestCase):
+    def test_starts_below_the_enter_ratio(self):
+        self.assertIn("SCROLL", states((5, hand(**OPEN)), (5, hand(middle=0.29))))
+
+    def test_does_not_start_above_the_enter_ratio(self):
+        self.assertEqual(set(states((5, hand(**OPEN)), (20, hand(middle=0.31)))), {"open"})
+
+    def test_counts_on_the_second_consecutive_frame(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)))
+        self.assertEqual(s[5:], ["open", "SCROLL", "SCROLL"])
+
+    def test_wins_over_the_index_finger_when_both_are_near_the_thumb(self):
+        s = states((5, hand(**OPEN)), (10, hand(index=0.10, middle=0.15)))
+        self.assertEqual(set(s), {"open", "SCROLL"})
+
+    def test_index_pinch_during_a_scroll_does_not_click(self):
+        s = states((5, hand(**OPEN)), (5, hand(**SCROLL)), (10, hand(index=0.10, middle=0.15)))
+        self.assertNotIn("PINCHED", s)
+
+    def test_stays_on_between_the_enter_and_release_ratios(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (30, hand(middle=0.44)))
+        self.assertEqual(s[-1], "SCROLL")
+
+    def test_survives_an_open_reading_shorter_than_the_grace_period(self):
+        # 7 frames = 0.233 s of the pinch reading open, then closed again.
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (7, hand(**OPEN)), (5, hand(**SCROLL)))
+        self.assertEqual(set(s[6:]), {"SCROLL"})
+
+    def test_ends_once_the_open_reading_outlasts_the_grace_period(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (9, hand(**OPEN)))
+        self.assertEqual(s[8:15], ["SCROLL"] * 7)  # frames 1-7 of the opening: still inside 0.25 s
+        self.assertEqual(s[15:], ["open", "open"])  # frame 8 onward: 0.267 s, over
+
+    def test_release_is_measured_against_the_release_ratio_not_the_enter_ratio(self):
+        s = states((5, hand(**OPEN)), (3, hand(**SCROLL)), (20, hand(middle=0.46)))
+        self.assertEqual(s[-1], "open")
+
+
+if __name__ == "__main__":
+    unittest.main()

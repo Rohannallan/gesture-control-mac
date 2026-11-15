@@ -1,0 +1,291 @@
+"""Run the real V0 script on scripted hand landmarks, with no camera and no real mouse.
+
+Only the edges are replaced: the camera, MediaPipe inference, the preview window, the
+clock and Quartz event posting. Everything in between is `gesture_v0.main()` itself, so
+these tests describe what V0 actually does, not what a spec says it should do.
+"""
+
+import contextlib
+import csv
+import io
+import sys
+import types
+from dataclasses import dataclass, field
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import gesture_v0 as g  # noqa: E402
+import Quartz  # noqa: E402
+
+FRAME_W, FRAME_H = g.CAMERA_WIDTH, g.CAMERA_HEIGHT
+DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
+FPS = 30.0
+DT = 1 / FPS
+RECORDINGS = Path(__file__).parent / "fixtures" / "recordings"
+
+_EVENT_NAMES = {
+    Quartz.kCGEventMouseMoved: "move",
+    Quartz.kCGEventLeftMouseDragged: "drag",
+    Quartz.kCGEventLeftMouseDown: "down",
+    Quartz.kCGEventLeftMouseUp: "up",
+    Quartz.kCGEventScrollWheel: "scroll",
+}
+
+
+@dataclass
+class Event:
+    kind: str  # move | drag | down | up | scroll
+    frame: int  # index of the frame being processed when it was posted
+    t: float
+    x: float = 0.0
+    y: float = 0.0
+    clicks: int = 0  # click state on down/up/drag
+    scroll: int = 0  # pixels, on scroll
+
+
+@dataclass
+class Run:
+    events: list = field(default_factory=list)
+    states: list = field(default_factory=list)  # per frame: "open" | "PINCHED" | "SCROLL"
+    output: str = ""  # what the script printed
+
+    def of(self, *kinds):
+        return [e for e in self.events if e.kind in kinds]
+
+    @property
+    def buttons(self):
+        """Button and scroll activity only, as compact tuples."""
+        return [(e.kind, e.clicks) for e in self.of("down", "up")]
+
+    @property
+    def scroll_total(self):
+        return sum(e.scroll for e in self.of("scroll"))
+
+    def episodes(self, state):
+        """Number of separate runs of `state` across the frames."""
+        return sum(1 for i, s in enumerate(self.states) if s == state and (i == 0 or self.states[i - 1] != state))
+
+    def cursor_at(self, frame):
+        """Last cursor position posted while processing `frame` (None if nothing was posted)."""
+        pts = [(e.x, e.y) for e in self.events if e.frame == frame and e.kind in ("move", "drag")]
+        return pts[-1] if pts else None
+
+
+def _point(p):
+    return types.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2]) if len(p) > 2 else 0.0)
+
+
+def run_v0(frames, keys=None, camera_frame=None, samples_path=None):
+    """Feed `frames` through gesture_v0.main() and return what it posted.
+
+    frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
+            points in normalized image coordinates.
+    keys:   {frame_index: "m"}; the key is delivered after that frame is processed, as in
+            the live loop. A "q" is pressed after the last frame unless one is scripted.
+    """
+    keys = dict(keys or {})
+    if "q" not in keys.values():
+        keys[len(frames) - 1] = "q"
+    image = camera_frame if camera_frame is not None else np.zeros((FRAME_H, FRAME_W, 3), np.uint8)
+    run = Run()
+    clock = [frames[0][0] if frames else 0.0]
+    cursor = [0, -1]  # [frames handed out, index being processed]
+    seen_images = []
+    last_location = [types.SimpleNamespace(x=0.0, y=0.0)]
+    real_location = Quartz.CGEventGetLocation
+
+    class FakeLatestFrame:
+        def __init__(self, cap):
+            self.running = True
+
+        def next(self, last_seq, timeout=1.0):
+            if cursor[0] >= len(frames):
+                return None, 0.0, last_seq
+            cursor[1] = cursor[0]
+            cursor[0] += 1
+            clock[0] = frames[cursor[1]][0]
+            return image.copy(), clock[0], cursor[0]
+
+    class FakeCapture:
+        def __init__(self, *args):
+            pass
+
+        def set(self, *args):
+            return True
+
+        def isOpened(self):
+            return True
+
+        def release(self):
+            pass
+
+    class FakeLandmarker:
+        def detect_for_video(self, mp_image, timestamp_ms):
+            seen_images.append(mp_image.numpy_view().copy())
+            landmarks = frames[cursor[1]][1]
+            if landmarks is None:
+                return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[])
+            points = [_point(p) for p in landmarks]
+            return types.SimpleNamespace(hand_landmarks=[points], hand_world_landmarks=[points])
+
+        def close(self):
+            pass
+
+    def post(tap, event):
+        kind = _EVENT_NAMES.get(Quartz.CGEventGetType(event))
+        if kind is None:
+            return
+        if kind == "scroll":
+            # A scroll event carries no position of its own: macOS delivers it wherever the
+            # cursor is, which here is the last place the script moved it to.
+            e = Event(kind, cursor[1], clock[0], last_location[0].x, last_location[0].y)
+            e.scroll = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGScrollWheelEventPointDeltaAxis1)
+        else:
+            loc = real_location(event)
+            last_location[0] = types.SimpleNamespace(x=loc.x, y=loc.y)
+            e = Event(kind, cursor[1], clock[0], loc.x, loc.y)
+            if kind != "move":
+                e.clicks = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGMouseEventClickState)
+        run.events.append(e)
+
+    real_overlay = g.draw_overlay
+
+    def overlay(frame, lm, lines, pinched, scrolling):
+        run.states.append("SCROLL" if scrolling else "PINCHED" if pinched else "open")
+        real_overlay(frame, lm, lines, pinched, scrolling)
+
+    def wait_key(_):
+        key = keys.get(cursor[1])
+        return ord(key) if key else 255
+
+    bounds = types.SimpleNamespace(
+        origin=types.SimpleNamespace(x=0.0, y=0.0),
+        size=types.SimpleNamespace(width=float(DISPLAY_W), height=float(DISPLAY_H)),
+    )
+    fake_time = types.SimpleNamespace(perf_counter=lambda: clock[0], sleep=lambda s: None)
+    out = io.StringIO()
+    with contextlib.ExitStack() as stack:
+        for target, name, value in [
+            (g, "time", fake_time),
+            (g, "LatestFrame", FakeLatestFrame),
+            (g, "draw_overlay", overlay),
+            (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
+            (g, "SAMPLES_PATH", Path(samples_path) if samples_path else Path("/nonexistent/never-written.csv")),
+            (g.cv2, "VideoCapture", FakeCapture),
+            (g.cv2, "imshow", lambda *a: None),
+            (g.cv2, "waitKey", wait_key),
+            (g.cv2, "destroyAllWindows", lambda: None),
+            (g.vision.HandLandmarker, "create_from_options", staticmethod(lambda options: FakeLandmarker())),
+            (Quartz, "CGEventPost", post),
+            (Quartz, "CGPreflightPostEventAccess", lambda: True),
+            (Quartz, "CGDisplayBounds", lambda display: bounds),
+            # The script asks macOS where the cursor is before a cleanup release. On a real
+            # system that is wherever it last moved the cursor to.
+            (Quartz, "CGEventGetLocation", lambda event: last_location[0]),
+        ]:
+            stack.enter_context(mock.patch.object(target, name, value))
+        stack.enter_context(contextlib.redirect_stdout(out))
+        g.main()
+    run.output = out.getvalue()
+    run.seen_images = seen_images
+    return run
+
+
+# --------------------------------------------------------------------------------------
+# Scripted hands
+# --------------------------------------------------------------------------------------
+HAND_SIZE = 100.0  # pixels, wrist to middle knuckle: what V0 divides pinch distances by
+FINGER = 80.0  # pixels, index knuckle to index tip when the finger is straight
+
+
+def hand(at=(0.5, 0.5), index=1.0, middle=1.2, curl=(0.0, 0.0)):
+    """A synthetic hand whose two pinch ratios and position are set directly.
+
+    at:     where the index knuckle sits, as a fraction of the active region (0..1), so
+            (0.5, 0.5) points at the middle of the screen.
+    index:  thumb-to-index-tip distance in hand sizes (V0's "pinch" reading).
+    middle: thumb-to-middle-tip distance in hand sizes (V0's "scroll" reading).
+    curl:   extra index-fingertip displacement in pixels, to imitate the finger curling
+            toward the thumb during a pinch without the knuckle moving.
+    """
+    left, top, right, bottom = g.ACTIVE_REGION
+    kx = (left + at[0] * (right - left)) * FRAME_W
+    ky = (top + at[1] * (bottom - top)) * FRAME_H
+    tip = (kx + curl[0], ky - FINGER + curl[1])
+    thumb = (tip[0] + index * HAND_SIZE, tip[1])
+    middle_tip = (thumb[0], thumb[1] - middle * HAND_SIZE)
+    middle_knuckle = (kx + 20.0, ky)
+    wrist = (middle_knuckle[0], middle_knuckle[1] + HAND_SIZE)
+    pts = [(kx, ky)] * 21
+    pts[g.WRIST], pts[g.THUMB_TIP], pts[g.INDEX_TIP] = wrist, thumb, tip
+    pts[g.MIDDLE_MCP], pts[g.MIDDLE_TIP], pts[g.POINTER_BASE] = middle_knuckle, middle_tip, (kx, ky)
+    return [(x / FRAME_W, y / FRAME_H, 0.0) for x, y in pts]
+
+
+OPEN = dict(index=1.0, middle=1.2)
+CLICK = dict(index=0.10, middle=1.2)
+SCROLL = dict(index=1.0, middle=0.15)
+
+
+def script(*steps, start=100.0):
+    """Build frames from (count, landmarks-or-None) steps at 30 FPS.
+
+    A step's landmarks may be a callable taking the step-local frame index.
+    """
+    frames, t = [], start
+    for count, pose in steps:
+        for i in range(count):
+            frames.append((t, pose(i) if callable(pose) else pose))
+            t += DT
+    return frames
+
+
+def live(frames, setup="m", keys=None):
+    """Run with the given keys pressed first, one per leading empty frame ("m" = control on).
+
+    Returned frame indices are shifted by len(setup); use `Run.offset` to translate.
+    """
+    start = frames[0][0]
+    lead = [(start - (len(setup) - i) * DT, None) for i in range(len(setup))]
+    all_keys = {i: k for i, k in enumerate(setup)}
+    all_keys.update({i + len(setup): k for i, k in (keys or {}).items()})
+    run = run_v0(lead + list(frames), all_keys)
+    run.offset = len(setup)
+    return run
+
+
+def screen(at):
+    """Where a region-relative point (0..1) lands on the fake display."""
+    return (min(max(at[0], 0.0), 1.0) * (DISPLAY_W - 1), min(max(at[1], 0.0), 1.0) * (DISPLAY_H - 1))
+
+
+# --------------------------------------------------------------------------------------
+# Recorded hands
+# --------------------------------------------------------------------------------------
+def load_recording(name):
+    """Frames from a recorder CSV (label, t, w, h, then x/y/z for 21 image landmarks)."""
+    frames = []
+    with open(RECORDINGS / f"{name}.csv", newline="") as f:
+        reader = csv.reader(f)
+        next(reader)
+        for row in reader:
+            values = np.array(row[4:67], float).reshape(21, 3)
+            frames.append((float(row[1]), [tuple(p) for p in values]))
+    return frames
+
+
+def drop_hand(frames, start, end):
+    """The same frames with the hand missing between two times (seconds from the first frame)."""
+    t0 = frames[0][0]
+    return [(t, None if start <= t - t0 < end else lm) for t, lm in frames]
+
+
+def pointer(landmarks):
+    """Screen position an open, steady hand with these landmarks points at (its index fingertip)."""
+    x, y = landmarks[g.INDEX_TIP][:2]
+    return screen(g.to_region(x, y))

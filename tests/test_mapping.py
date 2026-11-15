@@ -1,0 +1,93 @@
+"""Camera-to-screen mapping, as V0 implements it."""
+
+import types
+import unittest
+from unittest import mock
+
+import numpy as np
+
+import v0_harness as h
+from v0_harness import OPEN, FINGER, FRAME_H, FRAME_W, DISPLAY_H, DISPLAY_W, g, hand, live, script
+
+
+class ActiveRegion(unittest.TestCase):
+    def test_region_is_the_centre_85_percent_of_the_frame(self):
+        self.assertEqual(g.ACTIVE_REGION, (0.075, 0.075, 0.925, 0.925))
+
+    def test_frame_centre_maps_to_region_centre(self):
+        np.testing.assert_allclose(g.to_region(0.5, 0.5), [0.5, 0.5])
+
+    def test_region_edges_map_to_zero_and_one(self):
+        np.testing.assert_allclose(g.to_region(0.075, 0.075), [0.0, 0.0], atol=1e-12)
+        np.testing.assert_allclose(g.to_region(0.925, 0.925), [1.0, 1.0], atol=1e-12)
+
+    def test_points_outside_the_region_are_not_clamped_here(self):
+        x, y = g.to_region(0.0, 1.0)
+        self.assertLess(x, 0.0)
+        self.assertGreater(y, 1.0)
+
+
+class ScreenConversion(unittest.TestCase):
+    def mouse(self, x0=0.0, y0=0.0, w=1000.0, h=800.0):
+        bounds = types.SimpleNamespace(origin=types.SimpleNamespace(x=x0, y=y0),
+                                       size=types.SimpleNamespace(width=w, height=h))
+        with mock.patch.object(g.Quartz, "CGDisplayBounds", lambda display: bounds):
+            return g.Mouse()
+
+    def test_corners_stay_one_point_inside_the_display(self):
+        m = self.mouse()
+        self.assertEqual(m.to_screen((0.0, 0.0)), (0.0, 0.0))
+        self.assertEqual(m.to_screen((1.0, 1.0)), (999.0, 799.0))
+
+    def test_centre(self):
+        self.assertEqual(self.mouse().to_screen((0.5, 0.5)), (499.5, 399.5))
+
+    def test_out_of_range_input_clamps_to_the_edges(self):
+        m = self.mouse()
+        self.assertEqual(m.to_screen((-0.3, 1.4)), (0.0, 799.0))
+
+    def test_display_origin_is_added(self):
+        self.assertEqual(self.mouse(x0=100.0, y0=50.0).to_screen((0.0, 0.0)), (100.0, 50.0))
+
+
+class EndToEndMapping(unittest.TestCase):
+    tip_drop = FINGER / (FRAME_H * 0.85)  # the knuckle sits this far below the fingertip, in region units
+
+    def cursor(self, at):
+        run = live(script((6, hand(at=at, **OPEN))))
+        return run.cursor_at(run.offset + 5)
+
+    def test_fingertip_at_frame_centre_puts_the_cursor_at_screen_centre(self):
+        x, y = self.cursor((0.5, 0.5 + self.tip_drop))
+        self.assertAlmostEqual(x, (DISPLAY_W - 1) / 2, places=3)
+        self.assertAlmostEqual(y, (DISPLAY_H - 1) / 2, places=3)
+
+    def test_fingertip_on_the_region_edges_reaches_the_display_edges(self):
+        x, y = self.cursor((0.0, 0.0 + self.tip_drop))
+        self.assertAlmostEqual(x, 0.0, places=3)
+        self.assertAlmostEqual(y, 0.0, places=3)
+        x, y = self.cursor((1.0, 1.0 + self.tip_drop))
+        self.assertAlmostEqual(x, DISPLAY_W - 1, places=3)
+        self.assertAlmostEqual(y, DISPLAY_H - 1, places=3)
+
+    def test_fingertip_outside_the_region_pins_the_cursor_to_the_edge(self):
+        self.assertEqual(self.cursor((-0.05, -0.05)), (0.0, 0.0))
+        self.assertEqual(self.cursor((1.2, 1.5)), (DISPLAY_W - 1, DISPLAY_H - 1))
+
+    def test_moving_right_in_the_mirrored_image_moves_the_cursor_right(self):
+        left, right = self.cursor((0.3, 0.6)), self.cursor((0.7, 0.6))
+        self.assertGreater(right[0], left[0])
+
+
+class MirroredCameraInput(unittest.TestCase):
+    def test_frame_is_flipped_and_converted_to_rgb_before_inference(self):
+        camera = np.zeros((FRAME_H, FRAME_W, 3), np.uint8)
+        camera[:, 0] = (255, 0, 0)  # pure blue (BGR) down the camera's left edge
+        run = h.run_v0(script((1, None)), camera_frame=camera)
+        seen = run.seen_images[0]
+        self.assertEqual(tuple(seen[0, FRAME_W - 1]), (0, 0, 255))  # now on the right, as RGB
+        self.assertEqual(tuple(seen[0, 0]), (0, 0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
