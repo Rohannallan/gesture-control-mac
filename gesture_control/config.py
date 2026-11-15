@@ -1,0 +1,75 @@
+"""Every empirical value in one place.
+
+These are the values that passed V0 feasibility testing on the development Mac. They are
+starting points for one hand, one camera and one room, not universal constants. Change one
+only with a measured reason: record landmarks, replay them, then test live.
+"""
+
+# --- Camera -----------------------------------------------------------------------------
+CAMERA_INDEX = 0
+CAMERA_WIDTH, CAMERA_HEIGHT = 640, 480
+
+# --- Hand model -------------------------------------------------------------------------
+MIN_DETECTION_CONFIDENCE = 0.5
+MIN_TRACKING_CONFIDENCE = 0.5
+
+# --- Screen mapping ---------------------------------------------------------------------
+# Part of the (mirrored) camera image that maps to the full primary display.
+# Normalized (left, top, right, bottom). Smaller region = less arm travel,
+# but more amplified jitter.
+ACTIVE_REGION = (0.075, 0.075, 0.925, 0.925)
+
+# --- Pointer anchor ---------------------------------------------------------------------
+# The cursor follows the index fingertip (8) while the hand is open. Pinching
+# curls that fingertip ~100 px across the screen, so the cursor is really
+# "index knuckle (5) + fingertip offset": the offset trails the fingertip by
+# POINTER_FINGER_LAG and stops updating once either pinch ratio drops below
+# POINTER_FREEZE, which leaves the knuckle (barely moved by a pinch) in charge.
+POINTER_LANDMARK = 8
+POINTER_BASE = 5
+POINTER_FINGER_LAG = 0.15  # seconds
+POINTER_FREEZE = 0.40
+
+# --- Cursor smoothing -------------------------------------------------------------------
+# One Euro filter, applied in normalized screen space (0..1).
+# MIN_CUTOFF lower -> steadier when still but laggier. BETA higher -> less lag
+# when moving fast. BETA = 0 makes it a plain EMA.
+# Speed is measured in screen-widths per second, so these depend on the
+# ACTIVE_REGION size: a bigger region means smaller speeds and less jitter.
+SMOOTH_MIN_CUTOFF = 2.5  # Hz
+SMOOTH_BETA = 20.0
+SMOOTH_D_CUTOFF = 1.0  # Hz, smoothing of the speed estimate itself
+
+# --- Pinch recognition ------------------------------------------------------------------
+# Pinch = thumb-tip to fingertip distance / hand size (wrist to middle knuckle),
+# measured in the flat image. Thresholds below come from recorded samples:
+# the MIDDLE finger is what tells the two gestures apart. In a click pinch it
+# stays well clear of the thumb (0.65+); in a scroll pinch it sits at 0.13-0.30,
+# while the index tip lands anywhere from 0.1 to 0.7.
+PINCH_ENTER = 0.22  # index: below this -> click pinch...
+MIDDLE_CLEAR = 0.55  # ...but only while the middle finger is at least this far away
+# Kept just above the highest value seen during a held pinch (0.23), so a
+# small opening between the two halves of a double pinch counts as a release.
+PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)
+SCROLL_ENTER = 0.30  # middle: below this -> scroll pinch, whatever the index does
+SCROLL_EXIT = 0.45  # middle: above this -> scroll released...
+# ...but only after it has stayed that way this long. A moving hand blurs, so
+# the pinch can read as open, or the hand vanish, for a few frames mid-scroll.
+SCROLL_GRACE_S = 0.25
+GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
+
+# --- Click ------------------------------------------------------------------------------
+# Pinching drags the index tip toward the thumb, so the cursor slips just
+# before the click. Click where the cursor was this long ago instead.
+CLICK_LOOKBACK_S = 0.12
+CURSOR_HISTORY_S = 0.5  # how much cursor history is kept; must exceed CLICK_LOOKBACK_S
+
+# Two thumb+index pinches this close in time and place = one double-click.
+DOUBLE_PINCH_S = 1.5  # max seconds between the two pinch starts
+DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
+
+# --- Scroll -----------------------------------------------------------------------------
+# Scroll = hold a thumb+middle-finger pinch and move the hand up/down. The page
+# follows the hand. Pixels scrolled per full screen-height of hand travel;
+# make it negative to reverse the direction.
+SCROLL_GAIN = 3000

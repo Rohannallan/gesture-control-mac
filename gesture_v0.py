@@ -32,75 +32,42 @@ import Quartz
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
-# ----------------------------------------------------------------------------
-# Tunables. Everything empirical lives here.
-# ----------------------------------------------------------------------------
-CAMERA_INDEX = 0
-CAMERA_WIDTH, CAMERA_HEIGHT = 640, 480
+from gesture_control.config import (
+    ACTIVE_REGION,
+    CAMERA_HEIGHT,
+    CAMERA_INDEX,
+    CAMERA_WIDTH,
+    CLICK_LOOKBACK_S,
+    CURSOR_HISTORY_S,
+    DOUBLE_PINCH_RADIUS,
+    DOUBLE_PINCH_S,
+    GESTURE_FRAMES,
+    MIDDLE_CLEAR,
+    MIN_DETECTION_CONFIDENCE,
+    MIN_TRACKING_CONFIDENCE,
+    PINCH_ENTER,
+    PINCH_EXIT,
+    POINTER_BASE,
+    POINTER_FINGER_LAG,
+    POINTER_FREEZE,
+    POINTER_LANDMARK,
+    SCROLL_ENTER,
+    SCROLL_EXIT,
+    SCROLL_GAIN,
+    SCROLL_GRACE_S,
+    SMOOTH_BETA,
+    SMOOTH_D_CUTOFF,
+    SMOOTH_MIN_CUTOFF,
+)
+
+# Tuning values live in gesture_control/config.py. What stays here is not tuning.
 MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
-
-# Part of the (mirrored) camera image that maps to the full primary display.
-# Normalized (left, top, right, bottom). Smaller region = less arm travel,
-# but more amplified jitter.
-ACTIVE_REGION = (0.075, 0.075, 0.925, 0.925)
-
-# The cursor follows the index fingertip (8) while the hand is open. Pinching
-# curls that fingertip ~100 px across the screen, so the cursor is really
-# "index knuckle (5) + fingertip offset": the offset trails the fingertip by
-# POINTER_FINGER_LAG and stops updating once either pinch ratio drops below
-# POINTER_FREEZE, which leaves the knuckle (barely moved by a pinch) in charge.
-POINTER_LANDMARK = 8
-POINTER_BASE = 5
-POINTER_FINGER_LAG = 0.15  # seconds
-POINTER_FREEZE = 0.40
-
-# One Euro filter, applied in normalized screen space (0..1).
-# MIN_CUTOFF lower -> steadier when still but laggier. BETA higher -> less lag
-# when moving fast. BETA = 0 makes it a plain EMA.
-# Speed is measured in screen-widths per second, so these depend on the
-# ACTIVE_REGION size: a bigger region means smaller speeds and less jitter.
-SMOOTH_MIN_CUTOFF = 2.5  # Hz
-SMOOTH_BETA = 20.0
-
-# Pinch = thumb-tip to fingertip distance / hand size (wrist to middle knuckle),
-# measured in the flat image. Thresholds below come from recorded samples
-# (pinch_samples.csv): the MIDDLE finger is what tells the two gestures apart.
-# In a click pinch it stays well clear of the thumb (0.65+); in a scroll pinch
-# it sits at 0.13-0.30, while the index tip lands anywhere from 0.1 to 0.7.
-PINCH_ENTER = 0.22  # index: below this -> click pinch...
-MIDDLE_CLEAR = 0.55  # ...but only while the middle finger is at least this far away
-# Kept just above the highest value seen during a held pinch (0.23), so a
-# small opening between the two halves of a double pinch counts as a release.
-PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)
-SCROLL_ENTER = 0.30  # middle: below this -> scroll pinch, whatever the index does
-SCROLL_EXIT = 0.45  # middle: above this -> scroll released...
-# ...but only after it has stayed that way this long. A moving hand blurs, so
-# the pinch can read as open, or the hand vanish, for a few frames mid-scroll.
-SCROLL_GRACE_S = 0.25
-GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
-
-# Pinching drags the index tip toward the thumb, so the cursor slips just
-# before the click. Click where the cursor was this long ago instead.
-CLICK_LOOKBACK_S = 0.12
-
-# Two thumb+index pinches this close in time and place = one double-click.
-DOUBLE_PINCH_S = 1.5  # max seconds between the two pinch starts
-DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
-
-# Scroll = hold a thumb+middle-finger pinch and move the hand up/down. The page
-# follows the hand. Pixels scrolled per full screen-height of hand travel;
-# make it negative to reverse the direction.
-SCROLL_GAIN = 3000
 
 # Diagnostic recorder: every frame's landmarks, tagged with the pose you say
 # you are holding, so the gesture rules can be designed from real data.
 SAMPLES_PATH = Path(__file__).parent / "pinch_samples.csv"
 RECORD_KEYS = {ord("1"): "index_pinch", ord("2"): "middle_pinch", ord("3"): "open",
                ord("4"): "session", ord("0"): ""}
-
-MIN_DETECTION_CONFIDENCE = 0.5
-MIN_TRACKING_CONFIDENCE = 0.5
-# ----------------------------------------------------------------------------
 
 WRIST, THUMB_TIP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP = 0, 4, 8, 9, 12
 HAND_CONNECTIONS = [
@@ -142,7 +109,7 @@ class LatestFrame:
 class OneEuro:
     """One Euro filter for a small vector (Casiez et al. 2012)."""
 
-    def __init__(self, min_cutoff, beta, d_cutoff=1.0):
+    def __init__(self, min_cutoff, beta, d_cutoff=SMOOTH_D_CUTOFF):
         self.min_cutoff, self.beta, self.d_cutoff = min_cutoff, beta, d_cutoff
         self.reset()
 
@@ -370,7 +337,7 @@ def main():
                 pointer_t = now
                 pos = smooth(base_pos + finger_offset, now)
                 history.append((now, pos))
-                while history and now - history[0][0] > 0.5:
+                while history and now - history[0][0] > CURSOR_HISTORY_S:
                     history.popleft()
 
                 # One gesture at a time. The middle finger decides which: near the

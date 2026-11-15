@@ -64,7 +64,7 @@ Taking your hand out of view always gives the mouse back.
 - The middle finger tells the two gestures apart: near the thumb means scroll, well clear of
   it lets the index pinch click. So keep the middle finger extended when clicking.
 
-All thresholds are constants at the top of `gesture_v0.py`.
+All tuning values live in `gesture_control/config.py`.
 
 ## Tests
 
