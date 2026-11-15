@@ -39,7 +39,7 @@ class Recognizer(unittest.TestCase):
         loose = dict(index=0.40, middle=1.2)
         facts = self.feed((2, OPEN), (3, CLICK), (9, loose), held=True)
         self.assertEqual([f.pinched for f in facts[5:]], [True] * 7 + [False] * 2)
-        self.assertFalse(self.feed((2, OPEN), (3, CLICK), (1, loose))[-1].pinched)  # not held: ends at once
+        self.assertFalse(self.feed((2, OPEN), (3, CLICK), (2, loose))[-1].pinched)  # not held: ends on the second frame
 
     def test_a_held_pinch_ends_on_the_second_frame_of_plainly_open_fingers(self):
         self.assertEqual([f.pinched for f in self.feed((2, OPEN), (3, CLICK), (3, OPEN), held=True)[5:]],

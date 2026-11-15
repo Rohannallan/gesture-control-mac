@@ -76,6 +76,20 @@ class SingleClick(unittest.TestCase):
         self.assertIn("clicks emitted           1   (of which double-clicks: 0)", self.run_click().output)
 
 
+class OneHoldOneClick(unittest.TestCase):
+    def test_a_single_blurred_frame_does_not_turn_one_held_pinch_into_several_clicks(self):
+        # As recorded with the hand edge-on: a held pinch whose reading spikes for one frame at a time.
+        still = hand(at=A, **OPEN)
+        steps = [(10, still)] + [(4, hand(at=A, index=0.18)), (1, hand(at=A, index=0.33))] * 6 + [(5, still)]
+        run = live(script(*steps))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+
+    def test_a_two_frame_opening_between_pinches_is_still_a_double_click(self):
+        still = hand(at=A, **OPEN)
+        run = live(script((10, still), (4, hand(at=A, **CLICK)), (2, hand(at=A, index=0.30)), (4, hand(at=A, **CLICK)), (5, still)))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1), ("down", 2), ("up", 2)])
+
+
 class ClickPositionStabilisation(unittest.TestCase):
     def test_click_uses_the_cursor_position_from_three_frames_earlier(self):
         # The hand jumps to B on the very frame the pinch begins. The pinch registers one
@@ -108,7 +122,7 @@ class ClickPositionStabilisation(unittest.TestCase):
     def test_cursor_jumps_to_the_hand_on_release(self):
         a, b = hand(at=A, **OPEN), hand(at=(0.70, 0.60), **OPEN)
         run = live(script((10, a), (6, hand(at=(0.70, 0.60), **CLICK)), (3, b)))
-        self.assertTrue(near(run.cursor_at(run.offset + 16), pointer(b)))
+        self.assertTrue(near(run.cursor_at(run.offset + 17), pointer(b)))  # released on the second open frame
 
 
 class DoubleClick(unittest.TestCase):
@@ -210,10 +224,10 @@ class Drag(unittest.TestCase):
         run = self.drag((10, hand(at=A, **CLICK)), (12, loose))
         self.assertEqual(run.of("up")[0].frame, run.offset + 24 + 7)
 
-    def test_without_drag_mode_a_click_pinch_still_ends_the_moment_it_reads_open(self):
+    def test_without_drag_mode_a_click_pinch_still_ends_on_the_second_frame_it_reads_open(self):
         loose = hand(at=A, index=0.40, middle=1.2)
         run = live(script((10, self.start), (4, hand(at=A, **CLICK)), (3, loose)))
-        self.assertEqual(run.states[run.offset + 13:run.offset + 15], ["PINCHED", "open"])
+        self.assertEqual(run.states[run.offset + 13:run.offset + 16], ["PINCHED", "PINCHED", "open"])
 
     def test_quitting_mid_drag_releases_once(self):
         run = self.drag((10, hand(at=A, **CLICK)))

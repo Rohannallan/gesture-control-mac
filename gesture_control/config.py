@@ -50,7 +50,8 @@ PINCH_ENTER = 0.22  # index: below this -> click pinch...
 MIDDLE_CLEAR = 0.55  # ...but only while the middle finger is at least this far away
 # Kept just above the highest value seen during a held pinch (0.23), so a
 # small opening between the two halves of a double pinch counts as a release.
-PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)
+PINCH_EXIT = 0.27  # index: above this -> released (hysteresis)...
+RELEASE_FRAMES = 2  # ...once it has read that way on this many consecutive frames
 SCROLL_ENTER = 0.30  # middle: below this -> scroll pinch, whatever the index does
 SCROLL_EXIT = 0.45  # middle: above this -> scroll released...
 # ...but only after it has stayed that way this long. A moving hand blurs, so
