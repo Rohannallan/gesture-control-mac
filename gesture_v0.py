@@ -20,25 +20,15 @@ Keys (OpenCV window must be focused):
 import csv
 import statistics
 import time
-from collections import deque
 from pathlib import Path
 
 import cv2
-import numpy as np
-import Quartz
 
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
-from gesture_control.config import (
-    ACTIVE_REGION,
-    CLICK_LOOKBACK_S,
-    CURSOR_HISTORY_S,
-    DOUBLE_PINCH_RADIUS,
-    DOUBLE_PINCH_S,
-    POINTER_LANDMARK,
-    SCROLL_GAIN,
-)
+from gesture_control.config import ACTIVE_REGION, POINTER_LANDMARK
 from gesture_control.gestures import GestureRecognizer
-from gesture_control.mapping import Display, to_screen
+from gesture_control.interaction import InteractionController, Press
+from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import HAND_CONNECTIONS, INDEX_TIP, MIDDLE_TIP, THUMB_TIP, HandLandmarker
 from gesture_control.tracking import PointerTracker
 
@@ -50,45 +40,6 @@ MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
 SAMPLES_PATH = Path(__file__).parent / "pinch_samples.csv"
 RECORD_KEYS = {ord("1"): "index_pinch", ord("2"): "middle_pinch", ord("3"): "open",
                ord("4"): "session", ord("0"): ""}
-
-class Mouse:
-    """Thin wrapper over Quartz CGEvents for the primary display."""
-
-    def __init__(self):
-        b = Quartz.CGDisplayBounds(Quartz.CGMainDisplayID())
-        self.display = Display(b.origin.x, b.origin.y, b.size.width, b.size.height)
-        self.down = False
-        self.clicks = 1  # 2 marks the press/release as a double-click
-
-    def _post(self, kind, pos):
-        ev = Quartz.CGEventCreateMouseEvent(None, kind, pos, Quartz.kCGMouseButtonLeft)
-        if kind != Quartz.kCGEventMouseMoved:
-            Quartz.CGEventSetIntegerValueField(ev, Quartz.kCGMouseEventClickState, self.clicks)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
-
-    def to_screen(self, n):
-        """Normalized (0..1) -> screen points, kept 1pt inside the display."""
-        return to_screen(n, self.display)
-
-    def move(self, pos):
-        kind = Quartz.kCGEventLeftMouseDragged if self.down else Quartz.kCGEventMouseMoved
-        self._post(kind, pos)
-
-    def press(self, pos, clicks=1):
-        if not self.down:
-            self.clicks = clicks
-            self._post(Quartz.kCGEventLeftMouseDown, pos)
-            self.down = True
-
-    def release(self, pos):
-        if self.down:
-            self._post(Quartz.kCGEventLeftMouseUp, pos)
-            self.down = False
-
-    def scroll(self, pixels):
-        """Vertical scroll at the cursor. Positive moves the page content down."""
-        ev = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 1, pixels)
-        Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
 
 
 class Metrics:
@@ -148,12 +99,10 @@ def draw_overlay(frame, lm, lines, pinched, scrolling):
 def main():
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
-    if hasattr(Quartz, "CGPreflightPostEventAccess") and not Quartz.CGPreflightPostEventAccess():
+    if not ensure_event_access():
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
               "  Grant it to your terminal app in System Settings > Privacy & Security > Accessibility,\n"
               "  then restart the terminal.")
-        if hasattr(Quartz, "CGRequestPostEventAccess"):
-            Quartz.CGRequestPostEventAccess()
 
     try:
         cap = open_camera()
@@ -163,23 +112,23 @@ def main():
     landmarker = HandLandmarker(MODEL_PATH)
 
     frames = LatestFrame(cap)
-    mouse = Mouse()
+    output = QuartzMouseOutput()
     recognizer = GestureRecognizer()
     pointer = PointerTracker()
+    controller = InteractionController(output.display)
     metrics = Metrics()
-    history = deque()  # (time, normalized screen pos) for click lookback
 
-    control = drag = False
-    clicking = True
     pinched = scrolling = had_hand = False
-    scroll_last = scroll_rem = 0.0
-    scroll_live = False
-    last_click_t, last_click_pos = -1e9, np.zeros(2)
-    drag_offset = np.zeros(2)
-    frozen = None  # cursor position held during a non-drag pinch
     seq, fps, last_t = 0, 0.0, time.perf_counter()
     ratio = mratio = float("nan")
     rec_label, rec_file, rec_writer, rec_rows = "", None, None, 0
+
+    def send(commands):
+        for command in commands:
+            output.send(command)
+            if isinstance(command, Press):
+                metrics.clicks += 1
+                metrics.double_clicks += command.clicks == 2
 
     print(__doc__)
     try:
@@ -203,10 +152,9 @@ def main():
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
-                was, was_scrolling = pinched, scrolling
                 facts = recognizer.update(lm, w, h, now)
                 ratio, mratio = facts.index_ratio, facts.middle_ratio
-                pinched, scrolling, scroll_live = facts.pinched, facts.scrolling, facts.scroll_live
+                pinched, scrolling = facts.pinched, facts.scrolling
                 if rec_label:
                     wl = hand.world
                     if rec_file is None:
@@ -220,57 +168,11 @@ def main():
                                         + [f"{getattr(q, a):.5f}" for pts in (lm, wl) for q in pts for a in "xyz"])
                     rec_rows += 1
                 pos = pointer.update(lm, facts.fingertip_steers, now)
-                history.append((now, pos))
-                while history and now - history[0][0] > CURSOR_HISTORY_S:
-                    history.popleft()
-
-                if (pinched and not was) or (scrolling and not was_scrolling):
-                    # Anchor where the cursor was before the pinch moved the fingertip.
-                    anchor = next((q for ts, q in history if now - ts <= CLICK_LOOKBACK_S), pos)
-                    frozen = anchor
-
-                if pinched and not was:
-                    if control and clicking:
-                        double = (now - last_click_t <= DOUBLE_PINCH_S
-                                  and np.linalg.norm(anchor - last_click_pos) <= DOUBLE_PINCH_RADIUS)
-                        if double:
-                            anchor = frozen = last_click_pos  # land exactly on the first click
-                            last_click_t = -1e9  # a third pinch starts a fresh click
-                            metrics.double_clicks += 1
-                        else:
-                            last_click_t, last_click_pos = now, anchor
-                        spos = mouse.to_screen(anchor)
-                        mouse.move(spos)
-                        mouse.press(spos, 2 if double else 1)
-                        if not drag:
-                            mouse.release(spos)
-                        metrics.clicks += 1
-                    drag_offset = anchor - pos
-                elif was and not pinched:
-                    mouse.release(mouse.to_screen(pos + drag_offset))
-                    frozen = None
-                    pointer.restart_smoothing()  # avoid a slide from the frozen spot
-                elif scrolling and not was_scrolling:
-                    scroll_last, scroll_rem = pos[1], 0.0
-                elif scrolling and scroll_live:  # skip frames where the pinch reads open
-                    scroll_rem += (pos[1] - scroll_last) * SCROLL_GAIN
-                    scroll_last = pos[1]
-                    step = int(scroll_rem)  # carry the sub-pixel remainder
-                    scroll_rem -= step
-                    if step and control:
-                        mouse.scroll(step)
-                elif was_scrolling and not scrolling:
-                    frozen = None
+                commands, restart_smoothing = controller.update(facts, pos, now)
+                send(commands)
+                if restart_smoothing:
                     pointer.restart_smoothing()
-
-                if control:
-                    if scrolling or (pinched and not (drag and mouse.down)):
-                        target = frozen  # hold still during a click pinch or a scroll
-                    elif pinched:
-                        target = pos + drag_offset
-                    else:
-                        target = pos
-                    mouse.move(mouse.to_screen(target))
+                if controller.control:
                     metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
             else:
                 if had_hand:
@@ -278,22 +180,18 @@ def main():
                     had_hand = False
                 facts = recognizer.hand_lost(now)
                 ratio, mratio = facts.index_ratio, facts.middle_ratio
-                pinched, scrolling, scroll_live = facts.pinched, facts.scrolling, facts.scroll_live
+                pinched, scrolling = facts.pinched, facts.scrolling
+                send(controller.hand_lost(facts))
                 if not scrolling:  # otherwise a brief dropout mid-scroll: keep the scroll alive
-                    if mouse.down:
-                        loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
-                        mouse.release((loc.x, loc.y))
-                    frozen = None
                     pointer.reset()
-                    history.clear()
 
-            lat = metrics.latency_ms[-1] if (control and lm and metrics.latency_ms) else float("nan")
+            lat = metrics.latency_ms[-1] if (controller.control and lm and metrics.latency_ms) else float("nan")
             draw_overlay(frame, lm, [
                 f"FPS {fps:4.1f}   infer {metrics.infer_ms[-1]:4.1f} ms   frame->cursor {lat:4.1f} ms",
                 f"hand {'YES' if lm else 'no '}   dropouts {metrics.dropouts}   pinch {ratio:.2f}"
                 f"   scroll {mratio:.2f}  [{'PINCHED' if pinched else 'SCROLL' if scrolling else 'open'}]",
-                f"[m] control {'ON' if control else 'off'}   [c] click {'ON' if clicking else 'off'}"
-                f"   [d] drag {'ON' if drag else 'off'}   clicks {metrics.clicks}"
+                f"[m] control {'ON' if controller.control else 'off'}   [c] click {'ON' if controller.clicking else 'off'}"
+                f"   [d] drag {'ON' if controller.drag else 'off'}   clicks {metrics.clicks}"
                 f" (double {metrics.double_clicks})",
                 "[r] reset metrics   [q] quit"
                 + (f"   REC {rec_label}: {rec_rows} rows  [0] stop" if rec_label else ""),
@@ -304,24 +202,19 @@ def main():
             if key in (ord("q"), 27):
                 break
             elif key == ord("m"):
-                control = not control
+                send(controller.toggle_control())
             elif key == ord("c"):
-                clicking = not clicking
+                send(controller.toggle_clicking())
             elif key == ord("d"):
-                drag = not drag
+                send(controller.toggle_drag())
             elif key == ord("r"):
                 metrics.reset()
             elif key in RECORD_KEYS:
                 rec_label = RECORD_KEYS[key]
-            if key in (ord("m"), ord("c"), ord("d")) and mouse.down:
-                loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
-                mouse.release((loc.x, loc.y))
     except KeyboardInterrupt:
         pass
     finally:
-        if mouse.down:
-            loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
-            mouse.release((loc.x, loc.y))
+        send(controller.shutdown())
         if rec_file:
             rec_file.close()
             print(f"Saved {rec_rows} labelled samples to {SAMPLES_PATH}")

@@ -7,9 +7,9 @@ from unittest import mock
 import numpy as np
 
 import v0_harness as h
-from v0_harness import OPEN, FINGER, FRAME_H, FRAME_W, DISPLAY_H, DISPLAY_W, config, g, hand, live, script
+from v0_harness import OPEN, FINGER, FRAME_H, FRAME_W, DISPLAY_H, DISPLAY_W, config, hand, live, script
 
-from gesture_control import mapping
+from gesture_control import mapping, output
 
 
 class ActiveRegion(unittest.TestCase):
@@ -33,8 +33,9 @@ class ScreenConversion(unittest.TestCase):
     def mouse(self, x0=0.0, y0=0.0, w=1000.0, h=800.0):
         bounds = types.SimpleNamespace(origin=types.SimpleNamespace(x=x0, y=y0),
                                        size=types.SimpleNamespace(width=w, height=h))
-        with mock.patch.object(g.Quartz, "CGDisplayBounds", lambda display: bounds):
-            return g.Mouse()
+        with mock.patch.object(output.Quartz, "CGDisplayBounds", lambda display: bounds):
+            display = output.QuartzMouseOutput().display
+        return types.SimpleNamespace(to_screen=lambda n: mapping.to_screen(n, display))
 
     def test_corners_stay_one_point_inside_the_display(self):
         m = self.mouse()

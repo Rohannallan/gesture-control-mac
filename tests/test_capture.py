@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 import cv2
+import Quartz
 
 from v0_harness import config, g
 
@@ -48,7 +49,7 @@ class OpenCamera(unittest.TestCase):
     def test_v0_turns_that_into_a_clean_exit_message(self):
         with mock.patch.object(g, "open_camera", side_effect=capture.CameraUnavailable("no camera")), \
                 mock.patch.object(g, "MODEL_PATH", g.Path(__file__)), \
-                mock.patch.object(g.Quartz, "CGPreflightPostEventAccess", lambda: True):
+                mock.patch.object(Quartz, "CGPreflightPostEventAccess", lambda: True):
             with self.assertRaises(SystemExit) as exit_:
                 g.main()
         self.assertEqual(str(exit_.exception), "no camera")
