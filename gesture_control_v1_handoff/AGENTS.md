@@ -1,0 +1,102 @@
+# Coding Agent Rules — Gesture Control Mac V1.1
+
+These instructions are mandatory for Codex, Cursor or any other coding agent working in this repository.
+
+## Mission
+
+Productionize the proven V0 gesture-control prototype into V1 **without regressing its validated behavior**.
+
+## Before every implementation phase
+
+1. Inspect current code and git status.
+2. Read the relevant handoff docs.
+3. Identify the smallest set of files that need to change.
+4. State what behavior must remain unchanged.
+5. Make the smallest coherent change.
+6. Run relevant tests.
+7. Run/compare replay fixtures when gesture behavior is touched.
+8. Stop when the phase acceptance criteria are satisfied.
+
+Do not build later phases opportunistically.
+
+## Behavior-first rule
+
+V0 is the reference implementation.
+
+Do not replace a working empirical rule because another rule looks cleaner theoretically.
+
+Specifically, preserve unless measured evidence says otherwise:
+
+- 2D pinch geometry
+- middle-finger-based click/scroll discrimination
+- fingertip→knuckle cursor-anchor switch near pinch
+- historical click location (~0.12 s)
+- cursor hold during pinch
+- exact double-click second location
+- two-frame pinch confirmation
+- 0.25 s scroll grace
+- One Euro smoothing
+- recorded-data tuning/replay workflow
+
+## Do not rewrite in Swift
+
+V1.1 remains Python + MediaPipe + Quartz.
+
+Do not introduce Apple Vision, Swift, Electron or a Python/Swift bridge in this phase.
+
+## Code quality
+
+- Every file must have a clear current responsibility.
+- No speculative abstractions.
+- No framework-like architecture for one implementation.
+- No dependency-injection container.
+- No event bus.
+- No service locator.
+- No generic plugin system.
+- No database.
+- No networking.
+- No telemetry.
+- No unnecessary new package.
+- No broad exception swallowing.
+- No duplicated thresholds.
+- No duplicated screen transforms.
+- No Quartz event posting outside the output module after that boundary is introduced.
+- No MediaPipe-specific calls inside interaction logic after perception boundary is introduced.
+- No unrelated refactor bundled with a functional change.
+
+## Real-time rules
+
+- newest frame wins
+- never accumulate a camera backlog
+- mutable interaction state has one owner
+- diagnostics must not block the processing loop
+- do not record raw video by default
+
+## Safety
+
+Any path that terminates or disables interaction must leave macOS in a safe input state.
+
+Use one idempotent cleanup/reset path.
+
+Test quitting/hand-loss while dragging.
+
+## Tests
+
+When gesture/interaction behavior changes, tests must cover it before or with the change.
+
+Prefer replay of real recorded landmark sessions over invented synthetic geometry for behavior regressions.
+
+Never make tests pass by weakening assertions without documenting why the expected behavior changed.
+
+## Git discipline
+
+- do not force-push
+- do not rewrite the V0 feasibility tag/history
+- make phase-sized commits with clear messages
+- keep V0 runnable until V1 matches it
+
+## When uncertain
+
+Inspect the working V0 code and recordings first.
+
+Do not invent a new behavior from the prose spec when the reference implementation already answers the question.
