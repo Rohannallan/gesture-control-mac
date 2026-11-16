@@ -1,14 +1,14 @@
-"""Gesture Control Mac - V0 feasibility prototype.
+"""Gesture Control Mac: the app.
 
-Built-in camera -> MediaPipe hand landmarks -> cursor -> pinch click.
+Built-in camera -> MediaPipe hand landmarks -> cursor, click, drag and scroll.
 Gestures: thumb+index pinch = click, two quick pinches = double-click (open),
 thumb+middle pinch held while moving the hand up/down = scroll.
 Everything runs locally. No frame is saved or leaves the Mac.
 
-Run:   .venv/bin/python gesture_v0.py
-       .venv/bin/python gesture_v0.py --record NAME   (also saves hand landmarks, never
-                                                       images, to recordings/NAME.jsonl)
-Keys (OpenCV window must be focused):
+Run:   .venv/bin/python -m gesture_control
+       .venv/bin/python -m gesture_control --record NAME   (also saves hand landmarks, never
+                                                            images, to recordings/NAME.jsonl)
+Keys (the preview window must be focused):
     m  toggle mouse control (starts OFF: landmark-only view)
     c  toggle pinch click
     d  toggle drag (pinch-hold) instead of instant click
@@ -46,7 +46,7 @@ def _stop(signum, frame):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Control the Mac cursor with hand gestures from the built-in camera.")
+    parser = argparse.ArgumentParser(prog="python -m gesture_control", description="Control the Mac cursor with hand gestures from the built-in camera.")
     parser.add_argument("--record", metavar="NAME", help="save this run's hand landmarks to recordings/NAME.jsonl")
     args = parser.parse_args(argv)
     record_path = RECORDINGS_DIR / f"{args.record}.jsonl" if args.record else None
@@ -139,7 +139,7 @@ def main(argv=None):
                                  (record_path.stem, recorder.frames) if recorder else None)
             draw_overlay(frame, lm, lines, facts.pinched, facts.scrolling,
                          control_banner(controller.control, events_allowed))
-            cv2.imshow("Gesture Control V0", frame)
+            cv2.imshow("Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):

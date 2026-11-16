@@ -1,16 +1,36 @@
-# Gesture Control Mac — V0 feasibility prototype
+# Gesture Control Mac
 
-Built-in Mac camera → hand landmarks → cursor → pinch click.
+Control the Mac's cursor with one hand in front of the built-in camera: point to move, pinch
+to click, double pinch to open, pinch and hold to drag, and pinch with the middle finger to
+scroll.
 
-This is a throwaway prototype that answers one question: **can the Mac's built-in camera
-track one hand well enough to make cursor control and pinch-to-click usable?**
-The full brief is in `Gesture_Control_Mac_V0_Feasibility_Document.docx`.
+Everything runs on the Mac. No camera frame, hand position, recording or metric is uploaded,
+and the program makes no network connection. Nothing is saved to disk unless you start it in
+recording mode, and then only hand positions are saved, never images.
 
-Everything runs locally. No cloud, no telemetry, and no camera frame is saved or leaves the Mac.
+This is V1: the feasibility prototype (V0) rebuilt as a tested, modular codebase with the same
+behaviour. The prototype itself is kept at the git tag `v0-feasibility-pass`.
+
+## Gestures
+
+| Gesture | What it does |
+|---|---|
+| Point with the index finger | Moves the cursor |
+| Pinch thumb and index finger | Click |
+| Two quick pinches (within half a second, same spot) | Double-click: opens files, folders and apps |
+| Pinch and hold, with drag mode on | Drag; open the fingers to drop |
+| Pinch thumb and middle finger, move the hand up or down | Scroll |
+
+Keep the middle finger extended when clicking. It is what tells a click from a scroll.
+
+## Requirements
+
+- A Mac with a built-in camera. Built and tested on a MacBook Air (Apple M5), macOS 26.6.2.
+- Python 3.12 (3.12.8 was used). MediaPipe did not support newer versions when this was written.
+- [uv](https://docs.astral.sh/uv/) to create the environment, or plain `venv` and `pip` (below).
+- An internet connection once, for the packages and the hand model. None is needed to run.
 
 ## Setup (once)
-
-Needs Python 3.12 (MediaPipe does not support newer versions yet) and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv venv --python 3.12 .venv
@@ -20,34 +40,50 @@ curl -L -o models/hand_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
 ```
 
-The model download is the only step that needs internet. Nothing is fetched at runtime.
+Without uv, replace the first two lines with:
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+`requirements.txt` pins the four packages used: MediaPipe (hand model), OpenCV (camera and
+preview), NumPy, and PyObjC's Quartz bindings (mouse and scroll events).
 
 ### macOS permissions
 
-Grant both to the app you launch Python from (Terminal, iTerm, your IDE), under
-System Settings → Privacy & Security, then restart that app:
+macOS grants these to the app you start Python from, not to Python itself: Terminal, iTerm or
+your editor. Under System Settings → Privacy & Security, give that app:
 
-- **Camera** — to read the built-in camera.
-- **Accessibility** — to move the cursor and click. Without it macOS silently ignores the events.
+- **Camera**, to read the built-in camera. Without it the program stops with a message saying so.
+- **Accessibility**, to move the cursor and click. Without it macOS silently ignores the
+  events; the program prints a warning at start and the preview shows a red box when control is on.
+
+Quit and reopen that app after granting either one.
 
 ## Run
 
 ```sh
-.venv/bin/python gesture_v0.py
+.venv/bin/python -m gesture_control
 ```
 
-A preview window opens with the hand landmarks, FPS and measurements. Mouse control starts **off**.
-The preview window must be focused for the keys to work.
+A preview window opens showing the camera image, the tracked hand and status lines. Mouse
+control starts **off**, so nothing moves until you press `m`. Click the preview window first:
+it has to be the focused window for the keys to work.
 
 | Key | Action |
 |---|---|
-| `m` | Toggle mouse control |
-| `c` | Toggle pinch click (on by default) |
-| `d` | Toggle drag: pinch-hold drags instead of clicking |
-| `r` | Reset metrics |
-| `q` / `Esc` | Quit and print the metrics summary |
+| `m` | Mouse control on/off |
+| `c` | Pinch click on/off (starts on) |
+| `d` | Drag mode on/off: a held pinch drags instead of clicking at once |
+| `r` | Reset the metrics |
+| `q` / `Esc` | Quit and print a metrics summary |
 
 Taking your hand out of view always gives the mouse back.
+Quitting, Ctrl-C, closing the terminal window or the camera stopping all release the mouse
+button first, so a drag in progress cannot be left stuck.
+
+`.venv/bin/python gesture_v0.py`, the command used during feasibility testing, starts the same program.
 
 ### Reading the preview
 
@@ -65,52 +101,89 @@ the program, so you can see where something goes wrong:
 | `pointer raw … filtered … sent` | Screen position before smoothing, after smoothing, and as last sent to macOS |
 | `[m] … [c] … [d] …` | The three toggles |
 | `REC name: N frames` | Shown only while recording |
-Quitting, Ctrl-C, closing the terminal window or the camera stopping all release the mouse
-button first, so a drag in progress cannot be left stuck.
+
+## Scope and limitations
+
+V1 covers one hand, the built-in camera, the primary display, and vertical scrolling. It does
+not cover external cameras, two hands, more than one display, horizontal scrolling or custom
+gestures.
+
+Known limits:
+
+- **Hand angle.** Clicks fail when the hand is turned steeply: edge-on to the camera, or with
+  the fingers pointing at it. In one recording of pinches at many angles, 14 of 21 clicked.
+  Facing the palm roughly toward the camera works best.
+- **Tuned for one setup.** The thresholds in `gesture_control/config.py` come from one person's
+  hand, one Mac and one room. Treat them as starting values.
+- **Half-second wait on entry.** A hand that has just come into view cannot click or scroll
+  for its first half second.
+- **Hand leaving mid-drag.** After about a quarter of a second out of view the drag is dropped.
+- **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the camera runs
+  at 30 frames per second and a pinch must be seen on two frames.
+- **The preview window must stay open**, and focused when you press a key. There is no
+  background mode and no settings screen.
+- **A force-quit cannot be caught.** If the program is killed outright (`kill -9`) during a
+  drag, one real click on the trackpad clears the held button.
 
 ## How it works
+
+```
+camera → hand model → gesture recognition → pointer tracking → interaction → macOS events
+```
 
 - The blue rectangle in the preview is the active region. It maps to the whole primary display.
 - The index fingertip drives the cursor, smoothed with a One Euro filter. While a pinch is closing
   the cursor follows the index knuckle instead, so curling the finger does not drag it off target.
-- Pinch = thumb-tip to index-tip distance ÷ hand size, with separate enter and exit thresholds.
+- Pinch = thumb-tip to fingertip distance ÷ hand size, with separate enter and exit thresholds,
+  and it must hold for two frames before it counts.
 - Pinching pulls the fingertip toward the thumb, so the click lands where the cursor was
   120 ms earlier and the cursor holds still while pinched.
-- Double pinch = two thumb+index pinches within 0.5 s at the same spot. The second one is
-  sent as a double-click, which opens files, folders and apps.
-- Scroll = hold a thumb+middle-finger pinch and move the hand up or down. The cursor holds
-  still and the page follows the hand.
-- A hand that has just come into view cannot click or scroll for its first half second, because
-  a half-visible hand can look like a pinch.
+- A double pinch sends a real macOS double-click, with the second click placed exactly on the first.
 - The middle finger tells the two gestures apart: near the thumb means scroll, well clear of
-  it lets the index pinch click. So keep the middle finger extended when clicking.
+  it lets the index pinch click.
+- A scroll or drag survives a quarter of a second of blur or lost tracking.
+- Only the newest camera frame is processed. Frames the program is too slow for are dropped,
+  never queued, so the cursor does not fall behind.
 
-All tuning values live in `gesture_control/config.py`.
+| File | Responsibility |
+|---|---|
+| `gesture_control/app.py` | The program: camera loop, preview window, keys, `--record` |
+| `gesture_control/config.py` | Every tuning value, with the reason for each |
+| `gesture_control/capture.py` | Opens the camera and keeps only the newest frame |
+| `gesture_control/perception.py` | The hand model; the only code that uses MediaPipe |
+| `gesture_control/gestures.py` | Decides whether a click pinch or a scroll pinch is active |
+| `gesture_control/tracking.py` | Which part of the hand steers the cursor, and the smoothing |
+| `gesture_control/mapping.py` | Camera image → active region → screen |
+| `gesture_control/interaction.py` | Turns gestures into move, press, release, drag and scroll commands |
+| `gesture_control/output.py` | Sends those commands to macOS; the only code that uses Quartz |
+| `gesture_control/pipeline.py` | The per-frame path shared by the live program and replay |
+| `gesture_control/recording.py`, `replay.py` | Recording hand positions and replaying them |
+| `gesture_control/diagnostics.py` | Metrics and the preview overlay |
 
 ## Tests
 
-```
+```sh
 .venv/bin/python -m unittest discover -s tests
 ```
 
-The tests run the real `gesture_v0.py` loop on scripted and recorded hand landmarks, with the
-camera, the hand model and macOS event posting replaced. They need no camera, no model file
-and no permissions, and they do not move the mouse. They pin down the behaviour that passed
-feasibility testing, so the V1 work can be checked against it. See `tests/fixtures/README.md`
-for the recordings.
+The tests run the real program loop on scripted and recorded hand positions, with the camera,
+the hand model and macOS event posting replaced. They need no camera, no model file and no
+permissions, and they do not move the mouse. Recorded sessions are compared event by event
+with stored baselines, so a change in behaviour shows up as a failing test. See
+`tests/fixtures/README.md`.
 
 ## Recording and replay
 
-Record a run's hand landmarks (never camera images) to `recordings/NAME.jsonl`:
+Record a run's hand positions (never camera images) to `recordings/NAME.jsonl`:
 
-```
-.venv/bin/python gesture_v0.py --record NAME
+```sh
+.venv/bin/python -m gesture_control --record NAME
 ```
 
-Replay a recording through the same gesture code the live app uses, with no camera and
+Replay a recording through the same gesture code the live program uses, with no camera and
 without touching the mouse:
 
-```
+```sh
 .venv/bin/python -m gesture_control.replay recordings/NAME.jsonl
 .venv/bin/python -m gesture_control.replay recordings/NAME.jsonl --events
 ```
@@ -118,8 +191,15 @@ without touching the mouse:
 Recordings stay on this Mac: `recordings/*.jsonl` is git-ignored. See `recordings/README.md`
 for the file format and for how a recording becomes a regression test.
 
-## Running the feasibility test
+Tune from recordings, not by guessing: record the gesture that misbehaves, replay it with a
+candidate value, and count the outcomes. `docs/V1_NOTES.md` lists every change made that way,
+with its evidence, and what was tried and rejected.
 
-Follow the protocol in section 8 of the brief and record the outcome in `RESULTS.md`.
-The summary printed on quit gives FPS, detection rate, dropouts, inference time and
-frame-to-cursor latency. That latency figure excludes the camera's own sensor delay (about one frame).
+## Documents
+
+| File | What it is |
+|---|---|
+| `docs/V1_NOTES.md` | Behaviour changes since V0, with the measurements behind each |
+| `docs/v1/` | The V1 scope, technical contract, implementation plan and test plan |
+| `RESULTS.md` | The V0 feasibility result |
+| `AGENTS.md` | Rules for coding agents working in this repository |

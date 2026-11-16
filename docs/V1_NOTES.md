@@ -23,7 +23,7 @@ found by reading the code.
 **One reset path.** Everything that ends an interaction ends in
 `InteractionController._release_in_place()`, which does nothing when no button is held:
 control, click or drag toggled; hand lost beyond its grace; camera stalled (as hand lost);
-and `shutdown()` from the single `finally` in `gesture_v0.py`, which runs for `q`, Esc,
+and `shutdown()` from the single `finally` in the app loop (`gesture_control/app.py`), which runs for `q`, Esc,
 Ctrl-C, the two signals, a dead camera and any error escaping the loop. The release is the
 first thing that `finally` does. Errors are not swallowed: they are reported after the release.
 

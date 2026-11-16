@@ -62,7 +62,7 @@ class CameraStopsDelivering(unittest.TestCase):
         run = live(HELD + stalled(HELD, 0.4), setup="md")  # nothing after this: the fake camera is dead
         self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
         self.assertIn("No camera frames arriving", run.output)
-        self.assertIn("metrics summary", run.output)  # the normal way out, not a crash
+        self.assertIn("=== Metrics summary ===", run.output)  # the normal way out, not a crash
         self.assertIsNone(run.error)
 
     def test_no_frames_at_all_stops_after_the_give_up_time_without_sending_anything(self):
@@ -85,7 +85,7 @@ class ProgramEndsMidDrag(unittest.TestCase):
 
     def assertReleasedOnce(self, run):
         self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
-        self.assertIn("metrics summary", run.output)  # cleanup ran to the end
+        self.assertIn("=== Metrics summary ===", run.output)  # cleanup ran to the end
 
     def test_q(self):
         run = self.ended_by()

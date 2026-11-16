@@ -1,6 +1,6 @@
 # Recordings
 
-Landmark sessions recorded with `gesture_v0.py --record NAME` land here as `NAME.jsonl`.
+Landmark sessions recorded with `python -m gesture_control --record NAME` land here as `NAME.jsonl`.
 They are git-ignored: nothing recorded leaves this Mac unless you move it deliberately.
 
 ## Format (version 1)

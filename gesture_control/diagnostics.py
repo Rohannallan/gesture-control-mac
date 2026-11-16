@@ -46,7 +46,7 @@ class Metrics:
             return sorted(v)[min(len(v) - 1, int(len(v) * p))] if v else float("nan")
 
         lines = [
-            "", "=== V0 metrics summary ===",
+            "", "=== Metrics summary ===",
             f"duration            {dur:6.1f} s",
             f"processed FPS       {self.frames / dur if dur else 0:6.1f}   (target >= 20)",
             f"camera frames       {self.skipped:6d} skipped, {self.stalls} stalls",
