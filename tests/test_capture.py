@@ -89,10 +89,10 @@ class NewestFrameWins(unittest.TestCase):
             reader.running = False
 
     def test_only_one_reader_thread_is_started(self):
-        before = threading.active_count()
+        before = set(threading.enumerate())  # readers from earlier tests may still be winding down
         reader = capture.LatestFrame(self.Camera())
         try:
-            self.assertEqual(threading.active_count(), before + 1)
+            self.assertEqual(len(set(threading.enumerate()) - before), 1)
         finally:
             reader.running = False
 
