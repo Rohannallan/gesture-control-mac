@@ -6,14 +6,14 @@ from pathlib import Path
 
 from v0_harness import ROOT, config, g
 
-from gesture_control import capture, gestures, interaction, mapping, output, perception, tracking
+from gesture_control import capture, diagnostics, gestures, interaction, mapping, output, perception, tracking
 
 TUNING = sorted(name for name in vars(config) if name.isupper())
 
 
 class SingleSource(unittest.TestCase):
     def test_every_module_uses_the_config_values_themselves(self):
-        modules = [g, capture, gestures, interaction, mapping, output, perception, tracking]
+        modules = [g, capture, diagnostics, gestures, interaction, mapping, output, perception, tracking]
         used = set()
         for module in modules:
             for name in TUNING:
