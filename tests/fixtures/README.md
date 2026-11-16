@@ -15,6 +15,7 @@ tests add those.
 | `middle_pinch_front_a`, `_b` | Thumb+middle pinches, palm toward the camera |
 | `middle_pinch_side` | Three thumb+middle pinches, hand side-on |
 | `open_front_a`, `open_side` | Open hand moving around |
+| `double_pinch_drag_mode` | 17 s of real use recorded with `--record`: three quick double pinches and three slow single pinches |
 
 None of these was recorded as an intentional drag, a scroll with deliberate hand travel, or a
 hand leaving the frame. The drag, hand-loss and dropout scenarios in

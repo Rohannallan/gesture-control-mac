@@ -62,12 +62,25 @@ class Replay(unittest.TestCase):
             self.assertEqual(run.buttons, [("down", 1), ("up", 1)], name)
 
     def test_double_click(self):
-        """Six quick index pinches: three double-clicks, each second click exactly on the first."""
+        """Three pairs of index pinches. Two are quick enough to be double-clicks; one, 0.67 s apart, is not."""
         run = self.check("double_click__index_pinch_side", live(load_recording("index_pinch_side")))
         downs = run.of("down")
-        self.assertEqual([d.clicks for d in downs], [1, 2, 1, 2, 1, 2])
-        for first, second in zip(downs[0::2], downs[1::2]):
+        self.assertEqual([d.clicks for d in downs], [1, 1, 1, 2, 1, 2])
+        for first, second in ((downs[2], downs[3]), (downs[4], downs[5])):
             self.assertEqual((second.x, second.y), (first.x, first.y))
+
+    def test_double_click_in_real_use(self):
+        """Real quick double pinches with drag mode on, with three slow single pinches between them.
+
+        Each double pinch is a click then a double-click on the same spot, and the slow
+        pinches stay single clicks: nothing pairs across the gap.
+        """
+        run = self.check("double_click__double_pinch_drag_mode", live(load_recording("double_pinch_drag_mode"), setup="md"))
+        downs = run.of("down")
+        self.assertEqual([d.clicks for d in downs], [1, 2, 1, 2, 1, 1, 1, 1, 2])
+        for first, second in ((downs[0], downs[1]), (downs[2], downs[3]), (downs[7], downs[8])):
+            self.assertEqual((second.x, second.y), (first.x, first.y))
+        self.assertEqual(len(run.of("up")), len(downs))
 
     def test_click_not_scroll(self):
         """Index pinches, front-on and side-on, never start a scroll."""

@@ -122,35 +122,41 @@ class DoubleClick(unittest.TestCase):
         return live(script(*steps))
 
     def test_second_pinch_soon_after_is_sent_as_a_double_click(self):
-        run = self.pinches(gap_frames=15)
+        run = self.pinches(gap_frames=9)
         self.assertEqual(run.buttons, [("down", 1), ("up", 1), ("down", 2), ("up", 2)])
         self.assertIn("clicks emitted           2   (of which double-clicks: 1)", run.output)
 
     def test_second_click_lands_exactly_on_the_first_even_if_the_hand_drifted(self):
-        run = self.pinches(gap_frames=15, second_at=(A[0] + 0.08, A[1] + 0.04))
+        run = self.pinches(gap_frames=9, second_at=(A[0] + 0.08, A[1] + 0.04))
         d1, _, d2, u2 = run.of("down", "up")
         self.assertEqual(d2.clicks, 2)
         self.assertEqual(pos(d2), pos(d1))
         self.assertEqual(pos(u2), pos(d1))
 
     def test_cursor_is_held_on_the_first_click_spot_during_the_second_pinch(self):
-        run = self.pinches(gap_frames=15, second_at=(A[0] + 0.08, A[1]))
+        run = self.pinches(gap_frames=9, second_at=(A[0] + 0.08, A[1]))
         d1, d2 = run.of("down")
         self.assertEqual(run.cursor_at(d2.frame + 1), pos(d1))
 
-    def test_window_is_one_and_a_half_seconds_between_pinch_starts(self):
-        self.assertEqual(self.pinches(gap_frames=40).buttons[2], ("down", 2))  # 1.33 s
-        self.assertEqual(self.pinches(gap_frames=50).buttons[2], ("down", 1))  # 1.67 s
+    def test_window_is_half_a_second_between_pinch_starts(self):
+        self.assertEqual(self.pinches(gap_frames=12).buttons[2], ("down", 2))  # 0.40 s: the slowest recorded double
+        self.assertEqual(self.pinches(gap_frames=18).buttons[2], ("down", 1))  # 0.60 s: the quickest recorded non-double
+
+    def test_a_click_then_a_double_pinch_a_second_later_is_a_click_and_a_double_click(self):
+        # Select, then open: the earlier click must not pair with the first half of the double pinch.
+        still, pinch = hand(at=A, **OPEN), hand(at=A, **CLICK)
+        run = live(script((10, still), (4, pinch), (26, still), (4, pinch), (5, still), (4, pinch), (5, still)))
+        self.assertEqual([c for k, c in run.buttons if k == "down"], [1, 1, 2])
 
     def test_second_pinch_too_far_away_is_a_separate_click(self):
-        self.assertEqual(self.pinches(15, second_at=(A[0] + 0.10, A[1])).buttons[2], ("down", 2))
-        far = self.pinches(15, second_at=(A[0] + 0.14, A[1]))
+        self.assertEqual(self.pinches(9, second_at=(A[0] + 0.10, A[1])).buttons[2], ("down", 2))
+        far = self.pinches(9, second_at=(A[0] + 0.14, A[1]))
         self.assertEqual(far.buttons[2], ("down", 1))
         d1, d2 = far.of("down")
         self.assertGreater(d2.x, d1.x + 100)  # and it lands at the new place
 
     def test_a_third_pinch_starts_a_new_click_and_a_fourth_doubles_it(self):
-        run = self.pinches(gap_frames=15, third=True)
+        run = self.pinches(gap_frames=9, third=True)
         self.assertEqual([c for k, c in run.buttons if k == "down"], [1, 2, 1, 2])
 
 

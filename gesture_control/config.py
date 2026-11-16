@@ -83,7 +83,10 @@ CLICK_LOOKBACK_S = 0.12
 CURSOR_HISTORY_S = 0.5  # how much cursor history is kept; must exceed CLICK_LOOKBACK_S
 
 # Two thumb+index pinches this close in time and place = one double-click.
-DOUBLE_PINCH_S = 1.5  # max seconds between the two pinch starts
+# In a recording of real double pinches the second pinch starts 0.19-0.40 s after the first,
+# and the next-closest pinches are 0.60 s apart. A longer window pairs a double pinch's first
+# half with whatever single pinch came before it.
+DOUBLE_PINCH_S = 0.5  # max seconds between the two pinch starts
 DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
 
 # --- Scroll -----------------------------------------------------------------------------

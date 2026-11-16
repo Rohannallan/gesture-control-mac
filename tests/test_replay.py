@@ -72,8 +72,8 @@ class Summary(unittest.TestCase):
         return replay.summarise(replay.replay(as_recording(load_recording(name), setup)))
 
     def test_double_pinch_take(self):
-        s = self.summary("index_pinch_side")
-        self.assertEqual((s["presses"], s["double-click presses"], s["releases"], s["scrolls"]), (6, 3, 6, 0))
+        s = self.summary("index_pinch_side")  # three pairs; the first is 0.67 s apart, too slow to be a double
+        self.assertEqual((s["presses"], s["double-click presses"], s["releases"], s["scrolls"]), (6, 2, 6, 0))
 
     def test_scroll_take(self):
         s = self.summary("middle_pinch_side")
@@ -109,10 +109,10 @@ class CommandLine(unittest.TestCase):
             brief = self.run_cli(str(path))
             full = self.run_cli(str(path), "--events")
         self.assertRegex(brief, r"presses\s+6")
-        self.assertRegex(brief, r"double-click presses\s+3")
+        self.assertRegex(brief, r"double-click presses\s+2")
         self.assertNotIn("Press(", brief)
         self.assertEqual(full.count("Press("), 6)
-        self.assertEqual(full.count("clicks=2"), 6)  # three presses and their three releases
+        self.assertEqual(full.count("clicks=2"), 4)  # two presses and their two releases
 
 
 if __name__ == "__main__":

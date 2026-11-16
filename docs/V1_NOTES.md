@@ -3,6 +3,34 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## Double-pinch window shortened from 1.5 s to 0.5 s
+
+**What changed.** `DOUBLE_PINCH_S` is 0.5 s. A second pinch counts as a double-click only if
+it starts within half a second of the first.
+
+**Why.** Reported in live use: double clicks are inconsistent, and the first pinch still seems
+to count when pinching again. A recording made for the purpose (`double_pinch`: 66 pinches in
+112 s, drag mode on) shows why. The 1.5 s window, set during V0 when pinch release was
+unreliable, is longer than the pause between separate pinches, so the first half of a double
+pinch was paired with whatever single pinch came before it. macOS then received a
+double-click on that first half and a stray single click on the second.
+
+**Evidence.** Time from one pinch start to the next falls into two groups with nothing in
+between: 18 quick pairs at 0.19–0.40 s, and everything else at 0.60 s or more.
+
+| Window | Quick pairs sent as click then double-click | Sent as double-click then click | Slow pinches wrongly marked double |
+|---|---|---|---|
+| 1.5 s | 5 of 18 | 13 | 22 |
+| 0.8 s | 17 of 18 | 1 | 4 |
+| 0.5 s | 18 of 18 | 0 | 0 |
+
+**Cost.** Two pinches more than half a second apart are now two single clicks. The oldest
+double-pinch take has one pair 0.67 s apart, recorded when the hand had to open wide between
+pinches; it now replays as two single clicks.
+
+**Baselines.** `double_click__index_pinch_side` regenerated for that pair. New fixture and
+baseline `double_pinch_drag_mode`, a 17 s slice of the new recording.
+
 ## The drag tolerance waits until the pinch has become a drag
 
 **What changed.** The tolerance described in the next entry used to start the moment the

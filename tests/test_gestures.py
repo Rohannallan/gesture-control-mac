@@ -38,7 +38,7 @@ class BaselineTuning(unittest.TestCase):
             "DRAG_START_S": 0.35,
             "DRAG_START_DISTANCE": 0.03,
             "CLICK_LOOKBACK_S": 0.12,
-            "DOUBLE_PINCH_S": 1.5,
+            "DOUBLE_PINCH_S": 0.5,
             "DOUBLE_PINCH_RADIUS": 0.12,
             "SCROLL_GAIN": 3000,
             "CAMERA_WIDTH": 640,
