@@ -17,10 +17,21 @@ tests add those.
 | `open_front_a`, `open_side` | Open hand moving around |
 | `double_pinch_drag_mode` | 17 s of real use recorded with `--record`: three quick double pinches and three slow single pinches |
 
-None of these was recorded as an intentional drag, a scroll with deliberate hand travel, or a
-hand leaving the frame. The drag, hand-loss and dropout scenarios in
+| `pointer_targets` | 16 s of moving the cursor between targets, no pinching (clicking off) |
+| `single_clicks_drag_mode` | 21 s: nine separate clicks on targets, drag mode on |
+| `scroll_travel` | 15 s: five scroll strokes with real hand travel, two one way and three back |
+| `drag_window` | 9.5 s: one intentional drag held for 7.6 s |
+| `drag_hand_leaves` | 12 s: two drags, each ended by taking the hand out of the frame |
+
+The last five are slices of one-scenario takes recorded with `--record` on 16 November 2026.
+Like `double_pinch_drag_mode` they begin with one empty frame and the toggles that were on.
+
+The takes above them were not recorded as an intentional drag, a scroll with deliberate hand
+travel, or a hand leaving the frame. The older drag, hand-loss and dropout scenarios in
 `test_replay_regressions.py` are built from them: the held pinch replayed in drag mode, and
-frames removed to imitate lost tracking.
+frames removed to imitate lost tracking. They are kept alongside the real takes. The
+scroll-dropout scenario still rests only on removed frames: no take has the hand vanishing
+in the middle of a scroll stroke.
 
 ## expected/
 

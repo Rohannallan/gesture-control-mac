@@ -133,6 +133,55 @@ class Replay(unittest.TestCase):
         gone = range(run.offset + first_gone + 8, run.offset + first_gone + 25)
         self.assertEqual([e for e in run.events if e.frame in gone], [])
 
+    # The scenarios below are real takes of the action itself, recorded with --record.
+
+    def test_pointing_at_targets(self):
+        """16 s of moving the cursor between targets across the screen: cursor moves, nothing else."""
+        run = self.check("pointer_normal__pointer_targets", live(load_recording("pointer_targets"), setup="cm"))
+        self.assertEqual(run.of("down", "up", "drag", "scroll"), [])
+        self.assertEqual(set(run.states[run.offset:]), {"open"})
+
+    def test_single_clicks_on_targets(self):
+        """Nine separate clicks on targets with drag mode on: nine single clicks that stay where they were pressed."""
+        run = self.check("single_click__single_clicks_drag_mode", live(load_recording("single_clicks_drag_mode"), setup="md"))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)] * 9)
+        self.assertEqual(run.episodes("SCROLL"), 0)
+        downs, ups = run.of("down"), run.of("up")
+        for down, up in zip(downs, ups):
+            self.assertLess(abs(up.x - down.x) + abs(up.y - down.y), 10)
+
+    def test_scroll_with_hand_travel(self):
+        """Five scroll strokes, two one way and three the other, with drag mode on: scrolls and no click."""
+        run = self.check("scroll_not_click__scroll_travel", live(load_recording("scroll_travel"), setup="md"))
+        self.assertEqual(run.episodes("SCROLL"), 5)
+        self.assertEqual(run.of("down", "up", "drag"), [])
+        strokes, last = [], None
+        for e in run.of("scroll"):
+            if last is None or e.frame - last > 5:
+                strokes.append(0)
+            strokes[-1] += e.scroll
+            last = e.frame
+        self.assertEqual([s > 0 for s in strokes], [True, True, False, False, False])
+        self.assertTrue(all(abs(s) > 1500 for s in strokes), strokes)
+
+    def test_intentional_drag(self):
+        """One 7.6 s drag that carries the cursor a quarter of the screen and back: one press, one release."""
+        run = self.check("drag__drag_window", live(load_recording("drag_window"), setup="md"))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+        down, up = run.of("down", "up")
+        between = [e for e in run.events if down.frame < e.frame < up.frame]
+        self.assertEqual({e.kind for e in between}, {"drag"})
+        self.assertGreater(max(abs(e.x - down.x) + abs(e.y - down.y) for e in between), 200)
+
+    def test_hand_leaves_mid_drag(self):
+        """Two drags, each ended by the hand leaving the frame: each is released once, with no hand in view."""
+        frames = load_recording("drag_hand_leaves")
+        run = self.check("hand_loss__drag_hand_leaves", live(frames, setup="md"))
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)] * 2)
+        for up in run.of("up"):
+            self.assertIsNone(frames[up.frame - run.offset][1])
+        self.assertEqual(run.episodes("SCROLL"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,35 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## What the five scenario recordings show (no behaviour change)
+
+Recorded 16 November 2026, one scenario per `--record` run: `pointer_targets`,
+`single_clicks`, `scroll_down_up`, `drag_window`, `drag_hand_leaves`. Slices of each are now
+regression fixtures (`tests/fixtures/README.md`). Nothing was tuned. Replayed through the
+live pipeline:
+
+| Take | What the code did |
+|---|---|
+| `pointer_targets` (36 s) | Cursor movement only, apart from the entry scroll below |
+| `single_clicks` (61 s, drag mode on) | 18 single clicks, no double-clicks, no scrolls; each released within 6 px of its press except one 1.27 s hold that moved 17 px |
+| `scroll_down_up` (54 s) | 8 scroll strokes, plus one stray click |
+| `drag_window` (53 s) | 6 presses, each released once; drags carried the cursor up to 284 px on the 1000×800 replay display |
+| `drag_hand_leaves` (51 s) | 4 drags, each released exactly once, in place, after the hand had left |
+
+Problems seen, not yet acted on:
+
+- **A scroll fires as the hand enters or re-enters the frame.** Three times in two takes. A
+  hand coming into view is partly visible and reads as pinched (index and middle ratios both
+  0.15–0.30) for a few frames while it is also moving fast. In `pointer_targets` at 3.86 s
+  this sent 586 px of scroll in 0.2 s; in `drag_hand_leaves` at 46.60 s, 98 px; at 38.20 s
+  the scroll state was entered but nothing was sent.
+- **One stray click between scroll strokes** (`scroll_down_up`, 29.69 s). The hand reading
+  was wild for about ten frames (ratios jumping between 0.02 and 17), and two of them
+  happened to read as an index pinch.
+- **One drag split in two** (`drag_window`, 33.40 s then 34.70 s). The pinch read 0.38–0.41
+  for most of the 0.93 s hold, above the 0.27 release line, so it was let go and pressed
+  again when the fingers closed fully. Whether the fingers were really loose is not known.
+
 ## Double-pinch window shortened from 1.5 s to 0.5 s
 
 **What changed.** `DOUBLE_PINCH_S` is 0.5 s. A second pinch counts as a double-click only if
