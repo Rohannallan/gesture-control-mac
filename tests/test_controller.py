@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from v0_harness import DT, ROOT
+from v0_harness import DT, ROOT, config
 
 from gesture_control.gestures import GestureFacts
 from gesture_control.interaction import Drag, InteractionController, Move, Press, Release, Scroll
@@ -125,8 +125,8 @@ class Controller(unittest.TestCase):
     def test_scroll_follows_vertical_travel_and_holds_the_cursor(self):
         s = Session().frames(5, OPEN).frames(2, SCROLLING).frames(10, SCROLLING, A + [0.0, 0.1])
         scrolls = [c for c in s.commands if isinstance(c, Scroll)]
-        # 0.1 of the screen height x 3000; whole pixels only, so the last fraction is still carried.
-        self.assertAlmostEqual(sum(c.pixels for c in scrolls), 300, delta=1)
+        # 0.1 of the screen height x the gain; whole pixels only, so the last fraction is still carried.
+        self.assertAlmostEqual(sum(c.pixels for c in scrolls), 0.1 * config.SCROLL_GAIN, delta=1)
         self.assertEqual(s.last, [Move(at(A))])  # cursor still where the scroll began
 
     def test_scroll_kept_alive_but_not_seen_closed_scrolls_nothing(self):
@@ -138,7 +138,7 @@ class Controller(unittest.TestCase):
         self.assertEqual(s.last, [])
         s.frames(1, SCROLLING, A + [0.0, 0.1])
         self.assertEqual(s.kinds(s.last), ["Scroll", "Move"])  # same scroll, travel during the gap counted
-        self.assertAlmostEqual(s.last[0].pixels, 300, delta=1)
+        self.assertAlmostEqual(s.last[0].pixels, 0.1 * config.SCROLL_GAIN, delta=1)
         self.assertEqual(s.last[1], Move(at(A)))
 
     def test_smoothing_restart_is_requested_exactly_when_a_hold_ends(self):

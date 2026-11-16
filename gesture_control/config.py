@@ -24,7 +24,12 @@ MIN_TRACKING_CONFIDENCE = 0.5
 # Part of the (mirrored) camera image that maps to the full primary display.
 # Normalized (left, top, right, bottom). Smaller region = less arm travel,
 # but more amplified jitter.
-ACTIVE_REGION = (0.075, 0.075, 0.925, 0.925)
+# It stops well short of the bottom and right of the image because the rest of the hand
+# hangs below the index fingertip (by 0.28 of the image height, median) and to its right
+# (0.13 of the width). With the region reaching 0.925 on those sides, the hand was partly
+# out of view whenever the pointer was near the bottom of the screen, and the hand model
+# lost it about 23 times a minute there; with these values, about once a minute.
+ACTIVE_REGION = (0.075, 0.075, 0.87, 0.72)
 
 # --- Pointer anchor ---------------------------------------------------------------------
 # The cursor follows the index fingertip (8) while the hand is open. Pinching
@@ -108,5 +113,6 @@ DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
 # --- Scroll -----------------------------------------------------------------------------
 # Scroll = hold a thumb+middle-finger pinch and move the hand up/down. The page
 # follows the hand. Pixels scrolled per full screen-height of hand travel;
-# make it negative to reverse the direction.
-SCROLL_GAIN = 3000
+# make it negative to reverse the direction. It was 3000 when the active region was 0.85 of
+# the image high; 2280 keeps the same scroll per centimetre of hand travel now it is 0.645.
+SCROLL_GAIN = 2280

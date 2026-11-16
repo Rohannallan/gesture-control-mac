@@ -3,7 +3,7 @@
 import unittest
 
 import v0_harness as h
-from v0_harness import CLICK, DISPLAY_H, DISPLAY_W, LOOSE, OPEN, SCROLL, hand, live, pointer, script
+from v0_harness import CLICK, DISPLAY_H, DISPLAY_W, LOOSE, OPEN, SCROLL, config, hand, live, pointer, script
 
 A = (0.40, 0.60)
 
@@ -269,10 +269,10 @@ class Scroll(unittest.TestCase):
                            (frames, hand(at=(A[0], A[1] + travel), **SCROLL)), (12, hand(at=(A[0], A[1] + travel), **OPEN))))
 
     def test_hand_down_scrolls_positive_by_the_gain_times_the_travel(self):
-        self.assertAlmostEqual(self.scroll(0.10).scroll_total, 300, delta=1)
+        self.assertAlmostEqual(self.scroll(0.10).scroll_total, 0.10 * config.SCROLL_GAIN, delta=1)
 
     def test_hand_up_scrolls_negative(self):
-        self.assertAlmostEqual(self.scroll(-0.10).scroll_total, -300, delta=1)
+        self.assertAlmostEqual(self.scroll(-0.10).scroll_total, -0.10 * config.SCROLL_GAIN, delta=1)
 
     def test_no_clicks_and_one_scroll_episode(self):
         run = self.scroll(0.10)
@@ -311,7 +311,7 @@ class ScrollGrace(unittest.TestCase):
     def test_hand_lost_for_less_than_the_grace_period_keeps_the_same_scroll(self):
         run = self.with_gap((5, None))
         self.assertEqual(run.episodes("SCROLL"), 1)
-        self.assertAlmostEqual(run.scroll_total, 300, delta=1)  # movement during the gap still counts
+        self.assertAlmostEqual(run.scroll_total, 0.10 * config.SCROLL_GAIN, delta=1)  # movement during the gap still counts
 
     def test_hand_lost_for_longer_ends_the_scroll(self):
         run = self.with_gap((10, None))

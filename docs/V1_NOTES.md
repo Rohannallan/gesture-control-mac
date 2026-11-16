@@ -3,6 +3,58 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## The active region stops short of the bottom and right of the camera image
+
+**What changed.** `ACTIVE_REGION` is `(0.075, 0.075, 0.87, 0.72)`: its bottom edge moved from
+0.925 to 0.72 of the image and its right edge from 0.925 to 0.87. `SCROLL_GAIN` went from
+3000 to 2280 so that scrolling per centimetre of hand travel is what it was.
+
+This departs from the contract's "centre 85%" mapping, on the measurements below.
+
+**Why.** Reported after the acceptance run: the pointer flickers towards the edges. The
+recordings show it is not jitter. A hand held still is as steady at the edges as in the centre
+(filtered pointer wobble about 1 px median in every zone). It is the hand model losing the
+hand for a moment and finding it again: the cursor stalls, then jumps.
+
+**Evidence.** Brief losses (hand back within 0.5 s) across the 13 takes made with the old
+region, 14.8 minutes, by pointer height on screen:
+
+| Pointer height | Seconds | Brief losses | Per minute | Hand partly out of view |
+|---|---|---|---|---|
+| Top half | 589 | 3 | 0.3 | 2% of frames |
+| 50–80% down | 246 | 12 | 2.9 | 13% |
+| 80–90% down | 35 | 6 | 10.4 | 69% |
+| Bottom 10% | 14 | 9 | 37.7 | 85% |
+
+The rest of the hand hangs below the index fingertip by 0.28 of the image height (median,
+0.32 at the 75th percentile) and to its right by 0.13 of the width. With the region reaching
+0.925, a pointer at the bottom of the screen meant a fifth of the image height's worth of hand
+was below the camera's view. Loss rate follows how far the hand sticks out: about 1 a minute
+with a margin of 5% or more inside the image, 5–9 a minute within 5% of the edge or beyond it.
+
+With the new region (`edges_trial`, 97 s, 44 s of it in the bottom fifth of the screen):
+
+| | Old region | New region |
+|---|---|---|
+| Brief losses per minute, bottom fifth of the screen | 22.7 (19 in 50 s) | 1.4 (1 in 44 s) |
+| Hand partly out of view, bottom 10% | 85% of frames | 2% |
+
+The owner confirmed live that the bottom is steadier. That take also has 33 clicks, none a
+double-click or a scroll.
+
+**Cost.** The same hand movement now moves the cursor 1.32 times further vertically and 1.07
+times further horizontally, and any shake is magnified by the same factors. The evidence for
+the right edge is thinner than for the bottom (35 s of footage with the old region, 4 s with
+the new). The values rest on one person's hand and seating position.
+
+**Not re-tested live.** The scroll speed change was made to keep the feel that had been
+accepted; scrolling and dragging have not been tried by the owner with the new region.
+
+**Baselines.** All twenty regenerated, since every cursor position moved. Checked against the
+old ones: the gesture state on every frame is identical in all twenty, every press, release
+and scroll happens on the same frame, and scroll totals are within 4 px of what they were
+(for example -2623 against -2627 on the real scroll take).
+
 ## Phase 7: a stalled camera and a killed program release the mouse
 
 **What changed.**

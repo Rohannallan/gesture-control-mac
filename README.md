@@ -132,6 +132,8 @@ camera → hand model → gesture recognition → pointer tracking → interacti
 ```
 
 - The blue rectangle in the preview is the active region. It maps to the whole primary display.
+  It stops short of the bottom and right of the image so that the whole hand is still in view
+  when the pointer is at those edges of the screen.
 - The index fingertip drives the cursor, smoothed with a One Euro filter. While a pinch is closing
   the cursor follows the index knuckle instead, so curling the finger does not drag it off target.
 - Pinch = thumb-tip to fingertip distance ÷ hand size, with separate enter and exit thresholds,

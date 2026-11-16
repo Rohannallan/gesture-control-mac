@@ -13,15 +13,18 @@ from gesture_control import mapping, output
 
 
 class ActiveRegion(unittest.TestCase):
-    def test_region_is_the_centre_85_percent_of_the_frame(self):
-        self.assertEqual(config.ACTIVE_REGION, (0.075, 0.075, 0.925, 0.925))
+    def test_region_stops_short_of_the_bottom_and_right_of_the_frame(self):
+        # Room for the rest of the hand, which hangs below and to the right of the index fingertip.
+        self.assertEqual(config.ACTIVE_REGION, (0.075, 0.075, 0.87, 0.72))
 
-    def test_frame_centre_maps_to_region_centre(self):
-        np.testing.assert_allclose(mapping.to_region(0.5, 0.5), [0.5, 0.5])
+    def test_region_centre_maps_to_the_middle(self):
+        left, top, right, bottom = config.ACTIVE_REGION
+        np.testing.assert_allclose(mapping.to_region((left + right) / 2, (top + bottom) / 2), [0.5, 0.5])
 
     def test_region_edges_map_to_zero_and_one(self):
-        np.testing.assert_allclose(mapping.to_region(0.075, 0.075), [0.0, 0.0], atol=1e-12)
-        np.testing.assert_allclose(mapping.to_region(0.925, 0.925), [1.0, 1.0], atol=1e-12)
+        left, top, right, bottom = config.ACTIVE_REGION
+        np.testing.assert_allclose(mapping.to_region(left, top), [0.0, 0.0], atol=1e-12)
+        np.testing.assert_allclose(mapping.to_region(right, bottom), [1.0, 1.0], atol=1e-12)
 
     def test_points_outside_the_region_are_not_clamped_here(self):
         x, y = mapping.to_region(0.0, 1.0)
@@ -54,13 +57,14 @@ class ScreenConversion(unittest.TestCase):
 
 
 class EndToEndMapping(unittest.TestCase):
-    tip_drop = FINGER / (FRAME_H * 0.85)  # the knuckle sits this far below the fingertip, in region units
+    # The knuckle sits this far below the fingertip, in region units.
+    tip_drop = FINGER / (FRAME_H * (config.ACTIVE_REGION[3] - config.ACTIVE_REGION[1]))
 
     def cursor(self, at):
         run = live(script((6, hand(at=at, **OPEN))))
         return run.cursor_at(run.offset + 5)
 
-    def test_fingertip_at_frame_centre_puts_the_cursor_at_screen_centre(self):
+    def test_fingertip_at_the_region_centre_puts_the_cursor_at_screen_centre(self):
         x, y = self.cursor((0.5, 0.5 + self.tip_drop))
         self.assertAlmostEqual(x, (DISPLAY_W - 1) / 2, places=3)
         self.assertAlmostEqual(y, (DISPLAY_H - 1) / 2, places=3)

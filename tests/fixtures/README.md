@@ -36,6 +36,8 @@ in the middle of a scroll stroke.
 
 ## expected/
 
-What the code at tag `v0-feasibility-pass` produced for each replay scenario: the gesture state on
-every frame, every button and scroll event, and every cursor position, on a fake 1000×800
-display. `test_replay_regressions.py` explains how and when to regenerate them.
+What the code produces for each replay scenario: the gesture state on every frame, every
+button and scroll event, and every cursor position, on a fake 1000×800 display. They began as
+the output of the code at tag `v0-feasibility-pass` and have been regenerated only for the
+deliberate changes listed in `docs/V1_NOTES.md`. `test_replay_regressions.py` explains how
+and when to regenerate them.
