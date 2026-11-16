@@ -24,6 +24,7 @@ class Metrics:
         self.start = time.perf_counter()
         self.frames = self.hand_frames = self.dropouts = self.clicks = self.double_clicks = 0
         self.skipped = self.stalls = 0  # camera frames never processed; waits with no frame at all
+        self.two_hand_frames = 0
         self.infer_ms, self.latency_ms = [], []
         self.camera_fps = self.processed_fps = 0.0
         self._last_t = self._last_seq = None
@@ -50,7 +51,8 @@ class Metrics:
             f"duration            {dur:6.1f} s",
             f"processed FPS       {self.frames / dur if dur else 0:6.1f}   (target >= 20)",
             f"camera frames       {self.skipped:6d} skipped, {self.stalls} stalls",
-            f"hand detected       {100 * self.hand_frames / max(self.frames, 1):6.1f} % of frames",
+            f"hand detected       {100 * self.hand_frames / max(self.frames, 1):6.1f} % of frames"
+            f"   (two hands: {100 * self.two_hand_frames / max(self.frames, 1):.1f} %)",
             f"tracking dropouts   {self.dropouts:6d}",
             f"clicks emitted      {self.clicks:6d}   (of which double-clicks: {self.double_clicks})",
         ]
@@ -76,12 +78,13 @@ def mode(facts, hand_seen, holding, dragging):
     return "settling (just came into view)" if facts.settling else "point"
 
 
-def status_lines(metrics, hand, pipeline, sent, recording=None):
+def status_lines(metrics, result, observations, pipeline, sent, recording=None):
     """The text shown over the preview, one stage of the pipeline per line.
 
-    hand: the HandState of the hand that drives the cursor. sent: the screen position last
-    sent to macOS, or None. recording: (name, frames, dropped) or None.
+    result: the pipeline's StepResult. observations: the hands in the raw frame. sent: the
+    screen position last sent to macOS, or None. recording: (name, frames, dropped) or None.
     """
+    hand = result.primary
     facts = hand.facts
 
     def on(flag):
@@ -93,6 +96,13 @@ def status_lines(metrics, hand, pipeline, sent, recording=None):
     def screen(region_point):
         return None if region_point is None else to_screen(region_point, pipeline.display)
 
+    def track(state):
+        seen = next((o for o in observations if o.track_id == state.track_id), None)
+        who = "" if seen is None or seen.handedness_label is None else f" {seen.handedness_label} {seen.handedness_confidence:.2f}"
+        sure = "" if seen is None else f" id {seen.identity_confidence:.2f}"
+        return f"{state.track_id}{who}{sure} {mode(state.facts, state.seen, state.holding, state.dragging)}"
+
+    owner = result.intent.pointer_owner_track_id
     latency = metrics.latency_ms[-1] if pipeline.control and hand.seen and metrics.latency_ms else float("nan")
     lines = [
         f"camera {metrics.camera_fps:4.1f} fps   processed {metrics.processed_fps:4.1f} fps"
@@ -104,6 +114,8 @@ def status_lines(metrics, hand, pipeline, sent, recording=None):
         f"mode {mode(facts, hand.seen, hand.holding, hand.dragging)}"
         f"   clicks {metrics.clicks} (double {metrics.double_clicks})",
         f"pointer raw {at(screen(hand.pointer_raw))}  filtered {at(screen(hand.pointer_filtered))}  sent {at(sent)}",
+        f"tracks {len(observations)}   owner {owner or '-'} (handovers {pipeline.transfers})   "
+        + "   ".join(track(state) for state in result.hands if state.seen or state.track_id == owner),
         f"[m] control {on(pipeline.control)}   [c] click {on(pipeline.clicking)}   [d] drag {on(pipeline.drag)}"
         "   [r] reset   [q] quit",
     ]
@@ -113,22 +125,29 @@ def status_lines(metrics, hand, pipeline, sent, recording=None):
     return lines
 
 
-def draw_overlay(frame, lm, lines, pinched, scrolling, banner=None):
-    """Draw the hand, the active region, the status lines and, top right, a (text, colour) banner."""
+def draw_overlay(frame, hands, lines, banner=None):
+    """Draw the hands, the active region, the status lines and, bottom right, a (text, colour) banner.
+
+    hands: (landmarks, HandState, owns_cursor) for each hand in view. The hand that drives
+    the cursor is drawn in colour, with its pointer ringed; the other in grey.
+    """
     h, w = frame.shape[:2]
     l, t, r, b = ACTIVE_REGION
     cv2.rectangle(frame, (int(l * w), int(t * h)), (int(r * w), int(b * h)), (255, 200, 0), 1)
-    if lm:
+    for lm, state, owns in hands:
         pts = [(int(p.x * w), int(p.y * h)) for p in lm]
+        bone, joint = ((0, 200, 0), (0, 255, 0)) if owns else ((130, 130, 130), (170, 170, 170))
         for a, c in HAND_CONNECTIONS:
-            cv2.line(frame, pts[a], pts[c], (0, 200, 0), 1)
+            cv2.line(frame, pts[a], pts[c], bone, 1)
         for p in pts:
-            cv2.circle(frame, p, 2, (0, 255, 0), -1)
-        color = (0, 0, 255) if pinched else (0, 255, 255)
+            cv2.circle(frame, p, 2, joint, -1)
+        color = (0, 0, 255) if state.facts.pinched else (0, 255, 255) if owns else joint
         cv2.line(frame, pts[THUMB_TIP], pts[INDEX_TIP], color, 2)
-        cv2.circle(frame, pts[POINTER_LANDMARK], 7, color, 2)
-        if scrolling:
+        if owns:
+            cv2.circle(frame, pts[POINTER_LANDMARK], 7, color, 2)
+        if state.facts.scrolling:
             cv2.line(frame, pts[THUMB_TIP], pts[MIDDLE_TIP], (255, 0, 255), 2)
+        cv2.putText(frame, state.track_id, (pts[0][0] - 20, pts[0][1] + 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, joint, 1)
     if lines:
         # Darken the strip behind the text. An outline was used before, but a thicker stroke is
         # also a wider one in this OpenCV, so the outline drifted off the letters along the line.

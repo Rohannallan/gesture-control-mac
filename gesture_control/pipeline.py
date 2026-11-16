@@ -7,6 +7,7 @@ judged by exactly the code that drives the real cursor.
 from dataclasses import dataclass
 from typing import Optional
 
+from gesture_control.config import HAND_GONE_S
 from gesture_control.derive import SignalDeriver
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
@@ -39,9 +40,10 @@ class StepResult:
 
     @property
     def primary(self):
-        """The hand to show and summarise: the one that drives the cursor."""
+        """The hand to show and summarise: the one that drives the cursor, else one in view."""
         owner = self.intent.pointer_owner_track_id
-        return next((hand for hand in self.hands if hand.track_id == owner), self.hands[0])
+        return next((hand for hand in self.hands if hand.track_id == owner),
+                    next((hand for hand in self.hands if hand.seen), self.hands[0]))
 
 
 class HandPipeline:
@@ -74,13 +76,28 @@ class HandPipeline:
 
 
 class Pipeline:
+    """Both hands' paths, and the rule for which one hand drives the one cursor.
+
+    Each track has its own recognizer, pointer and controller, so nothing about one hand's
+    gesture can leak into the other's. Only the owner's controller is switched on; the other
+    hand is measured in full and sends nothing.
+
+    Ownership: a hand takes the cursor when no hand has it. It keeps it for as long as it is
+    in view, and through any absence short enough to be a tracking flicker (HAND_GONE_S).
+    Only then, with its controller switched off and so nothing held, can the other hand take
+    over. Which hand MediaPipe happens to list first never matters.
+    """
+
     def __init__(self, display):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
-        self.owner = TRACK_IDS[0]  # the track whose controller may send commands
+        self.owner = None  # the track whose controller may send commands
+        self.transfers = 0  # times the cursor passed from one hand to the other
         self.control = False  # the user's switches; commands are only produced while control is on
         self.clicking = True
         self.drag = False  # pinch-hold drags instead of clicking at once
+        self._owner_seen_t = 0.0
+        self._last_owner = None
         self._deriver = SignalDeriver()
 
     def step(self, raw):
@@ -95,7 +112,7 @@ class Pipeline:
 
     def _advance(self, timestamp_ns, seen, width, height, derived):
         now = to_seconds(timestamp_ns)
-        states, commands = [], []
+        states, commands = [], self._arbitrate(seen, now)
         for track_id, hand in self.hands.items():
             facts, sent = hand.step(seen.get(track_id), width, height, now)
             commands += sent
@@ -103,6 +120,24 @@ class Pipeline:
                                     _point(hand.pointer.raw), _point(hand.pointer.filtered)))
         states = tuple(states)
         return StepResult(timestamp_ns, states, derived, interpret(timestamp_ns, self.owner, states, derived), tuple(commands))
+
+    def _arbitrate(self, seen, now):
+        """Decide who owns the cursor for this frame. Returns the commands a handover needs."""
+        commands = []
+        if self.owner in seen:
+            self._owner_seen_t = now
+        elif self.owner is not None and now - self._owner_seen_t > HAND_GONE_S:
+            # Gone for good. Switching its controller off lets go of anything it could still hold.
+            commands += self.hands[self.owner].controller.set_control(False)
+            self.owner = None
+        if self.owner is None:
+            self.owner = next((track_id for track_id in TRACK_IDS if track_id in seen), None)
+            if self.owner is not None:
+                self._owner_seen_t = now
+                self.transfers += self._last_owner not in (None, self.owner)
+                self._last_owner = self.owner
+                commands += self.hands[self.owner].controller.set_control(self.control)
+        return commands
 
     def toggle(self, name):
         """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""

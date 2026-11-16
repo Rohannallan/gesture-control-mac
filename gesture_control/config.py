@@ -17,8 +17,20 @@ CAMERA_STALL_S = 0.2
 CAMERA_GIVE_UP_S = 1.0
 
 # --- Hand model -------------------------------------------------------------------------
+MAX_HANDS = 2  # 1 gives exactly the V1 hand model, for comparing speed
 MIN_DETECTION_CONFIDENCE = 0.5
 MIN_TRACKING_CONFIDENCE = 0.5
+
+# --- Hand identity ----------------------------------------------------------------------
+# A hand seen within TRACK_FRESH_S is still being followed, and stays with its track by
+# position alone. Three frames at 30 FPS: long enough to ride out one or two skipped frames.
+TRACK_FRESH_S = 0.1
+# The fastest a palm can plausibly move, in frame heights per second. Across the sixteen V1
+# recordings (30,000 consecutive frames) the fastest was 4.1 and 99.9% were under 2.6.
+MAX_HAND_SPEED = 8.0
+# How sure the hand model must be of left or right before that is used to tell tracks apart.
+# A starting value: no two-hand recording exists yet to tune it on.
+HANDEDNESS_CONFIDENT = 0.8
 
 # --- Screen mapping ---------------------------------------------------------------------
 # Part of the (mirrored) camera image that maps to the full primary display.

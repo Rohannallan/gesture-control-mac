@@ -76,6 +76,7 @@ def main(argv=None):
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
+    identities = identity.HandIdentities()
     pipeline = Pipeline(output.display)
     metrics = Metrics()
     recorder = None
@@ -126,7 +127,7 @@ def main(argv=None):
 
             source_ns, last_ns = to_ns(stamp), to_ns(now)
             camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
-            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identity.observe(detections, source_ns), None,
+            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), None,
                                  metrics.infer_ms[-1], None)
             result = pipeline.step(raw)
             send(result.commands)
@@ -139,10 +140,9 @@ def main(argv=None):
             if recorder:
                 recorder.frame(raw, result)
 
-            hand = result.primary
-            lm = next((seen.image_landmarks for seen in raw.hands if seen.track_id == hand.track_id), None)
             if raw.hands:
                 metrics.hand_frames += 1
+                metrics.two_hand_frames += len(raw.hands) == 2
                 had_hand = True
                 if pipeline.control:
                     metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
@@ -154,9 +154,11 @@ def main(argv=None):
             if recorder:
                 name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
                 recording = (name, recorder.frames, recorder.dropped)
-            lines = status_lines(metrics, hand, pipeline, sent, recording)
-            draw_overlay(frame, lm, lines, hand.facts.pinched, hand.facts.scrolling,
-                         control_banner(pipeline.control, events_allowed))
+            lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording)
+            owner = result.intent.pointer_owner_track_id
+            states = {state.track_id: state for state in result.hands}
+            draw_overlay(frame, [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands],
+                         lines, control_banner(pipeline.control, events_allowed))
             cv2.imshow("Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF

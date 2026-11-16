@@ -160,9 +160,9 @@ camera → hand model → gesture recognition → pointer tracking → interacti
 | `gesture_control/mapping.py` | Camera image → active region → screen |
 | `gesture_control/interaction.py` | Turns gestures into move, press, release, drag and scroll commands |
 | `gesture_control/output.py` | Sends those commands to macOS; the only code that uses Quartz |
-| `gesture_control/pipeline.py` | The per-frame path shared by the live program and replay |
+| `gesture_control/pipeline.py` | The per-frame path shared by the live program and replay, and which hand owns the cursor |
 | `gesture_control/signals.py` | The raw, derived and intent frames passed between the layers |
-| `gesture_control/identity.py` | Which detected hand is which |
+| `gesture_control/identity.py` | Which detected hand is which, from frame to frame |
 | `gesture_control/derive.py` | Signals computed from the raw frame alone |
 | `gesture_control/intent.py` | What the hands are taken to be doing, from named rules |
 | `gesture_control/recording.py`, `replay.py` | Recording signal sessions and replaying them |

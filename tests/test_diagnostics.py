@@ -74,7 +74,7 @@ class StatusLines(unittest.TestCase):
     def test_each_stage_has_its_line(self):
         run = live(script((10, hand(at=A, **OPEN))))
         starts = [text.split()[0] for text in run.overlays[-1][0]]
-        self.assertEqual(starts, ["camera", "hand", "index", "mode", "pointer", "[m]"])
+        self.assertEqual(starts, ["camera", "hand", "index", "mode", "pointer", "tracks", "[m]"])
 
     def test_camera_and_processing_rates_are_shown_separately(self):
         run = live(script((10, hand(at=A, **OPEN))))
@@ -144,7 +144,7 @@ class Banner(unittest.TestCase):
 
     def test_the_banner_is_drawn_in_its_colour_at_the_bottom_right(self):
         frame = np.zeros((480, 640, 3), np.uint8)
-        diagnostics.draw_overlay(frame, None, [], False, False, ("MOUSE CONTROL ON", (0, 150, 0)))
+        diagnostics.draw_overlay(frame, (), [], ("MOUSE CONTROL ON", (0, 150, 0)))
         self.assertEqual(tuple(frame[470, 630]), (0, 150, 0))
         self.assertEqual(tuple(frame[100, 100]), (0, 0, 0))
 

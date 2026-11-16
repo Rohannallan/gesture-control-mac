@@ -93,3 +93,76 @@ and the recorder had nothing to write without the frames.
 - The V1 recorder tests were replaced by tests of the session recorder. V1 files are still
   loaded, and that is still tested; V1 files are no longer written.
 - A camera stall is recorded as a `camera_stall` line, not as a frame with no hand.
+
+## Phases 3 and 4: two hands and one cursor owner (17 November 2026)
+
+One commit again: two tracked hands with no rule for which one drives the cursor would have
+left the program in a state nobody should run.
+
+### What changed
+
+- The hand model is asked for up to two hands (`MAX_HANDS = 2`).
+- `identity.py` gives each detected hand one of two tracks, `hand_0` and `hand_1`:
+  - a hand that was seen within the last 0.1 s stays with its track by position alone;
+  - a track not seen for longer than that, but within 0.5 s, is picked up again by left or
+    right first and position second (crossing hands hide each other, and come back on the
+    other side);
+  - after 0.5 s a track keeps only the memory of which hand it was, so a hand that returns
+    gets its own track back.
+  The order the hand model lists hands in is never used.
+- `identity_confidence` is defined in `HandIdentities._confidence`: 1.0 for a new track or an
+  uncontested one; reduced by `speed limit / speed needed` after a jump no hand could make;
+  reduced to `1 - this distance / the other track's distance` when the other track was nearly
+  as close, unless left and right tell the two apart.
+- `Pipeline` holds one `HandPipeline` (recognizer, pointer, controller) per track, so no
+  gesture state is shared. Only the owner's controller is switched on.
+- Ownership: the first hand in view takes the cursor. It keeps it while in view and through
+  any absence up to `HAND_GONE_S` (0.5 s, the V1 value for "the hand has really gone").
+  Then its controller is switched off, which releases anything held, and only after that can
+  the other hand take over. There is no way to take the cursor from a hand that is in view.
+- The preview draws both hands (the owner in colour, the other grey, each with its track
+  name) and has a new `tracks` line: hand count, owner, handovers, and for each hand its
+  left/right reading, identity confidence and mode.
+
+### Evidence
+
+- 314 tests pass. The twenty recorded baselines are unchanged, and all sixteen V1 recordings
+  still replay identically to `v1-complete`.
+- Every frame of every one-hand fixture, run through the identity tracker, is `hand_0`.
+- The jump limit (`MAX_HAND_SPEED = 8` frame heights per second) is from data: across the
+  sixteen V1 recordings the fastest palm movement between consecutive frames was 4.1, and
+  99.9% were under 2.6.
+- Speed, no hand in view, measured back to back on the same minute: `v1-complete` 17.7
+  frames per second, this code 17.7; one-hand model 17.3, two-hand model 17.7. (Every figure
+  was lower than Phase 0's 28.8 because the camera itself was delivering about 18 frames per
+  second at the time, on battery at 03:00. Speed comparisons are only meaningful back to back.)
+
+### Not yet measured, because it needs a hand in front of the camera
+
+- **The cost of looking for a second hand while one is in view.** With `MAX_HANDS = 2` the
+  hand model keeps searching for the other hand. Set `MAX_HANDS = 1` in `config.py` to get
+  exactly the V1 model and compare `infer` and `frame->cursor` in the preview.
+- **Whether the hand model ever reports one real hand twice.** MediaPipe removes overlapping
+  detections itself; nothing more is done here until a recording shows it is needed.
+- **Crossing hands.** The rules above are tested on scripted hands only. `HANDEDNESS_CONFIDENT`
+  (0.8) and `TRACK_FRESH_S` (0.1 s) are starting values with no recording behind them.
+- **Left and right.** The image is mirrored before the hand model sees it, which is what
+  MediaPipe expects, so "Right" should be the user's right hand. To be confirmed live.
+
+### Decisions the documents left open
+
+- **A hand taking the cursor needs no pointing pose.** The scope says "first valid
+  pointer-intent hand". V1 moves the cursor for any visible hand, and requiring a pose would
+  have changed one-hand behaviour, so any detected hand qualifies. Both hands appearing on
+  the same frame: the lower track wins.
+- **The hand that does not own the cursor does nothing.** Its pinches and scrolls are
+  recognized and recorded but send no events. The contract allows a second-hand scroll only
+  "if conflict testing proves it safe", and there is no such test yet.
+- **A hand that takes over mid-pinch does not click.** The press edge happened while it did
+  not own the cursor. This is V1's behaviour when control is switched on mid-pinch.
+- **`detection_valid` is always true.** Only detected hands are put in a raw frame; a track
+  with no detection is simply absent from it.
+- **An implausible jump with no alternative keeps the track.** With one hand in view and no
+  other track to explain it, V1 treated the hand as the same hand, so V2 does too and lowers
+  `identity_confidence` to say so. If the hand also reads as the other hand, it gets the
+  other track.

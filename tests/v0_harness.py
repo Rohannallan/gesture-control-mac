@@ -33,6 +33,11 @@ RECORDINGS = Path(__file__).parent / "fixtures" / "recordings"
 
 STALL = object()  # in place of landmarks: the camera delivered no frame
 
+
+class Hands(list):
+    """In place of one hand's landmarks: several hands, as (label, landmarks) or
+    (label, landmarks, score), in the order the hand model is to list them."""
+
 _EVENT_NAMES = {
     Quartz.kCGEventMouseMoved: "move",
     Quartz.kCGEventLeftMouseDragged: "drag",
@@ -56,7 +61,8 @@ class Event:
 @dataclass
 class Run:
     events: list = field(default_factory=list)
-    states: list = field(default_factory=list)  # per frame: "open" | "PINCHED" | "SCROLL"
+    states: list = field(default_factory=list)  # per frame: "open" | "PINCHED" | "SCROLL", of the hand that drives the cursor
+    results: list = field(default_factory=list)  # per frame: the pipeline's StepResult
     output: str = ""  # what the script printed
     error: object = None  # the exception that ended the run, if one did
     overlays: list = field(default_factory=list)  # per frame: (status lines, banner) given to the preview
@@ -154,8 +160,10 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
                 raise landmarks
             if landmarks is None:
                 return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[], handedness=[])
-            points = [_point(p) for p in landmarks]
-            return types.SimpleNamespace(hand_landmarks=[points], hand_world_landmarks=[points], handedness=[_handed()])
+            hands = landmarks if isinstance(landmarks, Hands) else [("Right", landmarks)]
+            points = [[_point(p) for p in hand[1]] for hand in hands]
+            return types.SimpleNamespace(hand_landmarks=points, hand_world_landmarks=points,
+                                         handedness=[_handed(hand[0], *hand[2:]) for hand in hands])
 
         def close(self):
             pass
@@ -177,12 +185,17 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
                 e.clicks = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGMouseEventClickState)
         run.events.append(e)
 
-    real_overlay = g.draw_overlay
+    real_overlay, real_status = g.draw_overlay, g.status_lines
 
-    def overlay(frame, lm, lines, pinched, scrolling, banner=None):
-        run.states.append("SCROLL" if scrolling else "PINCHED" if pinched else "open")
+    def status(metrics, result, *args):
+        facts = result.primary.facts  # of the hand that drives the cursor
+        run.states.append("SCROLL" if facts.scrolling else "PINCHED" if facts.pinched else "open")
+        run.results.append(result)
+        return real_status(metrics, result, *args)
+
+    def overlay(frame, hands, lines, banner=None):
         run.overlays.append((lines, banner))
-        real_overlay(frame, lm, lines, pinched, scrolling, banner)
+        real_overlay(frame, hands, lines, banner)
         run.preview = frame
 
     def wait_key(_):
@@ -203,6 +216,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "time", fake_time),
             (g, "LatestFrame", FakeLatestFrame),
             (g, "draw_overlay", overlay),
+            (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
             (g, "RECORDINGS_DIR", Path(recordings_dir) if recordings_dir else Path("/nonexistent/never-written")),
             (g.cv2, "VideoCapture", FakeCapture),

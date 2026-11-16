@@ -12,7 +12,7 @@ import mediapipe as mp
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
-from gesture_control.config import MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
+from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
 from gesture_control.signals import Landmark
 
 
@@ -38,13 +38,13 @@ class HandDetection:
 
 
 class HandLandmarker:
-    """MediaPipe Hand Landmarker configured as V0 validated it: one hand, video mode."""
+    """MediaPipe Hand Landmarker in video mode, otherwise configured as V0 validated it."""
 
     def __init__(self, model_path):
         self._landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
-            num_hands=1,
+            num_hands=MAX_HANDS,
             min_hand_detection_confidence=MIN_DETECTION_CONFIDENCE,
             min_tracking_confidence=MIN_TRACKING_CONFIDENCE,
         ))

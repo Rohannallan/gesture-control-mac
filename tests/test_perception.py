@@ -47,9 +47,9 @@ class Perception(unittest.TestCase):
         frame[:, 0] = (255, 0, 0)  # blue in BGR, on the left
         return frame
 
-    def test_model_is_configured_for_one_hand_in_video_mode(self):
+    def test_model_is_configured_for_two_hands_in_video_mode(self):
         self.make()
-        self.assertEqual(self.options.num_hands, 1)
+        self.assertEqual((self.options.num_hands, config.MAX_HANDS), (2, 2))
         self.assertEqual(self.options.running_mode, vision.RunningMode.VIDEO)
         self.assertEqual(self.options.min_hand_detection_confidence, config.MIN_DETECTION_CONFIDENCE)
         self.assertEqual(self.options.min_tracking_confidence, config.MIN_TRACKING_CONFIDENCE)
