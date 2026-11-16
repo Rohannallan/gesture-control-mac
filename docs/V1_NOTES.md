@@ -3,6 +3,41 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## Phase 7: a stalled camera and a killed program release the mouse
+
+**What changed.**
+
+- **Camera stops delivering frames.** If no frame arrives for `CAMERA_STALL_S` (0.2 s), the
+  wait is treated as a frame with no hand, and again every 0.2 s. A held drag or scroll then
+  ends through its ordinary grace period, about 0.4 s after the last frame. Before, the
+  button stayed down for a full second and the program then quit. It still quits after
+  `CAMERA_GIVE_UP_S` (1.0 s) without a frame, as before; if frames come back sooner it carries on.
+- **`kill` and closing the terminal window.** SIGTERM and SIGHUP now go through the same
+  cleanup as `q` and Ctrl-C. Before, they ended the program on the spot, and a drag in
+  progress left the button down.
+
+**Why.** The contract's safety rules: a camera failure must reset interaction state, and no
+exit may leave a button held. Nothing here was observed going wrong in use; both gaps were
+found by reading the code.
+
+**One reset path.** Everything that ends an interaction ends in
+`InteractionController._release_in_place()`, which does nothing when no button is held:
+control, click or drag toggled; hand lost beyond its grace; camera stalled (as hand lost);
+and `shutdown()` from the single `finally` in `gesture_v0.py`, which runs for `q`, Esc,
+Ctrl-C, the two signals, a dead camera and any error escaping the loop. The release is the
+first thing that `finally` does. Errors are not swallowed: they are reported after the release.
+
+**Not covered.** `kill -9` and a hard crash of the Python process cannot be caught by any
+program. A real click on the trackpad clears a stuck button.
+
+**Evidence.** `tests/test_safety.py` starts a drag and then stalls the camera, kills the
+camera, presses `q`, raises Ctrl-C, sends each signal, and makes the hand model fail: one
+press and one release every time. Removing the stall step or the shutdown call makes those
+tests fail. The real app, stopped with SIGTERM after six seconds, printed its metrics summary
+and exited 0. Recorded-session baselines are unchanged. With a real camera, 0.2 s is long
+enough that one slowed to 5 FPS is not treated as stalled; that figure is a judgement, not
+a measurement.
+
 ## A hand coming into view has to settle before it can start a gesture
 
 **What changed.** After the hand has been out of view for more than `HAND_GONE_S` (0.5 s), no

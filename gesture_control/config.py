@@ -8,6 +8,13 @@ only with a measured reason: record landmarks, replay them, then test live.
 # --- Camera -----------------------------------------------------------------------------
 CAMERA_INDEX = 0
 CAMERA_WIDTH, CAMERA_HEIGHT = 640, 480
+# The camera delivers a frame every 33 ms. If none arrives for CAMERA_STALL_S the wait is
+# treated as a frame with no hand, and again every CAMERA_STALL_S after that, so a held drag
+# or scroll ends through its normal grace period and does not stay stuck. Long enough that a
+# camera slowed to 5 FPS by poor light is not mistaken for a stalled one. After
+# CAMERA_GIVE_UP_S without a frame the program stops.
+CAMERA_STALL_S = 0.2
+CAMERA_GIVE_UP_S = 1.0
 
 # --- Hand model -------------------------------------------------------------------------
 MIN_DETECTION_CONFIDENCE = 0.5

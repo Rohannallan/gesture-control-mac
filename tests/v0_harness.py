@@ -30,6 +30,8 @@ FPS = 30.0
 DT = 1 / FPS
 RECORDINGS = Path(__file__).parent / "fixtures" / "recordings"
 
+STALL = object()  # in place of landmarks: the camera delivered no frame
+
 _EVENT_NAMES = {
     Quartz.kCGEventMouseMoved: "move",
     Quartz.kCGEventLeftMouseDragged: "drag",
@@ -55,6 +57,7 @@ class Run:
     events: list = field(default_factory=list)
     states: list = field(default_factory=list)  # per frame: "open" | "PINCHED" | "SCROLL"
     output: str = ""  # what the script printed
+    error: object = None  # the exception that ended the run, if one did
 
     def of(self, *kinds):
         return [e for e in self.events if e.kind in kinds]
@@ -82,13 +85,16 @@ def _point(p):
     return types.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2]) if len(p) > 2 else 0.0)
 
 
-def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
+def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
-            points in normalized image coordinates.
+            points in normalized image coordinates. Two special values: STALL means the
+            camera delivered nothing up to that time, and an exception instance is raised
+            from the hand model on that frame.
     keys:   {frame_index: "m"}; the key is delivered after that frame is processed, as in
             the live loop. A "q" is pressed after the last frame unless one is scripted.
+            A callable is called in place of a key press (to raise, or to send a signal).
     """
     keys = dict(keys or {})
     if "q" not in keys.values():
@@ -106,11 +112,14 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
             self.running = True
 
         def next(self, last_seq, timeout=1.0):
-            if cursor[0] >= len(frames):
+            if cursor[0] >= len(frames):  # the camera is dead: time passes, nothing arrives
+                clock[0] += timeout
                 return None, 0.0, last_seq
             cursor[1] = cursor[0]
             cursor[0] += 1
             clock[0] = frames[cursor[1]][0]
+            if frames[cursor[1]][1] is STALL:
+                return None, 0.0, last_seq
             return image.copy(), clock[0], cursor[0]
 
     class FakeCapture:
@@ -130,6 +139,8 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
         def detect_for_video(self, mp_image, timestamp_ms):
             seen_images.append(mp_image.numpy_view().copy())
             landmarks = frames[cursor[1]][1]
+            if isinstance(landmarks, BaseException):
+                raise landmarks
             if landmarks is None:
                 return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[])
             points = [_point(p) for p in landmarks]
@@ -163,6 +174,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
 
     def wait_key(_):
         key = keys.get(cursor[1])
+        if callable(key):
+            key()
+            return 255
         return ord(key) if key else 255
 
     bounds = types.SimpleNamespace(
@@ -192,7 +206,12 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None):
         ]:
             stack.enter_context(mock.patch.object(target, name, value))
         stack.enter_context(contextlib.redirect_stdout(out))
-        g.main(list(argv))
+        try:
+            g.main(list(argv))
+        except BaseException as error:  # kept, so a test can check both what was posted and what ended the run
+            run.error = error
+            if not expect_error:
+                raise
     run.output = out.getvalue()
     run.seen_images = seen_images
     return run
@@ -249,7 +268,7 @@ def script(*steps, start=100.0):
     return frames
 
 
-def live(frames, setup="m", keys=None):
+def live(frames, setup="m", keys=None, expect_error=False):
     """Run with the given keys pressed first, one per leading empty frame ("m" = control on).
 
     Returned frame indices are shifted by len(setup); use `Run.offset` to translate.
@@ -258,7 +277,7 @@ def live(frames, setup="m", keys=None):
     lead = [(start - (len(setup) - i) * DT, None) for i in range(len(setup))]
     all_keys = {i: k for i, k in enumerate(setup)}
     all_keys.update({i + len(setup): k for i, k in (keys or {}).items()})
-    run = run_v0(lead + list(frames), all_keys)
+    run = run_v0(lead + list(frames), all_keys, expect_error=expect_error)
     run.offset = len(setup)
     return run
 

@@ -48,6 +48,8 @@ The preview window must be focused for the keys to work.
 | `q` / `Esc` | Quit and print the metrics summary |
 
 Taking your hand out of view always gives the mouse back.
+Quitting, Ctrl-C, closing the terminal window or the camera stopping all release the mouse
+button first, so a drag in progress cannot be left stuck.
 
 ## How it works
 

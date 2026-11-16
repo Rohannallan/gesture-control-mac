@@ -17,6 +17,7 @@ Keys (OpenCV window must be focused):
 """
 
 import argparse
+import signal
 import statistics
 import time
 from pathlib import Path
@@ -24,7 +25,7 @@ from pathlib import Path
 import cv2
 
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
-from gesture_control.config import ACTIVE_REGION, POINTER_LANDMARK
+from gesture_control.config import ACTIVE_REGION, CAMERA_GIVE_UP_S, CAMERA_STALL_S, POINTER_LANDMARK
 from gesture_control.interaction import Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import HAND_CONNECTIONS, INDEX_TIP, MIDDLE_TIP, THUMB_TIP, HandLandmarker
@@ -35,6 +36,12 @@ from gesture_control.recording import Recorder
 MODEL_PATH = Path(__file__).parent / "models" / "hand_landmarker.task"
 RECORDINGS_DIR = Path(__file__).parent / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
+# Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+def _stop(signum, frame):
+    raise SystemExit(0)  # unwinds through main()'s cleanup, so no button is left held
 
 
 class Metrics:
@@ -122,6 +129,7 @@ def main(argv=None):
 
     pinched = scrolling = had_hand = False
     seq, fps, last_t = 0, 0.0, time.perf_counter()
+    last_frame_t, size = last_t, None
     ratio = mratio = float("nan")
 
     def send(commands):
@@ -132,18 +140,29 @@ def main(argv=None):
                 metrics.double_clicks += command.clicks == 2
 
     print(__doc__)
+    previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     try:
         while True:
-            frame, stamp, seq = frames.next(seq)
+            frame, stamp, seq = frames.next(seq, CAMERA_STALL_S)
             if frame is None:
-                print("No camera frames arriving (camera permission?).")
-                break
+                now = time.perf_counter()
+                if now - last_frame_t >= CAMERA_GIVE_UP_S:
+                    print("No camera frames arriving (camera permission?).")
+                    break
+                if size:
+                    # A camera that has stopped delivering is a hand that cannot be seen: the
+                    # usual grace periods run out and anything held is let go.
+                    if recorder:
+                        recorder.frame(now, None)
+                    send(pipeline.step(None, *size, now)[1])
+                continue
             frame = cv2.flip(frame, 1)  # mirror, so moving right moves the cursor right
             h, w = frame.shape[:2]
+            size = (w, h)
 
             t0 = time.perf_counter()
             hand = landmarker.detect(frame, stamp)
-            now = time.perf_counter()
+            now = last_frame_t = time.perf_counter()
             metrics.infer_ms.append((now - t0) * 1000)
             metrics.frames += 1
             fps = 0.9 * fps + 0.1 / max(now - last_t, 1e-6) if fps else 1 / max(now - last_t, 1e-6)
@@ -194,7 +213,11 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        # The one way out, whatever ended the loop: q, Ctrl-C, a stop signal, a dead camera
+        # or an error. Releasing comes first so nothing below can leave a button held.
         send(pipeline.shutdown())
+        for s, handler in previous_handlers.items():
+            signal.signal(s, handler)
         if recorder:
             recorder.close()
             print(f"Saved {recorder.frames} frames to {record_path}")
