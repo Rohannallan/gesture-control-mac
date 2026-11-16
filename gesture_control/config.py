@@ -62,6 +62,15 @@ SCROLL_GRACE_S = 0.25
 SCROLL_OPEN = 0.75
 GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
 
+# A hand coming into view is half visible and moving fast, and for its first frames it can
+# read as pinched: recorded entries show both ratios at 0.15-0.30, which started scrolls
+# nobody made (one sent 586 px in 0.2 s). So after the hand has been away for HAND_GONE_S it
+# cannot start a gesture until it has been in view for HAND_SETTLE_S. In the recordings the
+# false starts came 0.02-0.40 s after an absence of 1.0 s or more; real gestures started
+# 0.59 s or more after one, and tracking flickers mid-gesture lasted 0.40 s or less.
+HAND_GONE_S = 0.5
+HAND_SETTLE_S = 0.5
+
 # A drag is a click pinch with the button held, and a fast-moving hand blurs: recorded drags
 # show the index reading jump to 0.34-0.41 for up to three frames mid-drag, or the hand
 # vanish. So while the button is held the pinch gets the same tolerance as a scroll: it ends

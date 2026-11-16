@@ -16,14 +16,15 @@ tests add those.
 | `middle_pinch_side` | Three thumb+middle pinches, hand side-on |
 | `open_front_a`, `open_side` | Open hand moving around |
 | `double_pinch_drag_mode` | 17 s of real use recorded with `--record`: three quick double pinches and three slow single pinches |
-
 | `pointer_targets` | 16 s of moving the cursor between targets, no pinching (clicking off) |
 | `single_clicks_drag_mode` | 21 s: nine separate clicks on targets, drag mode on |
 | `scroll_travel` | 15 s: five scroll strokes with real hand travel, two one way and three back |
 | `drag_window` | 9.5 s: one intentional drag held for 7.6 s |
 | `drag_hand_leaves` | 12 s: two drags, each ended by taking the hand out of the frame |
+| `hand_enters` | 4 s: the hand comes into view after 1.8 s away, reading as pinched for its first five frames |
 
-The last five are slices of one-scenario takes recorded with `--record` on 16 November 2026.
+The last six are slices of one-scenario takes recorded with `--record` on 16 November 2026
+(`hand_enters` is the opening of the pointer take).
 Like `double_pinch_drag_mode` they begin with one empty frame and the toggles that were on.
 
 The takes above them were not recorded as an intentional drag, a scroll with deliberate hand

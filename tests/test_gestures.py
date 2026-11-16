@@ -33,6 +33,8 @@ class BaselineTuning(unittest.TestCase):
             "POINTER_LANDMARK": 8,
             "POINTER_BASE": 5,
             "GESTURE_FRAMES": 2,
+            "HAND_GONE_S": 0.5,
+            "HAND_SETTLE_S": 0.5,
             "DRAG_GRACE_S": 0.25,
             "PINCH_OPEN": 0.50,
             "DRAG_START_S": 0.35,
@@ -45,6 +47,30 @@ class BaselineTuning(unittest.TestCase):
             "CAMERA_HEIGHT": 480,
         }
         self.assertEqual({k: getattr(config, k) for k in expected}, expected)
+
+
+class HandComingIntoView(unittest.TestCase):
+    """A hand that has just appeared can read as pinched. It has to settle before a gesture starts."""
+
+    AWAY = (20, None)  # 0.67 s: longer than HAND_GONE_S
+
+    def test_a_pinch_reading_on_entry_starts_nothing(self):
+        for pose in (SCROLL, CLICK):
+            got = states((10, hand(**OPEN)), self.AWAY, (6, hand(**pose)), (10, hand(**OPEN)))
+            self.assertEqual(set(got), {"open"}, pose)
+
+    def test_a_pinch_still_held_after_the_settle_time_does_start(self):
+        got = states((10, hand(**OPEN)), self.AWAY, (30, hand(**SCROLL)))
+        first = got.index("SCROLL") - 30  # frames after the hand came back
+        self.assertEqual(first, 17)  # 16 frames to pass 0.5 s in view, then the second confirming frame
+
+    def test_a_short_flicker_of_the_hand_does_not_restart_the_settle_time(self):
+        flicker = (12, None)  # 0.40 s: tracking lost, the hand never left
+        got = states((10, hand(**OPEN)), flicker, (6, hand(**CLICK)))
+        self.assertEqual(got[22:], ["open", "PINCHED", "PINCHED", "PINCHED", "PINCHED", "PINCHED"])
+
+    def test_a_hand_in_view_from_the_start_needs_no_settle_time(self):
+        self.assertEqual(states((3, hand(**CLICK)))[1:], ["PINCHED", "PINCHED"])
 
 
 class PinchMeasurement(unittest.TestCase):

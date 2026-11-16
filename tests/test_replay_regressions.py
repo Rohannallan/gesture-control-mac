@@ -123,7 +123,10 @@ class Replay(unittest.TestCase):
             self.assertGreater(len(between), 100, name)
 
     def test_hand_loss(self):
-        """The hand disappears for a second in the middle of that drag: released once the grace period is over, then idle."""
+        """The hand disappears for a second in the middle of that drag: released once the grace period is over, then idle.
+
+        It comes back still pinched, and presses again only once it has settled.
+        """
         frames = load_recording("index_pinch_front_a")
         run = self.check("hand_loss__index_pinch_front_a", live(drop_hand(frames, 4.0, 5.0), setup="md"))
         ups = run.of("up")
@@ -132,6 +135,9 @@ class Replay(unittest.TestCase):
         self.assertEqual(ups[0].frame - run.offset, first_gone + 7)  # the eighth frame without a hand
         gone = range(run.offset + first_gone + 8, run.offset + first_gone + 25)
         self.assertEqual([e for e in run.events if e.frame in gone], [])
+        back = next(i for i, (t, lm) in enumerate(drop_hand(frames, 4.0, 5.0)) if i > first_gone and lm is not None)
+        again = run.of("down")[1].frame - run.offset - back
+        self.assertEqual(again, 16)  # 0.5 s to settle, then two frames of confirmation
 
     # The scenarios below are real takes of the action itself, recorded with --record.
 
@@ -140,6 +146,18 @@ class Replay(unittest.TestCase):
         run = self.check("pointer_normal__pointer_targets", live(load_recording("pointer_targets"), setup="cm"))
         self.assertEqual(run.of("down", "up", "drag", "scroll"), [])
         self.assertEqual(set(run.states[run.offset:]), {"open"})
+
+    def test_hand_coming_into_view(self):
+        """The hand enters after 1.8 s away, reading as pinched for its first five frames: no scroll, no click.
+
+        Before the settle time this take sent 586 px of scroll in 0.2 s.
+        """
+        frames = load_recording("hand_enters")
+        self.assertGreater(sum(1 for _, lm in frames if lm is None), 50)
+        run = self.check("pointer_normal__hand_enters", live(frames))
+        self.assertEqual(run.of("down", "up", "drag", "scroll"), [])
+        self.assertEqual(set(run.states[run.offset:]), {"open"})
+        self.assertGreater(len(run.of("move")), 50)
 
     def test_single_clicks_on_targets(self):
         """Nine separate clicks on targets with drag mode on: nine single clicks that stay where they were pressed."""

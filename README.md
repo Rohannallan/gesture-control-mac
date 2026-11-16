@@ -61,6 +61,8 @@ Taking your hand out of view always gives the mouse back.
   sent as a double-click, which opens files, folders and apps.
 - Scroll = hold a thumb+middle-finger pinch and move the hand up or down. The cursor holds
   still and the page follows the hand.
+- A hand that has just come into view cannot click or scroll for its first half second, because
+  a half-visible hand can look like a pinch.
 - The middle finger tells the two gestures apart: near the thumb means scroll, well clear of
   it lets the index pinch click. So keep the middle finger extended when clicking.
 

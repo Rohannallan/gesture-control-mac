@@ -3,6 +3,42 @@
 Deliberate changes to the behaviour frozen at tag `v0-feasibility-pass`, newest first.
 Refactoring that leaves behaviour unchanged is not listed here.
 
+## A hand coming into view has to settle before it can start a gesture
+
+**What changed.** After the hand has been out of view for more than `HAND_GONE_S` (0.5 s), no
+click pinch or scroll can start until it has been back in view for `HAND_SETTLE_S` (0.5 s).
+The cursor follows it from the first frame as before. Gestures already under way, and the
+grace periods that keep a scroll or drag alive through a brief loss, are untouched.
+
+**Why.** The scenario recordings showed a scroll firing as the hand came into the frame,
+three times in two takes. A hand entering is half visible and moving fast, and for its first
+frames both pinch ratios read 0.15–0.30, which is a scroll pinch as far as the thresholds can
+tell. The worst case sent 586 px of scroll in 0.2 s.
+
+**Evidence.** Across the seven raw recordings (about 140 gesture starts), time in view when a
+gesture started, split by how long the hand had been away:
+
+| Away for | Gesture started after | What it was |
+|---|---|---|
+| 3.84 s | 0.02 s | False scroll, 586 px (`pointer_targets`) |
+| 1.41 s | 0.02 s | False scroll, nothing sent (`drag_hand_leaves`) |
+| 1.04 s | 0.40 s | False scroll, 98 px (`drag_hand_leaves`) |
+| 1.21 s | 0.59 s | 0.10 s click at the end of a take, probably not intended |
+| 2.33 s | 0.81 s | Real scroll stroke, 1864 px |
+| 0.04–0.40 s | 0.06 s, 0.13 s | Held pinches where tracking flickered (`click_angles`) |
+
+Replaying all seven with the rule on removes the three false scrolls and changes no other
+gesture. A 0.3 s settle time leaves the 98 px one; 0.6 s starts to delay real gestures. An
+absence threshold of 0.25 s instead of 0.5 s drops one of the flicker clicks.
+
+**Cost.** A pinch made within half a second of the hand appearing does nothing until the half
+second is up. The margins are thin (0.40 s false against 0.59 s and 0.81 s real) and rest on
+one person's recordings.
+
+**Baselines.** New fixture and baseline `hand_enters`, the 586 px case. `hand_loss__index_pinch_front_a`
+regenerated: that stand-in removes the hand for a second during a held pinch, and the pinch
+that is still closed when the hand returns now presses again 0.5 s later, not at once.
+
 ## What the five scenario recordings show (no behaviour change)
 
 Recorded 16 November 2026, one scenario per `--record` run: `pointer_targets`,
@@ -18,7 +54,7 @@ live pipeline:
 | `drag_window` (53 s) | 6 presses, each released once; drags carried the cursor up to 284 px on the 1000×800 replay display |
 | `drag_hand_leaves` (51 s) | 4 drags, each released exactly once, in place, after the hand had left |
 
-Problems seen, not yet acted on:
+Problems seen. The first is fixed (section above); the other two are not acted on:
 
 - **A scroll fires as the hand enters or re-enters the frame.** Three times in two takes. A
   hand coming into view is partly visible and reads as pinched (index and middle ratios both

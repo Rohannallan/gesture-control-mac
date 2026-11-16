@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from gesture_control.config import (
     DRAG_GRACE_S,
     GESTURE_FRAMES,
+    HAND_GONE_S,
+    HAND_SETTLE_S,
     MIDDLE_CLEAR,
     PINCH_ENTER,
     PINCH_EXIT,
@@ -51,9 +53,16 @@ class GestureRecognizer:
     vanishing, but ends at once when the fingers are plainly apart for GESTURE_FRAMES frames.
     A click pinch ends the moment it reads open, unless the caller says it has become a
     drag: then it gets the same tolerance, with DRAG_GRACE_S and PINCH_OPEN.
+    A hand that has just come into view after HAND_GONE_S away cannot start a gesture
+    until it has been visible for HAND_SETTLE_S.
     """
 
     def __init__(self):
+        self._gone_t = None  # when the hand went missing; None while it is in view
+        self._entered_t = float("-inf")  # when it last came into view after a real absence
+        self._reset()
+
+    def _reset(self):
         self._pinched = self._scrolling = False
         self._click_run = self._scroll_run = self._open_run = 0
         self._scroll_ok_t = self._pinch_ok_t = 0.0
@@ -63,6 +72,11 @@ class GestureRecognizer:
         """Advance with a visible hand. `held` says this pinch is an established drag."""
         ratio = self._ratio = pinch_ratio(landmarks, width, height, INDEX_TIP)
         mratio = self._mratio = pinch_ratio(landmarks, width, height, MIDDLE_TIP)
+        if self._gone_t is not None:
+            if now - self._gone_t > HAND_GONE_S:
+                self._entered_t = now
+            self._gone_t = None
+        settled = now - self._entered_t >= HAND_SETTLE_S
         if self._scrolling:
             if mratio < SCROLL_EXIT:
                 self._scroll_ok_t = now
@@ -77,8 +91,8 @@ class GestureRecognizer:
             else:
                 self._pinched = ratio < PINCH_EXIT
         else:
-            self._click_run = self._click_run + 1 if ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
-            self._scroll_run = self._scroll_run + 1 if mratio < SCROLL_ENTER else 0
+            self._click_run = self._click_run + 1 if settled and ratio < PINCH_ENTER and mratio > MIDDLE_CLEAR else 0
+            self._scroll_run = self._scroll_run + 1 if settled and mratio < SCROLL_ENTER else 0
             if self._scroll_run >= GESTURE_FRAMES:
                 self._scrolling, self._scroll_ok_t, self._open_run = True, now, 0
             elif self._click_run >= GESTURE_FRAMES:
@@ -94,10 +108,12 @@ class GestureRecognizer:
         Everything ends, except a scroll or a held drag still inside its grace period.
         """
         self._open_run = 0  # "plainly apart" has to be seen on consecutive frames
+        if self._gone_t is None:
+            self._gone_t = now
         keep_scroll = self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S
         keep_drag = held and self._pinched and now - self._pinch_ok_t <= DRAG_GRACE_S
         if not (keep_scroll or keep_drag):
-            self.__init__()
+            self._reset()
         return self._facts(now, fingertip_steers=False)
 
     def _facts(self, now, fingertip_steers):
