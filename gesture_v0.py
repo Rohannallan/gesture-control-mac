@@ -25,8 +25,8 @@ import cv2
 
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
-from gesture_control.diagnostics import Metrics, draw_overlay
-from gesture_control.interaction import Press
+from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
+from gesture_control.interaction import Drag, Move, Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import HandLandmarker
 from gesture_control.pipeline import Pipeline
@@ -54,7 +54,8 @@ def main(argv=None):
 
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
-    if not ensure_event_access():
+    events_allowed = ensure_event_access()
+    if not events_allowed:
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
               "  Grant it to your terminal app in System Settings > Privacy & Security > Accessibility,\n"
               "  then restart the terminal.")
@@ -73,14 +74,16 @@ def main(argv=None):
     metrics = Metrics()
     recorder = None
 
-    pinched = scrolling = had_hand = False
-    seq, fps, last_t = 0, 0.0, time.perf_counter()
-    last_frame_t, size = last_t, None
-    ratio = mratio = float("nan")
+    had_hand = False
+    seq, last_frame_t, size = 0, time.perf_counter(), None
+    sent = None  # the screen position last sent to macOS
 
     def send(commands):
+        nonlocal sent
         for command in commands:
             output.send(command)
+            if isinstance(command, (Move, Drag)):
+                sent = command.pos
             if isinstance(command, Press):
                 metrics.clicks += 1
                 metrics.double_clicks += command.clicks == 2
@@ -95,6 +98,7 @@ def main(argv=None):
                 if now - last_frame_t >= CAMERA_GIVE_UP_S:
                     print("No camera frames arriving (camera permission?).")
                     break
+                metrics.stalls += 1
                 if size:
                     # A camera that has stopped delivering is a hand that cannot be seen: the
                     # usual grace periods run out and anything held is let go.
@@ -110,9 +114,7 @@ def main(argv=None):
             hand = landmarker.detect(frame, stamp)
             now = last_frame_t = time.perf_counter()
             metrics.infer_ms.append((now - t0) * 1000)
-            metrics.frames += 1
-            fps = 0.9 * fps + 0.1 / max(now - last_t, 1e-6) if fps else 1 / max(now - last_t, 1e-6)
-            last_t = now
+            metrics.frame(now, seq)
 
             if record_path and recorder is None:
                 RECORDINGS_DIR.mkdir(exist_ok=True)
@@ -123,8 +125,6 @@ def main(argv=None):
             lm = hand.image if hand else None
             facts, commands = pipeline.step(hand, w, h, now)
             send(commands)
-            ratio, mratio = facts.index_ratio, facts.middle_ratio
-            pinched, scrolling = facts.pinched, facts.scrolling
             if lm:
                 metrics.hand_frames += 1
                 had_hand = True
@@ -134,17 +134,10 @@ def main(argv=None):
                 metrics.dropouts += 1
                 had_hand = False
 
-            lat = metrics.latency_ms[-1] if (controller.control and lm and metrics.latency_ms) else float("nan")
-            draw_overlay(frame, lm, [
-                f"FPS {fps:4.1f}   infer {metrics.infer_ms[-1]:4.1f} ms   frame->cursor {lat:4.1f} ms",
-                f"hand {'YES' if lm else 'no '}   dropouts {metrics.dropouts}   pinch {ratio:.2f}"
-                f"   scroll {mratio:.2f}  [{'PINCHED' if pinched else 'SCROLL' if scrolling else 'open'}]",
-                f"[m] control {'ON' if controller.control else 'off'}   [c] click {'ON' if controller.clicking else 'off'}"
-                f"   [d] drag {'ON' if controller.drag else 'off'}   clicks {metrics.clicks}"
-                f" (double {metrics.double_clicks})",
-                "[r] reset metrics   [q] quit"
-                + (f"   REC {record_path.stem}: {recorder.frames} frames" if recorder else ""),
-            ], pinched, scrolling)
+            lines = status_lines(metrics, facts, bool(lm), pipeline, sent,
+                                 (record_path.stem, recorder.frames) if recorder else None)
+            draw_overlay(frame, lm, lines, facts.pinched, facts.scrolling,
+                         control_banner(controller.control, events_allowed))
             cv2.imshow("Gesture Control V0", frame)
 
             key = cv2.waitKey(1) & 0xFF

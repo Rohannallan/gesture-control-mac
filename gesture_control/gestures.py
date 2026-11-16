@@ -43,6 +43,7 @@ class GestureFacts:
     scrolling: bool  # a scroll pinch is active
     scroll_live: bool  # the scroll pinch was actually seen closed on this frame, not just kept alive
     fingertip_steers: bool  # hand open enough for the fingertip, not the knuckle, to steer the pointer
+    settling: bool = False  # just came into view: no gesture can start yet
 
 
 class GestureRecognizer:
@@ -100,7 +101,8 @@ class GestureRecognizer:
             if self._pinched or self._scrolling:
                 self._click_run = self._scroll_run = 0
         # A pinch in progress never lets the fingertip steer, even when blur makes it read open.
-        return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE and not self._pinched)
+        return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE and not self._pinched,
+                           settling=not settled)
 
     def hand_lost(self, now, held=False):
         """Advance with no hand in view.
@@ -116,6 +118,6 @@ class GestureRecognizer:
             self._reset()
         return self._facts(now, fingertip_steers=False)
 
-    def _facts(self, now, fingertip_steers):
+    def _facts(self, now, fingertip_steers, settling=False):
         return GestureFacts(self._ratio, self._mratio, self._pinched, self._scrolling,
-                            self._scrolling and self._scroll_ok_t == now, fingertip_steers)
+                            self._scrolling and self._scroll_ok_t == now, fingertip_steers, settling)

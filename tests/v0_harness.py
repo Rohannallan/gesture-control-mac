@@ -58,6 +58,8 @@ class Run:
     states: list = field(default_factory=list)  # per frame: "open" | "PINCHED" | "SCROLL"
     output: str = ""  # what the script printed
     error: object = None  # the exception that ended the run, if one did
+    overlays: list = field(default_factory=list)  # per frame: (status lines, banner) given to the preview
+    preview: object = None  # the last preview image, as drawn
 
     def of(self, *kinds):
         return [e for e in self.events if e.kind in kinds]
@@ -168,9 +170,11 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
 
     real_overlay = g.draw_overlay
 
-    def overlay(frame, lm, lines, pinched, scrolling):
+    def overlay(frame, lm, lines, pinched, scrolling, banner=None):
         run.states.append("SCROLL" if scrolling else "PINCHED" if pinched else "open")
-        real_overlay(frame, lm, lines, pinched, scrolling)
+        run.overlays.append((lines, banner))
+        real_overlay(frame, lm, lines, pinched, scrolling, banner)
+        run.preview = frame
 
     def wait_key(_):
         key = keys.get(cursor[1])

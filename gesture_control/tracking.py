@@ -54,6 +54,7 @@ class PointerTracker:
         self._smooth = OneEuro(SMOOTH_MIN_CUTOFF, SMOOTH_BETA)
         self._offset = None
         self._t = 0.0
+        self.raw = self.filtered = None  # the last position before and after smoothing; None with no hand
 
     def update(self, landmarks, fingertip_steers, now):
         tip, base = landmarks[POINTER_LANDMARK], landmarks[POINTER_BASE]
@@ -65,7 +66,9 @@ class PointerTracker:
             dt = now - self._t
             self._offset = self._offset + dt / (POINTER_FINGER_LAG + dt) * (reach - self._offset)
         self._t = now
-        return self._smooth(base_pos + self._offset, now)
+        self.raw = base_pos + self._offset
+        self.filtered = self._smooth(self.raw, now)
+        return self.filtered
 
     def restart_smoothing(self):
         """Forget the filter's history so the next position is taken as-is.
@@ -78,3 +81,4 @@ class PointerTracker:
         """Forget everything, for when the hand has gone."""
         self._offset = None
         self._smooth.reset()
+        self.raw = self.filtered = None

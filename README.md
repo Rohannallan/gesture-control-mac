@@ -48,6 +48,23 @@ The preview window must be focused for the keys to work.
 | `q` / `Esc` | Quit and print the metrics summary |
 
 Taking your hand out of view always gives the mouse back.
+
+### Reading the preview
+
+The box at the bottom right says whether this program is moving the mouse: grey **MOUSE
+CONTROL OFF**, green **MOUSE CONTROL ON**, or red if control is on but macOS is ignoring the
+events because Accessibility permission is missing. The lines at the top follow a frame through
+the program, so you can see where something goes wrong:
+
+| Line | What it tells you |
+|---|---|
+| `camera … processed … skipped … stalls` | Frames per second from the camera and through the program; camera frames never processed; waits with no frame at all |
+| `hand … dropouts … infer … frame->cursor` | Whether a hand was found, how often it was lost, and how long the hand model and the whole frame took |
+| `index … middle …` | The two pinch readings, next to the values they must cross to click or scroll |
+| `mode …` | What the program thinks you are doing: `point`, `PINCH`, `HOLD`, `DRAG`, `SCROLL`, `settling`, `no hand`, or a gesture being `kept` through a brief loss |
+| `pointer raw … filtered … sent` | Screen position before smoothing, after smoothing, and as last sent to macOS |
+| `[m] … [c] … [d] …` | The three toggles |
+| `REC name: N frames` | Shown only while recording |
 Quitting, Ctrl-C, closing the terminal window or the camera stopping all release the mouse
 button first, so a drag in progress cannot be left stuck.
 
