@@ -43,7 +43,9 @@ class Schema(unittest.TestCase):
         points = tuple(Landmark(0.01 * i, 0.02 * i, -0.001 * i) for i in range(21))
         left = HandObservation("hand_0", 5_000, "Left", 0.98, 1.0, points, points, True)
         right = HandObservation("hand_1", 5_000, "Right", 0.91, 0.4, points, None, True)
-        head = HeadObservation(4_000, (Landmark(0.5, 0.4, 0.0, 0.9, 0.8),), tuple(float(i) for i in range(16)), True)
+        face = (Landmark(0.5, 0.45, 0.0, 0.9, 0.8), Landmark(0.5, 0.3, 0.0), Landmark(0.5, 0.6, 0.0),
+                Landmark(0.4, 0.45, 0.0), Landmark(0.6, 0.45, 0.0))
+        head = HeadObservation(4_000, face, (1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -40.0, 0.0, 0.0, 0.0, 1.0), True)
         return RawSignalFrame(1, CameraFrameMeta(7, 5_000, 640, 480, 30.0, "camera:0", True), 6_000, (left, right), head, 7.5, 3.1)
 
     def test_a_raw_frame_survives_json_unchanged(self):

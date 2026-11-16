@@ -99,7 +99,7 @@ def _handed(label="Right", score=0.99):
     return [types.SimpleNamespace(category_name=label, score=score)]
 
 
-def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False):
+def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -109,6 +109,8 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     keys:   {frame_index: "m"}; the key is delivered after that frame is processed, as in
             the live loop. A "q" is pressed after the last frame unless one is scripted.
             A callable is called in place of a key press (to raise, or to send a signal).
+    head:   a stand-in for LatestHead (called with the face model). Without one, head
+            tracking is off, as it is when the face model file is missing.
     """
     keys = dict(keys or {})
     if "q" not in keys.values():
@@ -218,6 +220,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "draw_overlay", overlay),
             (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
+            (g, "FACE_MODEL_PATH", Path(__file__) if head else Path("/nonexistent/no-face-model")),
+            (g, "LatestHead", head or g.LatestHead),
+            (g, "FaceLandmarker", lambda path: None),
             (g, "RECORDINGS_DIR", Path(recordings_dir) if recordings_dir else Path("/nonexistent/never-written")),
             (g.cv2, "VideoCapture", FakeCapture),
             (g.cv2, "imshow", lambda *a: None),

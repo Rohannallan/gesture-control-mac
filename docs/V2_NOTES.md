@@ -166,3 +166,54 @@ left the program in a state nobody should run.
   other track to explain it, V1 treated the hand as the same hand, so V2 does too and lowers
   `identity_confidence` to say so. If the hand also reads as the other hand, it gets the
   other track.
+
+## Phase 5: head perception (17 November 2026)
+
+### What changed
+
+- `perception.FaceLandmarker`: MediaPipe Face Landmarker for one face, with the facial
+  transformation matrix on and expression output (blendshapes) off. The model file is
+  `models/face_landmarker.task`; the README has the download command. If the file is
+  missing the program says so and runs without head tracking.
+- `head.LatestHead` runs the face model on its own thread. The control loop offers each
+  frame and reads the newest result; neither call waits. A frame is taken at most every
+  `HEAD_INTERVAL_S` (0.06 s, about every second camera frame).
+- Each raw frame carries the newest `HeadObservation` and the time it took. `derive.py`
+  turns it into yaw, pitch, roll, head centre, relative distance, their rates of change and
+  `facing_screen_confidence`. `head_age_ms` says how far behind the frame the observation is.
+- A new `head` line on the preview: the three angles, facing score, distance and age, or why
+  there is no head (`off`, `no face`, `FAILED`).
+- Nothing in the control path reads the head. A test checks the commands are identical with
+  no head and with a head turned 60 degrees away.
+
+### Evidence
+
+- 343 tests pass. All sixteen V1 recordings still replay identically to `v1-complete`.
+- Speed, back to back, no hand in view: hand model median 10.9 ms with head tracking off,
+  10.5–10.9 ms with it on (every 0.06 s and every frame alike); processed frames per second
+  17.0–17.8 either way. The face model itself took about 7 ms per frame, on its own thread,
+  and usually finished before the hand model did, so the head observation was from the same
+  frame (median age 0 ms, at most 60 ms).
+- A live recording with head tracking on replays with 0 differences.
+
+### Not yet verified, because it needs someone to turn their head on purpose
+
+- **Which way is positive.** `derive.head_pose` states it: yaw positive toward the right of
+  the mirrored preview, pitch positive up, roll positive anticlockwise in the preview. The
+  maths is tested against constructed matrices; that MediaPipe's matrix uses the axes its
+  documentation says is not. The Phase 5 gate ("pose directions correct") is the owner's to
+  close: turn left and right, nod, tilt, and read the `head` line.
+- **The turned-away angles** (`HEAD_YAW_AWAY_DEG` 45, `HEAD_PITCH_AWAY_DEG` 35) are starting
+  values. The camera sits above the screen, so looking at the middle of the screen probably
+  reads as a few degrees of downward pitch; a neutral offset may be needed.
+
+### Departures from the V2 documents
+
+- **Five face landmarks are kept, not 478.** Nose tip, forehead, chin and the two sides of
+  the face, in the order given by `perception.FACE_KEY_POINTS`. They are enough for the head
+  centre and apparent size; the pose comes from the matrix. Keeping all 478 would add about
+  10 KB to every recorded frame and work to every frame for no present use.
+- **The catch-all in the head thread.** `LatestHead` catches any exception from the face
+  model, keeps it in `.error`, shows it on the preview and prints it at exit. That is what
+  "head failure does not disable hand control" requires at a thread boundary; nothing is
+  hidden.

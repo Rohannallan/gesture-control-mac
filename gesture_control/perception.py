@@ -1,7 +1,7 @@
-"""Hand perception: camera frame in, the hands MediaPipe found out.
+"""Perception: camera frame in, the hands and the head MediaPipe found out.
 
 This is the only module that talks to MediaPipe. Everything downstream sees HandDetections,
-which identity.py turns into HandObservations.
+which identity.py turns into HandObservations, and HeadObservations.
 """
 
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
-from gesture_control.signals import Landmark
+from gesture_control.signals import HeadObservation, Landmark, to_ns
 
 
 # Indices into MediaPipe's 21 hand landmarks.
@@ -23,6 +23,13 @@ HAND_CONNECTIONS = [
     (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
     (15, 16), (13, 17), (17, 18), (18, 19), (19, 20), (0, 17),
 ]
+
+
+# The five of MediaPipe's 478 face landmarks that are kept, in this order: nose tip, top of
+# the forehead, chin, and the two sides of the face (image left, image right). They are
+# enough for where the head is and how large it appears; its pose comes from the matrix.
+FACE_KEY_POINTS = (1, 10, 152, 234, 454)
+NOSE, FOREHEAD, CHIN, FACE_LEFT, FACE_RIGHT = range(5)
 
 
 @dataclass(frozen=True)
@@ -59,6 +66,38 @@ class HandLandmarker:
         return tuple(
             HandDetection(_landmarks(image), _landmarks(world), handed[0].category_name, handed[0].score)
             for image, world, handed in zip(result.hand_landmarks, result.hand_world_landmarks, result.handedness))
+
+    def close(self):
+        self._landmarker.close()
+
+
+class FaceLandmarker:
+    """MediaPipe Face Landmarker for one face: where the head is and how it is turned.
+
+    Expression output (blendshapes) is switched off. Nothing here reads the eyes.
+    """
+
+    def __init__(self, model_path):
+        self._landmarker = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_faces=1,
+            output_face_blendshapes=False,
+            output_facial_transformation_matrixes=True,
+        ))
+        self._last_ms = 0
+
+    def detect(self, frame_bgr, stamp):
+        """The head in a BGR frame captured at `stamp` seconds. `valid` is False when no face was found."""
+        self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        result = self._landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
+        if not result.face_landmarks or not len(result.facial_transformation_matrixes):
+            return HeadObservation(to_ns(stamp), None, None, False)
+        face = result.face_landmarks[0]
+        matrix = result.facial_transformation_matrixes[0]
+        return HeadObservation(to_ns(stamp), _landmarks(face[i] for i in FACE_KEY_POINTS),
+                               tuple(float(v) for row in matrix for v in row), True)
 
     def close(self):
         self._landmarker.close()

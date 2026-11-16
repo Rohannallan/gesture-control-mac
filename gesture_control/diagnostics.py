@@ -78,11 +78,12 @@ def mode(facts, hand_seen, holding, dragging):
     return "settling (just came into view)" if facts.settling else "point"
 
 
-def status_lines(metrics, result, observations, pipeline, sent, recording=None):
+def status_lines(metrics, result, observations, pipeline, sent, recording=None, head_state=None):
     """The text shown over the preview, one stage of the pipeline per line.
 
     result: the pipeline's StepResult. observations: the hands in the raw frame. sent: the
     screen position last sent to macOS, or None. recording: (name, frames, dropped) or None.
+    head_state: why there is no head tracking ("off", "FAILED ..."), or None while it runs.
     """
     hand = result.primary
     facts = hand.facts
@@ -102,6 +103,17 @@ def status_lines(metrics, result, observations, pipeline, sent, recording=None):
         sure = "" if seen is None else f" id {seen.identity_confidence:.2f}"
         return f"{state.track_id}{who}{sure} {mode(state.facts, state.seen, state.holding, state.dragging)}"
 
+    head, age = result.derived.head, result.derived.head_age_ms
+    if head_state is not None:
+        head_line = f"head {head_state}"
+    elif head is None:
+        head_line = "head no face" if age is not None else "head -"
+    else:
+        head_line = (f"head yaw {head.yaw_deg:+4.0f}  pitch {head.pitch_deg:+4.0f}  roll {head.roll_deg:+4.0f}"
+                     f"   facing {head.facing_screen_confidence:.2f}   distance {head.relative_distance:.2f}")
+    if age is not None:
+        head_line += f"   age {age:4.0f} ms"
+
     owner = result.intent.pointer_owner_track_id
     latency = metrics.latency_ms[-1] if pipeline.control and hand.seen and metrics.latency_ms else float("nan")
     lines = [
@@ -116,6 +128,7 @@ def status_lines(metrics, result, observations, pipeline, sent, recording=None):
         f"pointer raw {at(screen(hand.pointer_raw))}  filtered {at(screen(hand.pointer_filtered))}  sent {at(sent)}",
         f"tracks {len(observations)}   owner {owner or '-'} (handovers {pipeline.transfers})   "
         + "   ".join(track(state) for state in result.hands if state.seen or state.track_id == owner),
+        head_line,
         f"[m] control {on(pipeline.control)}   [c] click {on(pipeline.clicking)}   [d] drag {on(pipeline.drag)}"
         "   [r] reset   [q] quit",
     ]

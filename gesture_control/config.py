@@ -135,3 +135,13 @@ SCROLL_GAIN = 2280
 RECORDER_QUEUE_SIZE = 256
 # The compressed file is flushed this often, so a run that is killed loses about a second.
 RECORDER_FLUSH_EVERY = 30
+
+# --- Head -------------------------------------------------------------------------------
+# The face model is given a frame at most this often. The head moves slowly, and the hand
+# model has first call on the processor. 0 means every frame.
+HEAD_INTERVAL_S = 0.06
+# How far the head must turn from facing the camera before it counts as fully turned away.
+# facing_screen_confidence falls in a straight line from 1 (straight on) to 0 (at these
+# angles). Starting values: no head recording exists yet to tune them on.
+HEAD_YAW_AWAY_DEG = 45.0
+HEAD_PITCH_AWAY_DEG = 35.0

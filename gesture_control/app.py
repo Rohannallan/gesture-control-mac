@@ -28,9 +28,10 @@ from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
+from gesture_control.head import LatestHead
 from gesture_control.interaction import Drag, Move, Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import HandLandmarker
+from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
@@ -38,6 +39,7 @@ from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFr
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
+FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 # Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
@@ -72,6 +74,13 @@ def main(argv=None):
         raise SystemExit(str(error))
 
     landmarker = HandLandmarker(MODEL_PATH)
+    models = {"hand_landmarker": MODEL_PATH}
+    head = None
+    if FACE_MODEL_PATH.exists():
+        head = LatestHead(FaceLandmarker(FACE_MODEL_PATH))
+        models["face_landmarker"] = FACE_MODEL_PATH
+    else:
+        print(f"Head tracking is off: no model file at {FACE_MODEL_PATH}. See README.md (Setup). Hands work without it.")
 
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
@@ -119,6 +128,8 @@ def main(argv=None):
             frame = cv2.flip(frame, 1)  # mirror, so moving right moves the cursor right
             h, w = frame.shape[:2]
 
+            if head:
+                head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
             t0 = time.perf_counter()
             detections = landmarker.detect(frame, stamp)
             now = last_frame_t = time.perf_counter()
@@ -127,14 +138,15 @@ def main(argv=None):
 
             source_ns, last_ns = to_ns(stamp), to_ns(now)
             camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
-            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), None,
-                                 metrics.infer_ms[-1], None)
+            head_seen, head_ms = head.latest() if head else (None, None)
+            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
+                                 metrics.infer_ms[-1], head_ms)
             result = pipeline.step(raw)
             send(result.commands)
 
             if record_path and recorder is None:
                 recorder = SessionRecorder(record_path, new_manifest(
-                    args.record, camera, output.display, {"hand_landmarker": MODEL_PATH}, args.label, args.notes))
+                    args.record, camera, output.display, models, args.label, args.notes))
                 print("Recording. Keys that mark a moment:  "
                       + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1)))
             if recorder:
@@ -154,7 +166,8 @@ def main(argv=None):
             if recorder:
                 name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
                 recording = (name, recorder.frames, recorder.dropped)
-            lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording)
+            head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
+            lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
             owner = result.intent.pointer_owner_track_id
             states = {state.track_id: state for state in result.hands}
             draw_overlay(frame, [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands],
@@ -189,6 +202,10 @@ def main(argv=None):
         time.sleep(0.05)
         cap.release()
         landmarker.close()
+        if head:
+            head.close()
+            if head.error:
+                print(f"Head tracking stopped early: {head.error!r}")
         cv2.destroyAllWindows()
         print(metrics.summary())
 

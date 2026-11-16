@@ -74,7 +74,7 @@ class StatusLines(unittest.TestCase):
     def test_each_stage_has_its_line(self):
         run = live(script((10, hand(at=A, **OPEN))))
         starts = [text.split()[0] for text in run.overlays[-1][0]]
-        self.assertEqual(starts, ["camera", "hand", "index", "mode", "pointer", "tracks", "[m]"])
+        self.assertEqual(starts, ["camera", "hand", "index", "mode", "pointer", "tracks", "head", "[m]"])
 
     def test_camera_and_processing_rates_are_shown_separately(self):
         run = live(script((10, hand(at=A, **OPEN))))

@@ -38,7 +38,12 @@ uv pip install --python .venv/bin/python -r requirements.txt
 mkdir -p models
 curl -L -o models/hand_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+curl -L -o models/face_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
 ```
+
+The second model is for head tracking (which way the head is turned, never the eyes or the
+expression). Without it the program runs as before and the preview says head tracking is off.
 
 Without uv, replace the first two lines with:
 
@@ -154,7 +159,8 @@ camera → hand model → gesture recognition → pointer tracking → interacti
 | `gesture_control/app.py` | The program: camera loop, preview window, keys, `--record` |
 | `gesture_control/config.py` | Every tuning value, with the reason for each |
 | `gesture_control/capture.py` | Opens the camera and keeps only the newest frame |
-| `gesture_control/perception.py` | The hand model; the only code that uses MediaPipe |
+| `gesture_control/perception.py` | The hand model and the face model; the only code that uses MediaPipe |
+| `gesture_control/head.py` | Runs the face model on its own thread, so it can never hold up the cursor |
 | `gesture_control/gestures.py` | Decides whether a click pinch or a scroll pinch is active |
 | `gesture_control/tracking.py` | Which part of the hand steers the cursor, and the smoothing |
 | `gesture_control/mapping.py` | Camera image → active region → screen |
