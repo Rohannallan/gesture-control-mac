@@ -26,11 +26,19 @@ from gesture_control.config import (
 from gesture_control.perception import INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST
 
 
+def distance(landmarks, a, b, width, height):
+    """Distance between two landmarks in pixels (aspect-correct)."""
+    return math.hypot((landmarks[a].x - landmarks[b].x) * width, (landmarks[a].y - landmarks[b].y) * height)
+
+
+def hand_size(landmarks, width, height):
+    """Wrist to middle knuckle, in pixels: what pinch distances are divided by."""
+    return distance(landmarks, WRIST, MIDDLE_MCP, width, height)
+
+
 def pinch_ratio(landmarks, width, height, tip):
     """Thumb-to-fingertip distance over hand size, in pixel space (aspect-correct)."""
-    def d(a, b):
-        return math.hypot((landmarks[a].x - landmarks[b].x) * width, (landmarks[a].y - landmarks[b].y) * height)
-    return d(THUMB_TIP, tip) / max(d(WRIST, MIDDLE_MCP), 1e-6)
+    return distance(landmarks, THUMB_TIP, tip, width, height) / max(hand_size(landmarks, width, height), 1e-6)
 
 
 @dataclass(frozen=True)

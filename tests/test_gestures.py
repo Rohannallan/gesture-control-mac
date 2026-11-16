@@ -62,7 +62,10 @@ class HandComingIntoView(unittest.TestCase):
     def test_a_pinch_still_held_after_the_settle_time_does_start(self):
         got = states((10, hand(**OPEN)), self.AWAY, (30, hand(**SCROLL)))
         first = got.index("SCROLL") - 30  # frames after the hand came back
-        self.assertEqual(first, 17)  # 16 frames to pass 0.5 s in view, then the second confirming frame
+        # 15 frames at 30 FPS are 0.5 s in view, then the second confirming frame. This read 17 in
+        # V1, where the scripted clock's float rounding left frame 15 at 0.49999999999997 s. Time
+        # is whole nanoseconds since V2, so the frame that is 0.5 s in counts (docs/V2_NOTES.md).
+        self.assertEqual(first, 16)
 
     def test_a_short_flicker_of_the_hand_does_not_restart_the_settle_time(self):
         flicker = (12, None)  # 0.40 s: tracking lost, the hand never left

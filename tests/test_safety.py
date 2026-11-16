@@ -70,12 +70,13 @@ class CameraStopsDelivering(unittest.TestCase):
         self.assertEqual(run.events, [])
         self.assertIn("No camera frames arriving", run.output)
 
-    def test_a_recording_shows_the_stall_as_frames_without_a_hand(self):
+    def test_a_recording_shows_the_stall_between_the_frames(self):
         with tempfile.TemporaryDirectory() as folder:
             gap = stalled(HELD, 0.6)
             h.run_v0(HELD + gap + then(gap, (2, hand(at=A, **OPEN))), argv=["--record", "take"], recordings_dir=folder)
-            frames = [e for e in recording.load(Path(folder) / "take.jsonl").events if isinstance(e, recording.Frame)]
-        self.assertEqual([f.hand is None for f in frames], [False] * 30 + [True] * 3 + [False] * 2)
+            events = recording.load(Path(folder) / "take").events
+        self.assertEqual([type(e).__name__ for e in events], ["Frame"] * 30 + ["Stall"] * 3 + ["Frame"] * 2)
+        self.assertTrue(all(e.raw.hands for e in events if isinstance(e, recording.Frame)))
 
 
 class ProgramEndsMidDrag(unittest.TestCase):

@@ -161,7 +161,13 @@ class InteractionController:
         return self._release_in_place()
 
     def toggle_control(self):
-        self.control = not self.control
+        return self.set_control(not self.control)
+
+    def set_control(self, on):
+        """Turn command output on or off. Turning it either way lets go of a held button first."""
+        if on == self.control:
+            return []
+        self.control = on
         return self._release_in_place()
 
     def toggle_clicking(self):

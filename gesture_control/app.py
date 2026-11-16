@@ -6,13 +6,14 @@ thumb+middle pinch held while moving the hand up/down = scroll.
 Everything runs locally. No frame is saved or leaves the Mac.
 
 Run:   .venv/bin/python -m gesture_control
-       .venv/bin/python -m gesture_control --record NAME   (also saves hand landmarks, never
-                                                            images, to recordings/NAME.jsonl)
+       .venv/bin/python -m gesture_control --record NAME   (also saves the measured signals,
+                                                            never images, to recordings/NAME/)
 Keys (the preview window must be focused):
     m  toggle mouse control (starts OFF: landmark-only view)
     c  toggle pinch click
     d  toggle drag (pinch-hold) instead of instant click
     r  reset metrics
+    1-9  while recording: mark this moment (the list is printed when recording starts)
     q / Esc  quit and print the metrics summary
 """
 
@@ -23,14 +24,16 @@ from pathlib import Path
 
 import cv2
 
-from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
+from gesture_control import identity
+from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.interaction import Drag, Move, Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import HandLandmarker
 from gesture_control.pipeline import Pipeline
-from gesture_control.recording import Recorder
+from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
+from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
@@ -47,9 +50,11 @@ def _stop(signum, frame):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m gesture_control", description="Control the Mac cursor with hand gestures from the built-in camera.")
-    parser.add_argument("--record", metavar="NAME", help="save this run's hand landmarks to recordings/NAME.jsonl")
+    parser.add_argument("--record", metavar="NAME", help="save this run's signals to the folder recordings/NAME")
+    parser.add_argument("--label", help="with --record: the experiment this recording belongs to")
+    parser.add_argument("--notes", help="with --record: anything worth remembering about this take")
     args = parser.parse_args(argv)
-    record_path = RECORDINGS_DIR / f"{args.record}.jsonl" if args.record else None
+    record_path = RECORDINGS_DIR / args.record if args.record else None
     if record_path and record_path.exists():
         raise SystemExit(f"{record_path} already exists. Pick another name or delete it first.")
 
@@ -68,15 +73,16 @@ def main(argv=None):
 
     landmarker = HandLandmarker(MODEL_PATH)
 
+    source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
     pipeline = Pipeline(output.display)
-    controller = pipeline.controller
     metrics = Metrics()
     recorder = None
 
     had_hand = False
-    seq, last_frame_t, size = 0, time.perf_counter(), None
+    seq, last_frame_t = 0, time.perf_counter()
+    last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
 
     def send(commands):
@@ -100,45 +106,57 @@ def main(argv=None):
                     print("No camera frames arriving (camera permission?).")
                     break
                 metrics.stalls += 1
-                if size:
+                if last_ns is not None:
                     # A camera that has stopped delivering is a hand that cannot be seen: the
                     # usual grace periods run out and anything held is let go.
+                    last_ns = to_ns(now)
+                    result = pipeline.stall(last_ns)
                     if recorder:
-                        recorder.frame(now, None)
-                    send(pipeline.step(None, *size, now)[1])
+                        recorder.stall(result)
+                    send(result.commands)
                 continue
             frame = cv2.flip(frame, 1)  # mirror, so moving right moves the cursor right
             h, w = frame.shape[:2]
-            size = (w, h)
 
             t0 = time.perf_counter()
-            hand = landmarker.detect(frame, stamp)
+            detections = landmarker.detect(frame, stamp)
             now = last_frame_t = time.perf_counter()
             metrics.infer_ms.append((now - t0) * 1000)
             metrics.frame(now, seq)
 
-            if record_path and recorder is None:
-                RECORDINGS_DIR.mkdir(exist_ok=True)
-                recorder = Recorder(record_path, w, h)
-            if recorder:
-                recorder.frame(now, hand)
+            source_ns, last_ns = to_ns(stamp), to_ns(now)
+            camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
+            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identity.observe(detections, source_ns), None,
+                                 metrics.infer_ms[-1], None)
+            result = pipeline.step(raw)
+            send(result.commands)
 
-            lm = hand.image if hand else None
-            facts, commands = pipeline.step(hand, w, h, now)
-            send(commands)
-            if lm:
+            if record_path and recorder is None:
+                recorder = SessionRecorder(record_path, new_manifest(
+                    args.record, camera, output.display, {"hand_landmarker": MODEL_PATH}, args.label, args.notes))
+                print("Recording. Keys that mark a moment:  "
+                      + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1)))
+            if recorder:
+                recorder.frame(raw, result)
+
+            hand = result.primary
+            lm = next((seen.image_landmarks for seen in raw.hands if seen.track_id == hand.track_id), None)
+            if raw.hands:
                 metrics.hand_frames += 1
                 had_hand = True
-                if controller.control:
+                if pipeline.control:
                     metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
             elif had_hand:
                 metrics.dropouts += 1
                 had_hand = False
 
-            lines = status_lines(metrics, facts, bool(lm), pipeline, sent,
-                                 (record_path.stem, recorder.frames) if recorder else None)
-            draw_overlay(frame, lm, lines, facts.pinched, facts.scrolling,
-                         control_banner(controller.control, events_allowed))
+            recording = None
+            if recorder:
+                name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
+                recording = (name, recorder.frames, recorder.dropped)
+            lines = status_lines(metrics, hand, pipeline, sent, recording)
+            draw_overlay(frame, lm, lines, hand.facts.pinched, hand.facts.scrolling,
+                         control_banner(pipeline.control, events_allowed))
             cv2.imshow("Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF
@@ -147,9 +165,11 @@ def main(argv=None):
             elif key in TOGGLE_KEYS:
                 send(pipeline.toggle(TOGGLE_KEYS[key]))
                 if recorder:
-                    recorder.toggle(TOGGLE_KEYS[key])
+                    recorder.toggle(last_ns, TOGGLE_KEYS[key])
             elif key == ord("r"):
                 metrics.reset()
+            elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
+                recorder.annotate(last_ns, ANNOTATION_LABELS[key - ord("1")])
     except KeyboardInterrupt:
         pass
     finally:
@@ -160,7 +180,9 @@ def main(argv=None):
             signal.signal(s, handler)
         if recorder:
             recorder.close()
-            print(f"Saved {recorder.frames} frames to {record_path}")
+            print(f"Saved {recorder.frames} frames to {record_path}"
+                  + (f" ({recorder.dropped} records dropped)" if recorder.dropped else "")
+                  + (f"\nRecording stopped early: {recorder.error}" if recorder.error else ""))
         frames.running = False
         time.sleep(0.05)
         cap.release()

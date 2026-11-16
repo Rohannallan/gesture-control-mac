@@ -76,12 +76,13 @@ def mode(facts, hand_seen, holding, dragging):
     return "settling (just came into view)" if facts.settling else "point"
 
 
-def status_lines(metrics, facts, hand_seen, pipeline, sent, recording=None):
+def status_lines(metrics, hand, pipeline, sent, recording=None):
     """The text shown over the preview, one stage of the pipeline per line.
 
-    sent: the screen position last sent to macOS, or None. recording: (name, frames) or None.
+    hand: the HandState of the hand that drives the cursor. sent: the screen position last
+    sent to macOS, or None. recording: (name, frames, dropped) or None.
     """
-    controller, pointer = pipeline.controller, pipeline.pointer
+    facts = hand.facts
 
     def on(flag):
         return "ON" if flag else "off"
@@ -90,22 +91,26 @@ def status_lines(metrics, facts, hand_seen, pipeline, sent, recording=None):
         return "(   -,   -)" if point is None else f"({point[0]:4.0f},{point[1]:4.0f})"
 
     def screen(region_point):
-        return None if region_point is None else to_screen(region_point, controller.display)
+        return None if region_point is None else to_screen(region_point, pipeline.display)
 
-    latency = metrics.latency_ms[-1] if controller.control and hand_seen and metrics.latency_ms else float("nan")
-    return [
+    latency = metrics.latency_ms[-1] if pipeline.control and hand.seen and metrics.latency_ms else float("nan")
+    lines = [
         f"camera {metrics.camera_fps:4.1f} fps   processed {metrics.processed_fps:4.1f} fps"
         f"   skipped {metrics.skipped}   stalls {metrics.stalls}",
-        f"hand {'YES' if hand_seen else 'no '}   dropouts {metrics.dropouts}   infer {metrics.infer_ms[-1]:4.1f} ms"
+        f"hand {'YES' if hand.seen else 'no '}   dropouts {metrics.dropouts}   infer {metrics.infer_ms[-1]:4.1f} ms"
         f"   frame->cursor {latency:4.1f} ms",
         f"index {facts.index_ratio:.2f} (click <{PINCH_ENTER:.2f})   middle {facts.middle_ratio:.2f}"
         f" (scroll <{SCROLL_ENTER:.2f}, click >{MIDDLE_CLEAR:.2f})",
-        f"mode {mode(facts, hand_seen, controller.holding, controller.dragging)}"
+        f"mode {mode(facts, hand.seen, hand.holding, hand.dragging)}"
         f"   clicks {metrics.clicks} (double {metrics.double_clicks})",
-        f"pointer raw {at(screen(pointer.raw))}  filtered {at(screen(pointer.filtered))}  sent {at(sent)}",
-        f"[m] control {on(controller.control)}   [c] click {on(controller.clicking)}   [d] drag {on(controller.drag)}"
+        f"pointer raw {at(screen(hand.pointer_raw))}  filtered {at(screen(hand.pointer_filtered))}  sent {at(sent)}",
+        f"[m] control {on(pipeline.control)}   [c] click {on(pipeline.clicking)}   [d] drag {on(pipeline.drag)}"
         "   [r] reset   [q] quit",
-    ] + ([f"REC {recording[0]}: {recording[1]} frames"] if recording else [])
+    ]
+    if recording:
+        name, frames, dropped = recording
+        lines.append(f"REC {name}: {frames} frames" + (f"   DROPPED {dropped}" if dropped else ""))
+    return lines
 
 
 def draw_overlay(frame, lm, lines, pinched, scrolling, banner=None):

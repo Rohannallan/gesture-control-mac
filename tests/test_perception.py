@@ -12,6 +12,7 @@ from mediapipe.tasks.python import vision
 from v0_harness import ROOT, config
 
 from gesture_control import perception
+from gesture_control.signals import Landmark
 
 
 def landmarks(offset=0.0):
@@ -25,8 +26,9 @@ class FakeMediaPipe:
     def detect_for_video(self, image, timestamp_ms):
         self.calls.append((image.numpy_view().copy(), timestamp_ms))
         if not self.hand:
-            return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[])
-        return types.SimpleNamespace(hand_landmarks=[landmarks()], hand_world_landmarks=[landmarks(0.5)])
+            return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[], handedness=[])
+        return types.SimpleNamespace(hand_landmarks=[landmarks()], hand_world_landmarks=[landmarks(0.5)],
+                                     handedness=[[types.SimpleNamespace(category_name="Left", score=0.97)]])
 
     def close(self):
         self.closed = True
@@ -68,25 +70,33 @@ class Perception(unittest.TestCase):
             landmarker.detect(self.frame(), stamp)
         self.assertEqual([ms for _, ms in self.fake.calls], [5000, 5001, 5002, 5003])
 
-    def test_no_hand_gives_none(self):
-        self.assertIsNone(self.make(hand=False).detect(self.frame(), 1.0))
+    def test_no_hand_gives_nothing(self):
+        self.assertEqual(self.make(hand=False).detect(self.frame(), 1.0), ())
 
     def test_a_hand_comes_back_as_21_image_points(self):
-        hand = self.make().detect(self.frame(), 1.0)
-        self.assertEqual(len(hand.image), 21)
-        self.assertEqual(hand.image[8], perception.Point(0.08, 0.16, -0.008))
-        self.assertEqual((hand.image[8].x, hand.image[8].y), (0.08, 0.16))
+        (hand,) = self.make().detect(self.frame(), 1.0)
+        self.assertEqual(len(hand.image_landmarks), 21)
+        self.assertEqual(hand.image_landmarks[8], Landmark(0.08, 0.16, -0.008))
+        self.assertEqual((hand.image_landmarks[8].x, hand.image_landmarks[8].y), (0.08, 0.16))
 
-    def test_depth_estimated_world_landmarks_are_not_exposed(self):
-        hand = self.make().detect(self.frame(), 1.0)
-        self.assertEqual([f.name for f in dataclasses.fields(hand)], ["image"])
+    def test_which_hand_it_is_comes_with_its_confidence(self):
+        (hand,) = self.make().detect(self.frame(), 1.0)
+        self.assertEqual((hand.handedness_label, hand.handedness_confidence), ("Left", 0.97))
+
+    def test_depth_estimated_world_landmarks_are_kept_apart_from_the_image_landmarks(self):
+        """V1 did not expose them at all. V2 records them for analysis, but nothing that decides
+        a gesture or moves the cursor may read them: the 3D pinch reading was tried and rejected."""
+        (hand,) = self.make().detect(self.frame(), 1.0)
+        self.assertEqual(hand.world_landmarks[8], Landmark(0.58, 0.16, -0.008))
+        for name in ("gestures", "tracking", "interaction", "pipeline", "mapping"):
+            self.assertNotIn("world_landmarks", (Path(ROOT) / "gesture_control" / f"{name}.py").read_text(), name)
 
     def test_the_result_cannot_be_modified(self):
-        hand = self.make().detect(self.frame(), 1.0)
+        (hand,) = self.make().detect(self.frame(), 1.0)
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            hand.image = ()
+            hand.image_landmarks = ()
         with self.assertRaises(AttributeError):
-            hand.image[0].x = 1.0
+            hand.image_landmarks[0].x = 1.0
 
     def test_close_closes_the_model(self):
         self.make().close()

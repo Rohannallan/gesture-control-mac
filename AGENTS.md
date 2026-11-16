@@ -121,8 +121,9 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
 ### Scope
 
 - Follow `docs/v2/IMPLEMENTATION_PLAN.md`. The owner asked on 17 November 2026 for the
-  phases to be implemented together and not stopped after each one; keep one commit per
-  phase all the same, and report tests and changed files for each.
+  phases to be implemented together and not stopped after each one. Keep phase-sized commits
+  all the same (two phases that cannot stand apart may share one), and report tests and
+  changed files for each.
 - Out of V2: eye or gaze tracking, blink gestures, facial-expression interpretation, voice,
   body pose, an LLM or agent layer, a learned intent or fusion model, cloud, multi-camera,
   and external-camera or multi-monitor support as a completion requirement.

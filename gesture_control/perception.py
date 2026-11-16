@@ -1,10 +1,11 @@
-"""Hand perception: camera frame in, one hand's landmarks out.
+"""Hand perception: camera frame in, the hands MediaPipe found out.
 
-This is the only module that talks to MediaPipe. Everything downstream sees a HandFrame.
+This is the only module that talks to MediaPipe. Everything downstream sees HandDetections,
+which identity.py turns into HandObservations.
 """
 
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Optional
 
 import cv2
 import mediapipe as mp
@@ -12,6 +13,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from gesture_control.config import MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
+from gesture_control.signals import Landmark
 
 
 # Indices into MediaPipe's 21 hand landmarks.
@@ -23,17 +25,16 @@ HAND_CONNECTIONS = [
 ]
 
 
-class Point(NamedTuple):
-    x: float
-    y: float
-    z: float
-
-
 @dataclass(frozen=True)
-class HandFrame:
-    """The 21 landmarks of one hand in one camera frame."""
+class HandDetection:
+    """One hand as MediaPipe reports it in one frame. It has no identity yet."""
 
-    image: tuple  # of Point, normalized to the frame that was passed in; gestures use x and y only
+    image_landmarks: tuple[Landmark, ...]  # 21 points, normalized to the frame that was passed in
+    world_landmarks: Optional[tuple[Landmark, ...]]
+    # MediaPipe names the hand as seen in a mirrored image, which is what it is given here,
+    # so "Right" is the user's right hand.
+    handedness_label: Optional[str]
+    handedness_confidence: Optional[float]
 
 
 class HandLandmarker:
@@ -50,14 +51,18 @@ class HandLandmarker:
         self._last_ms = 0
 
     def detect(self, frame_bgr, stamp):
-        """Landmarks for the hand in a BGR frame captured at `stamp` seconds, or None."""
+        """The hands in a BGR frame captured at `stamp` seconds, in MediaPipe's order."""
         # Video mode rejects a timestamp that does not increase.
         self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         result = self._landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
-        if not result.hand_landmarks:
-            return None
-        return HandFrame(tuple(Point(p.x, p.y, p.z) for p in result.hand_landmarks[0]))
+        return tuple(
+            HandDetection(_landmarks(image), _landmarks(world), handed[0].category_name, handed[0].score)
+            for image, world, handed in zip(result.hand_landmarks, result.hand_world_landmarks, result.handedness))
 
     def close(self):
         self._landmarker.close()
+
+
+def _landmarks(points):
+    return tuple(Landmark(p.x, p.y, p.z) for p in points)

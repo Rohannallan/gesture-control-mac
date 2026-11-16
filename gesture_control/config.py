@@ -116,3 +116,10 @@ DOUBLE_PINCH_RADIUS = 0.12  # max distance apart, as a fraction of the screen
 # make it negative to reverse the direction. It was 3000 when the active region was 0.85 of
 # the image high; 2280 keeps the same scroll per centimetre of hand travel now it is 0.645.
 SCROLL_GAIN = 2280
+
+# --- Recorder ---------------------------------------------------------------------------
+# Recording must never slow the cursor, so records wait in a queue for a background writer.
+# The queue holds about eight seconds of frames; past that, records are dropped and counted.
+RECORDER_QUEUE_SIZE = 256
+# The compressed file is flushed this often, so a run that is killed loses about a second.
+RECORDER_FLUSH_EVERY = 30

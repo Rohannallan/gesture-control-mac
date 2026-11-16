@@ -1,0 +1,230 @@
+"""The signal frames that pass between the layers, and their JSON form.
+
+Level 1 (raw): what the camera and the models measured, untouched.
+Level 2 (derived): values computed from Level 1 alone, so a replay reproduces them.
+Level 3 (intent): what the deterministic rules make of Levels 1 and 2.
+
+Every frame is immutable. A value that could not be measured or computed is None, never a
+stand-in number. Timestamps are nanoseconds on the monotonic clock.
+"""
+
+import dataclasses
+import functools
+import types
+import typing
+from dataclasses import dataclass
+from typing import NamedTuple, Optional
+
+SCHEMA_VERSION = 1
+
+
+def to_ns(seconds):
+    return int(round(seconds * 1e9))
+
+
+def to_seconds(ns):
+    return ns / 1e9
+
+
+# --- Level 1: raw -----------------------------------------------------------------------
+class Landmark(NamedTuple):
+    """One landmark. A tuple, not a dataclass: hundreds are made per frame."""
+
+    x: float
+    y: float
+    z: Optional[float]
+    visibility: Optional[float] = None
+    presence: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class CameraFrameMeta:
+    frame_id: int
+    source_timestamp_ns: int  # when the camera frame arrived
+    width: int
+    height: int
+    nominal_fps: Optional[float]
+    source_name: str
+    mirrored_for_display: bool
+
+
+@dataclass(frozen=True)
+class HandObservation:
+    """One hand in one camera frame, with the identity it was given."""
+
+    track_id: str
+    source_timestamp_ns: int
+    handedness_label: Optional[str]
+    handedness_confidence: Optional[float]
+    identity_confidence: float
+    image_landmarks: tuple[Landmark, ...]  # 21 points, normalized to the mirrored frame; gestures use x and y only
+    world_landmarks: Optional[tuple[Landmark, ...]]  # metres about the hand's centre; analysis only, never control
+    detection_valid: bool
+
+
+@dataclass(frozen=True)
+class HeadObservation:
+    source_timestamp_ns: int
+    face_landmarks: Optional[tuple[Landmark, ...]]
+    transform_4x4: Optional[tuple[float, ...]]  # row by row
+    valid: bool
+
+
+@dataclass(frozen=True)
+class RawSignalFrame:
+    schema_version: int
+    camera: CameraFrameMeta
+    processed_timestamp_ns: int  # when the hand model returned; the time all gesture logic runs on
+    hands: tuple[HandObservation, ...]
+    head: Optional[HeadObservation]
+    hand_inference_ms: Optional[float]
+    head_inference_ms: Optional[float]
+
+
+# --- Level 2: derived -------------------------------------------------------------------
+@dataclass(frozen=True)
+class HandDerivedSignals:
+    track_id: str
+    timestamp_ns: int
+
+    control_point_x: Optional[float] = None
+    control_point_y: Optional[float] = None
+
+    velocity_x: Optional[float] = None
+    velocity_y: Optional[float] = None
+    speed: Optional[float] = None
+
+    acceleration_x: Optional[float] = None
+    acceleration_y: Optional[float] = None
+
+    direction_x: Optional[float] = None
+    direction_y: Optional[float] = None
+    directional_persistence: Optional[float] = None
+
+    index_pinch_ratio: Optional[float] = None
+    middle_pinch_ratio: Optional[float] = None
+
+    index_extended: Optional[bool] = None
+    middle_extended: Optional[bool] = None
+    ring_extended: Optional[bool] = None
+    little_extended: Optional[bool] = None
+
+    hand_scale: Optional[float] = None
+    relative_distance: Optional[float] = None
+    approach_velocity: Optional[float] = None
+    approaching: Optional[bool] = None
+    receding: Optional[bool] = None
+
+    micro_motion_rms: Optional[float] = None
+    micro_motion_peak_to_peak: Optional[float] = None
+    dominant_micro_motion_hz: Optional[float] = None
+    micro_motion_x_rms: Optional[float] = None
+    micro_motion_y_rms: Optional[float] = None
+    stability_radius: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class TwoHandDerivedSignals:
+    timestamp_ns: int
+    hand_a_track_id: str
+    hand_b_track_id: str
+    inter_hand_distance: Optional[float] = None
+    inter_hand_distance_velocity: Optional[float] = None
+    moving_together_score: Optional[float] = None
+    motion_synchrony: Optional[float] = None
+    simultaneous_index_pinch: Optional[bool] = None
+    simultaneous_middle_pinch: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class HeadDerivedSignals:
+    source_timestamp_ns: int
+    derived_timestamp_ns: int
+
+    yaw_deg: Optional[float] = None
+    pitch_deg: Optional[float] = None
+    roll_deg: Optional[float] = None
+
+    center_x: Optional[float] = None
+    center_y: Optional[float] = None
+
+    angular_velocity_yaw: Optional[float] = None
+    angular_velocity_pitch: Optional[float] = None
+
+    relative_distance: Optional[float] = None
+    distance_velocity: Optional[float] = None
+
+    facing_screen_confidence: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class DerivedSignalFrame:
+    schema_version: int
+    timestamp_ns: int
+    hands: tuple[HandDerivedSignals, ...]
+    two_hand: Optional[TwoHandDerivedSignals]
+    head: Optional[HeadDerivedSignals]
+    head_age_ms: Optional[float]
+
+
+# --- Level 3: intent --------------------------------------------------------------------
+@dataclass(frozen=True)
+class IntentFrame:
+    """Confidences are scores from named rules in intent.py, not probabilities."""
+
+    timestamp_ns: int
+
+    pointer_owner_track_id: Optional[str]
+
+    engaged: bool
+    engagement_confidence: float
+
+    pointing_track_id: Optional[str]
+
+    click_intent_track_id: Optional[str]
+    click_confidence: float
+
+    scroll_intent_track_id: Optional[str]
+    scroll_confidence: float
+
+    drag_intent_track_id: Optional[str]
+    drag_confidence: float
+
+    target_selection_confidence: float
+
+    suppress_incidental_action: bool
+
+
+# --- JSON form --------------------------------------------------------------------------
+def encode(value):
+    """A frame, or any part of one, as plain JSON data."""
+    if isinstance(value, Landmark):
+        # The two optional fields are dropped when unset: they are absent for every hand landmark.
+        return list(value[:3]) if value.visibility is None and value.presence is None else list(value)
+    if dataclasses.is_dataclass(value):
+        return {f.name: encode(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, tuple):
+        return [encode(item) for item in value]
+    return value
+
+
+def decode(kind, data):
+    """The reverse of encode: `data` read back as a `kind`."""
+    if typing.get_origin(kind) in (typing.Union, types.UnionType):  # Optional[...]
+        if data is None:
+            return None
+        kind = next(arg for arg in typing.get_args(kind) if arg is not type(None))
+    if kind is Landmark:
+        return Landmark(*data)
+    if typing.get_origin(kind) is tuple:
+        item = typing.get_args(kind)[0]
+        return tuple(decode(item, entry) for entry in data)
+    if dataclasses.is_dataclass(kind):
+        hints = _hints(kind)
+        return kind(**{name: decode(hints[name], entry) for name, entry in data.items()})
+    return data
+
+
+@functools.lru_cache(maxsize=None)
+def _hints(kind):
+    return typing.get_type_hints(kind)

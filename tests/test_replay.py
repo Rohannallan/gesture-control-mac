@@ -11,7 +11,7 @@ from v0_harness import DT, RECORDINGS, ROOT, live, load_recording
 
 from gesture_control import recording, replay
 from gesture_control.interaction import Drag, Move, Press, Release, Scroll
-from gesture_control.perception import HandFrame, Point
+from gesture_control.signals import to_ns
 
 KIND = {Move: "move", Drag: "drag", Press: "down", Release: "up", Scroll: "scroll"}
 TAKES = sorted(p.stem for p in RECORDINGS.glob("*.jsonl"))
@@ -21,10 +21,15 @@ def as_recording(frames, setup):
     """The same session the harness's `live()` runs: one empty frame and one toggle per setup key."""
     names = {"m": "control", "c": "clicking", "d": "drag"}
     start, events = frames[0][0], []
+
+    def frame(t, lm):
+        return recording.Frame(recording.v1_frame(len(events), to_ns(t), 640, 480, lm))
+
     for i, key in enumerate(setup):
         t = start - (len(setup) - i) * DT
-        events += [recording.Frame(t, None), recording.Toggle(t, names[key])]
-    events += [recording.Frame(t, None if lm is None else HandFrame(tuple(Point(*p) for p in lm))) for t, lm in frames]
+        events += [frame(t, None), recording.Toggle(to_ns(t), names[key])]
+    for t, lm in frames:
+        events.append(frame(t, lm))
     return recording.Recording(640, 480, tuple(events))
 
 
@@ -100,12 +105,9 @@ class CommandLine(unittest.TestCase):
 
     def test_prints_a_summary_and_optionally_the_events(self):
         with tempfile.TemporaryDirectory() as d:
-            path = Path(d) / "take.jsonl"
-            r = recording.Recorder(path, 640, 480)
-            r.toggle("control")
-            for t, lm in load_recording("index_pinch_side"):
-                r.frame(t, HandFrame(tuple(Point(*p) for p in lm)))
-            r.close()
+            path = Path(d) / "take.jsonl"  # the fixture with mouse control switched on at the start
+            header, *rows = (RECORDINGS / "index_pinch_side.jsonl").read_text().splitlines()
+            path.write_text("\n".join([header, '{"t":0.0,"toggle":"control"}', *rows]) + "\n")
             brief = self.run_cli(str(path))
             full = self.run_cli(str(path), "--events")
         self.assertRegex(brief, r"presses\s+6")

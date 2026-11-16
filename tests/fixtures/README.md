@@ -2,8 +2,8 @@
 
 ## recordings/
 
-Hand-landmark sessions from the development Mac, in the recording format described in
-`recordings/README.md`. They were captured with the V0 feasibility recorder and converted:
+Hand-landmark sessions from the development Mac, in recording format version 1 (the V1
+single-file format described in `recordings/README.md`, which V2 still reads). They were captured with the V0 feasibility recorder and converted:
 `t` is seconds from the start of the take, and each frame holds `[x, y]` for the 21 landmarks.
 There are no camera images. These takes contain no frames without a hand and no toggles; the
 tests add those.

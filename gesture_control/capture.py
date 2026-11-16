@@ -23,6 +23,11 @@ def open_camera():
     return cap
 
 
+def describe(cap):
+    """(name, nominal frames per second or None) of an opened camera, for the record."""
+    return f"camera:{CAMERA_INDEX}", cap.get(cv2.CAP_PROP_FPS) or None
+
+
 class LatestFrame:
     """Background reader that keeps only the newest camera frame.
 

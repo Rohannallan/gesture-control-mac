@@ -4,3 +4,4 @@ models/*.task
 .DS_Store
 pinch_samples.csv
 recordings/*.jsonl
+recordings/*/

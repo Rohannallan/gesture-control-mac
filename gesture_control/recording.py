@@ -1,93 +1,306 @@
-"""Recording landmark sessions to disk and loading them back.
+"""Recording signal sessions to disk and loading them back.
 
-A recording is a JSON Lines text file. It holds hand landmarks and the control
-settings that were changed, never camera images.
+A session is a folder. It holds measurements and what the program made of them, never
+camera images, and it is only ever written to this Mac's disk.
 
-    {"format": "gesture-control-recording", "version": 1, "width": 640, "height": 480}
-    {"t": 0.0, "hand": [[x, y], ... 21 points ...]}
-    {"t": 0.0333, "hand": null}
-    {"t": 0.0333, "toggle": "control"}
+    recordings/NAME/
+        manifest.json       what was recorded, with which code, camera, display and tuning
+        signals.jsonl.gz    one JSON object per line, in order (below)
+        annotations.jsonl   {"timestamp_ns": ..., "label": "expected_click"} markers
 
-- First line: the header. `width` and `height` are the camera frame size in pixels.
-- A `hand` line is one processed camera frame, in order. `t` is seconds since the first
-  frame. The 21 points are MediaPipe's hand landmarks, normalized (0..1) to the mirrored
-  frame; `null` means no hand was found on that frame.
-- A `toggle` line records "control", "clicking" or "drag" being flipped after the frame
-  above it. Control and drag start off, clicking starts on.
+Lines of signals.jsonl.gz, by "record_type":
+
+- "signal_frame": one processed camera frame. "raw" is the Level 1 frame, "derived" Level 2,
+  "intent" Level 3, "control" each hand's control state, "commands" what was sent to macOS.
+- "camera_stall": a moment the camera delivered nothing. Everything but "raw".
+- "toggle": "control", "clicking" or "drag" was flipped after the line above it. Control and
+  drag start off, clicking starts on.
+
+Numbers are written in full, so a replay starts from exactly what the live program saw.
+
+Recordings made by V1 are single .jsonl files (format version 1: x and y of one hand's 21
+landmarks per frame). They still load, as one-hand sessions with nothing recorded but the
+raw frames.
 """
 
+import datetime
+import gzip
+import hashlib
 import json
+import math
+import queue
+import subprocess
+import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
-from gesture_control.perception import HandFrame, Point
+from gesture_control import config
+from gesture_control.config import RECORDER_FLUSH_EVERY, RECORDER_QUEUE_SIZE
+from gesture_control.identity import TRACK_IDS
+from gesture_control.interaction import Drag, Move, Press, Release, Scroll
+from gesture_control.mapping import Display
+from gesture_control.signals import (
+    SCHEMA_VERSION,
+    CameraFrameMeta,
+    HandObservation,
+    Landmark,
+    RawSignalFrame,
+    decode,
+    encode,
+    to_ns,
+)
 
-FORMAT, VERSION = "gesture-control-recording", 1
+FORMAT, VERSION = "gesture-control-recording", 2
+MANIFEST, SIGNALS, ANNOTATIONS = "manifest.json", "signals.jsonl.gz", "annotations.jsonl"
 TOGGLES = ("control", "clicking", "drag")
+ANNOTATION_LABELS = (
+    "expected_click", "expected_scroll_start", "expected_scroll_end", "expected_drag", "expected_no_action",
+    "pointer_target", "hand_stationary", "hand_intentional_move", "head_turned_away",
+)
+_COMMANDS = {Move: "move", Drag: "drag", Press: "press", Release: "release", Scroll: "scroll"}
 
 
 @dataclass(frozen=True)
 class Frame:
-    t: float
-    hand: Optional[HandFrame]
+    raw: RawSignalFrame
+    recorded: Optional[dict] = None  # the rest of the line as it was written live; None in a V1 recording
+
+
+@dataclass(frozen=True)
+class Stall:
+    timestamp_ns: int
+    recorded: Optional[dict] = None
 
 
 @dataclass(frozen=True)
 class Toggle:
-    t: float
+    timestamp_ns: int
     name: str
+
+
+@dataclass(frozen=True)
+class Annotation:
+    timestamp_ns: int
+    label: str
 
 
 @dataclass(frozen=True)
 class Recording:
     width: int
     height: int
-    events: tuple  # of Frame and Toggle, in the order they happened
+    events: tuple  # of Frame, Stall and Toggle, in the order they happened
+    display: Optional[Display] = None  # the display it was recorded on; None in a V1 recording
+    manifest: Optional[dict] = None
+    annotations: tuple = ()
+    truncated: bool = False  # the signals file ends mid-stream: the program did not close it
 
 
-class Recorder:
-    """Writes one recording. Refuses to overwrite an existing file."""
+# --- What a line holds ------------------------------------------------------------------
+def encode_commands(commands):
+    rows = []
+    for command in commands:
+        if isinstance(command, Scroll):
+            rows.append(["scroll", command.pixels])
+            continue
+        pos = None if command.pos is None else [float(command.pos[0]), float(command.pos[1])]
+        rows.append(["move", pos] if isinstance(command, Move) else [_COMMANDS[type(command)], pos, command.clicks])
+    return rows
 
-    def __init__(self, path, width, height):
-        self.path = path
-        self.frames = 0
-        self._t0 = self._t = None
-        self._file = open(path, "x")
-        self._write({"format": FORMAT, "version": VERSION, "width": width, "height": height})
 
-    def frame(self, now, hand):
-        if self._t0 is None:
-            self._t0 = now
-        self._t = round(now - self._t0, 4)
-        points = None if hand is None else [[round(p.x, 5), round(p.y, 5)] for p in hand.image]
-        self._write({"t": self._t, "hand": points})
-        self.frames += 1
+def encode_control(hands):
+    def number(value):
+        return None if math.isnan(value) else value
 
-    def toggle(self, name):
-        self._write({"t": self._t or 0.0, "toggle": name})
+    return [{
+        "track_id": hand.track_id, "seen": hand.seen,
+        "index_ratio": number(hand.facts.index_ratio), "middle_ratio": number(hand.facts.middle_ratio),
+        "pinched": hand.facts.pinched, "scrolling": hand.facts.scrolling, "scroll_live": hand.facts.scroll_live,
+        "fingertip_steers": hand.facts.fingertip_steers, "settling": hand.facts.settling,
+        "holding": hand.holding, "dragging": hand.dragging,
+        "pointer_raw": hand.pointer_raw and list(hand.pointer_raw),
+        "pointer_filtered": hand.pointer_filtered and list(hand.pointer_filtered),
+    } for hand in hands]
+
+
+def encode_result(result):
+    """What the pipeline produced for one frame or stall, as it is written to a line."""
+    return {"derived": encode(result.derived), "intent": encode(result.intent),
+            "control": encode_control(result.hands), "commands": encode_commands(result.commands)}
+
+
+# --- Writing ----------------------------------------------------------------------------
+def new_manifest(session_id, camera, display, models, label=None, notes=None):
+    """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
+    root = Path(__file__).resolve().parent.parent
+
+    def git(*args):
+        try:
+            return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None  # not a checkout, or no git: the recording is still worth having
+
+    return {
+        "format": FORMAT, "version": VERSION, "schema_version": SCHEMA_VERSION,
+        "session_id": session_id,
+        "created": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "git_commit": git("rev-parse", "HEAD"), "git_branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+        "camera": {"source_name": camera.source_name, "width": camera.width, "height": camera.height,
+                   "nominal_fps": camera.nominal_fps, "mirrored_for_display": camera.mirrored_for_display},
+        "display": {"x": display.x, "y": display.y, "width": display.width, "height": display.height},
+        "tuning": {name: value for name, value in vars(config).items() if name.isupper()},
+        "models": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in models.items()},
+        "experiment_label": label, "notes": notes,
+    }
+
+
+class SessionRecorder:
+    """Writes one session. Refuses to overwrite an existing one.
+
+    The control loop only hands records over; a background thread turns them into JSON and
+    writes them. If that thread falls behind, records are dropped and counted, so recording
+    can never hold up the cursor. If the disk fails, recording stops and control carries on.
+    """
+
+    def __init__(self, folder, manifest):
+        self.folder = Path(folder)
+        self.frames = self.dropped = 0
+        self.error = None  # the OSError that stopped the recording, if one did
+        self._manifest = manifest
+        self.folder.mkdir(parents=True)
+        self._write_manifest()
+        self._queue = queue.Queue(RECORDER_QUEUE_SIZE)
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def frame(self, raw, result):
+        self.frames += self._offer("signal_frame", raw.processed_timestamp_ns, raw, result)
+
+    def stall(self, result):
+        self._offer("camera_stall", result.timestamp_ns, None, result)
+
+    def toggle(self, timestamp_ns, name):
+        self._offer("toggle", timestamp_ns, name, None)
+
+    def annotate(self, timestamp_ns, label):
+        self._offer("annotation", timestamp_ns, label, None)
 
     def close(self):
-        self._file.close()
+        """Write out everything still queued, then the final counts. Safe to call twice."""
+        while self._thread.is_alive():
+            try:
+                self._queue.put(None, timeout=0.1)
+            except queue.Full:
+                continue
+            self._thread.join()
+        self._manifest.update(frames=self.frames, dropped_records=self.dropped,
+                              error=None if self.error is None else str(self.error))
+        self._write_manifest()
 
-    def _write(self, row):
-        self._file.write(json.dumps(row, separators=(",", ":")) + "\n")
+    def _offer(self, *record):
+        if self.error is not None:
+            return False
+        try:
+            self._queue.put_nowait(record)
+        except queue.Full:
+            self.dropped += 1
+            return False
+        return True
+
+    def _write_manifest(self):
+        (self.folder / MANIFEST).write_text(json.dumps(self._manifest, indent=2) + "\n")
+
+    def _run(self):
+        try:
+            with gzip.open(self.folder / SIGNALS, "wt") as signals, open(self.folder / ANNOTATIONS, "w") as annotations:
+                written = 0
+                while (record := self._queue.get()) is not None:
+                    kind, timestamp_ns, subject, result = record
+                    row = {"record_type": kind, "schema_version": SCHEMA_VERSION, "timestamp_ns": timestamp_ns}
+                    if kind == "annotation":
+                        annotations.write(json.dumps({"timestamp_ns": timestamp_ns, "label": subject}) + "\n")
+                        annotations.flush()
+                        continue
+                    if kind == "toggle":
+                        row["name"] = subject
+                    else:
+                        if subject is not None:
+                            row["raw"] = encode(subject)
+                        row.update(encode_result(result))
+                    signals.write(json.dumps(row, separators=(",", ":")) + "\n")
+                    written += 1
+                    if written % RECORDER_FLUSH_EVERY == 0:
+                        signals.flush()  # so a run that is killed keeps all but its last second
+        except OSError as error:
+            self.error = error
 
 
+# --- Reading ----------------------------------------------------------------------------
 def load(path):
+    """A V2 session folder or a V1 .jsonl file, as a Recording."""
+    path = Path(path)
+    return _load_session(path) if path.is_dir() else _load_v1(path)
+
+
+def _load_session(folder):
+    manifest = json.loads((folder / MANIFEST).read_text())
+    if manifest.get("format") != FORMAT:
+        raise ValueError(f"{folder} is not a gesture-control recording")
+    if manifest.get("version") != VERSION:
+        raise ValueError(f"{folder} is recording version {manifest.get('version')}; this code reads versions 1 and {VERSION}")
+    events, truncated = [], False
+    with gzip.open(folder / SIGNALS, "rt") as signals:
+        try:
+            for line in signals:
+                row = json.loads(line)
+                kind, timestamp_ns = row["record_type"], row["timestamp_ns"]
+                if kind == "toggle":
+                    if row["name"] not in TOGGLES:
+                        raise ValueError(f"{folder}: unknown toggle {row['name']!r}")
+                    events.append(Toggle(timestamp_ns, row["name"]))
+                    continue
+                recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
+                if kind == "signal_frame":
+                    events.append(Frame(decode(RawSignalFrame, row["raw"]), recorded))
+                elif kind == "camera_stall":
+                    events.append(Stall(timestamp_ns, recorded))
+                else:
+                    raise ValueError(f"{folder}: unknown record type {kind!r}")
+        except EOFError:
+            truncated = True  # killed before it could close the file: everything flushed so far is good
+    notes = folder / ANNOTATIONS
+    annotations = tuple(Annotation(row["timestamp_ns"], row["label"])
+                        for row in map(json.loads, notes.read_text().splitlines())) if notes.exists() else ()
+    camera, display = manifest["camera"], manifest["display"]
+    return Recording(camera["width"], camera["height"], tuple(events),
+                     Display(display["x"], display["y"], display["width"], display["height"]),
+                     manifest, annotations, truncated)
+
+
+def _load_v1(path):
     with open(path) as f:
         rows = [json.loads(line) for line in f if line.strip()]
     header = rows[0] if rows else {}
     if header.get("format") != FORMAT:
         raise ValueError(f"{path} is not a gesture-control recording")
-    if header.get("version") != VERSION:
-        raise ValueError(f"{path} is recording version {header.get('version')}; this code reads version {VERSION}")
+    if header.get("version") != 1:
+        raise ValueError(f"{path} is recording version {header.get('version')}; a single file must be version 1")
+    width, height = header["width"], header["height"]
     events = []
     for row in rows[1:]:
+        timestamp_ns = to_ns(row["t"])
         if "toggle" in row:
             if row["toggle"] not in TOGGLES:
                 raise ValueError(f"{path}: unknown toggle {row['toggle']!r}")
-            events.append(Toggle(row["t"], row["toggle"]))
+            events.append(Toggle(timestamp_ns, row["toggle"]))
         else:
-            hand = row["hand"]
-            events.append(Frame(row["t"], None if hand is None else HandFrame(tuple(Point(x, y, 0.0) for x, y in hand))))
-    return Recording(header["width"], header["height"], tuple(events))
+            events.append(Frame(v1_frame(len(events), timestamp_ns, width, height, row["hand"])))
+    return Recording(width, height, tuple(events))
+
+
+def v1_frame(frame_id, timestamp_ns, width, height, points):
+    """The raw frame for what V1 recorded: one time, and x and y of one hand's landmarks (or None)."""
+    hands = () if points is None else (HandObservation(
+        TRACK_IDS[0], timestamp_ns, None, None, 1.0, tuple(Landmark(p[0], p[1], None) for p in points), None, True),)
+    camera = CameraFrameMeta(frame_id, timestamp_ns, width, height, None, "v1-recording", True)
+    return RawSignalFrame(SCHEMA_VERSION, camera, timestamp_ns, hands, None, None, None)

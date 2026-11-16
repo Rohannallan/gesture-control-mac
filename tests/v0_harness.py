@@ -23,6 +23,7 @@ import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
 from gesture_control import config, mapping, perception, recording  # noqa: E402
+from gesture_control.signals import to_seconds  # noqa: E402
 
 FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
 DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
@@ -84,7 +85,12 @@ class Run:
 
 
 def _point(p):
-    return types.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2]) if len(p) > 2 else 0.0)
+    # MediaPipe always reports a depth; a V1 recording has none to give back.
+    return types.SimpleNamespace(x=float(p[0]), y=float(p[1]), z=float(p[2]) if len(p) > 2 and p[2] is not None else 0.0)
+
+
+def _handed(label="Right", score=0.99):
+    return [types.SimpleNamespace(category_name=label, score=score)]
 
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False):
@@ -134,6 +140,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
         def isOpened(self):
             return True
 
+        def get(self, prop):
+            return FPS
+
         def release(self):
             pass
 
@@ -144,9 +153,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             if isinstance(landmarks, BaseException):
                 raise landmarks
             if landmarks is None:
-                return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[])
+                return types.SimpleNamespace(hand_landmarks=[], hand_world_landmarks=[], handedness=[])
             points = [_point(p) for p in landmarks]
-            return types.SimpleNamespace(hand_landmarks=[points], hand_world_landmarks=[points])
+            return types.SimpleNamespace(hand_landmarks=[points], hand_world_landmarks=[points], handedness=[_handed()])
 
         def close(self):
             pass
@@ -297,7 +306,8 @@ def screen(at):
 def load_recording(name):
     """Frames from a fixture recording, as (time, landmarks-or-None) pairs."""
     take = recording.load(RECORDINGS / f"{name}.jsonl")
-    return [(e.t, None if e.hand is None else list(e.hand.image)) for e in take.events if isinstance(e, recording.Frame)]
+    return [(to_seconds(e.raw.processed_timestamp_ns), list(e.raw.hands[0].image_landmarks) if e.raw.hands else None)
+            for e in take.events if isinstance(e, recording.Frame)]
 
 
 def drop_hand(frames, start, end):

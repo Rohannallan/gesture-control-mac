@@ -10,13 +10,14 @@ import numpy as np
 from v0_harness import CLICK, DT, LOOSE, OPEN, ROOT, SCROLL, hand
 
 from gesture_control import gestures, mapping, tracking
-from gesture_control.perception import INDEX_TIP, Point
+from gesture_control.perception import INDEX_TIP
+from gesture_control.signals import Landmark
 
 W, H = 640, 480
 
 
 def points(**pose):
-    return [Point(*p) for p in hand(**pose)]
+    return [Landmark(*p) for p in hand(**pose)]
 
 
 class Recognizer(unittest.TestCase):

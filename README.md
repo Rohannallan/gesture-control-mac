@@ -161,7 +161,11 @@ camera → hand model → gesture recognition → pointer tracking → interacti
 | `gesture_control/interaction.py` | Turns gestures into move, press, release, drag and scroll commands |
 | `gesture_control/output.py` | Sends those commands to macOS; the only code that uses Quartz |
 | `gesture_control/pipeline.py` | The per-frame path shared by the live program and replay |
-| `gesture_control/recording.py`, `replay.py` | Recording hand positions and replaying them |
+| `gesture_control/signals.py` | The raw, derived and intent frames passed between the layers |
+| `gesture_control/identity.py` | Which detected hand is which |
+| `gesture_control/derive.py` | Signals computed from the raw frame alone |
+| `gesture_control/intent.py` | What the hands are taken to be doing, from named rules |
+| `gesture_control/recording.py`, `replay.py` | Recording signal sessions and replaying them |
 | `gesture_control/diagnostics.py` | Metrics and the preview overlay |
 
 ## Tests
@@ -178,7 +182,7 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
-Record a run's hand positions (never camera images) to `recordings/NAME.jsonl`:
+Record a run's measurements (never camera images) to the folder `recordings/NAME/`:
 
 ```sh
 .venv/bin/python -m gesture_control --record NAME
@@ -188,12 +192,17 @@ Replay a recording through the same gesture code the live program uses, with no 
 without touching the mouse:
 
 ```sh
-.venv/bin/python -m gesture_control.replay recordings/NAME.jsonl
-.venv/bin/python -m gesture_control.replay recordings/NAME.jsonl --events
+.venv/bin/python -m gesture_control.replay recordings/NAME
+.venv/bin/python -m gesture_control.replay recordings/NAME --events
+.venv/bin/python -m gesture_control.replay recordings/NAME --verify
 ```
 
-Recordings stay on this Mac: `recordings/*.jsonl` is git-ignored. See `recordings/README.md`
-for the file format and for how a recording becomes a regression test.
+`--verify` checks that the replay reproduces exactly what the live run recorded. Recordings
+made by V1 (`recordings/NAME.jsonl`) still replay.
+
+Recordings stay on this Mac: everything in `recordings/` is git-ignored. See
+`recordings/README.md` for the format, the marker keys, and how a recording becomes a
+regression test.
 
 Tune from recordings, not by guessing: record the gesture that misbehaves, replay it with a
 candidate value, and count the outcomes. `docs/V1_NOTES.md` lists every change made that way,
@@ -204,6 +213,8 @@ with its evidence, and what was tried and rejected.
 | File | What it is |
 |---|---|
 | `docs/V1_NOTES.md` | Behaviour changes since V0, with the measurements behind each |
+| `docs/V2_NOTES.md` | What each V2 phase did and measured, and where it departs from the V2 documents |
+| `docs/v2/` | The V2 scope, technical contract, signal schema, plans and test plan |
 | `docs/v1/` | The V1 scope, technical contract, implementation plan and test plan |
 | `docs/V1_ACCEPTANCE.md` | The V1 acceptance run: what was tested and what the recordings show |
 | `RESULTS.md` | The V0 feasibility result |
