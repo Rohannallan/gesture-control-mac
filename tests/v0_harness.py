@@ -18,7 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import gesture_v0 as g  # noqa: E402
+from gesture_control import app as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 

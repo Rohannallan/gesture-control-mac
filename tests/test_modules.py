@@ -171,7 +171,7 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(owners, ["mapping.py"])
 
     def test_v0_no_longer_carries_its_own_copy_of_the_extracted_logic(self):
-        v0 = (Path(ROOT) / "gesture_v0.py").read_text()
+        v0 = (Path(ROOT) / "gesture_control" / "app.py").read_text()
         for gone in ("class OneEuro", "def pinch_ratio", "def to_region", "PINCH_ENTER", "POINTER_FREEZE"):
             self.assertNotIn(gone, v0)
 

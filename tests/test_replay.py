@@ -62,7 +62,7 @@ class SameAsTheLiveLoop(unittest.TestCase):
         source = (Path(ROOT) / "gesture_control" / "replay.py").read_text()
         for forbidden in ("GestureRecognizer", "PointerTracker", "InteractionController", "PINCH", "Quartz", "cv2"):
             self.assertNotIn(forbidden, source)
-        app = (Path(ROOT) / "gesture_v0.py").read_text()
+        app = (Path(ROOT) / "gesture_control" / "app.py").read_text()
         self.assertIn("pipeline.step(", app)
         self.assertIn("pipeline.step(", source)
 

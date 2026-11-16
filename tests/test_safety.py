@@ -117,7 +117,7 @@ class ProgramEndsMidDrag(unittest.TestCase):
         self.assertIs(run.error, crash)  # not swallowed
 
     def test_the_release_comes_before_the_rest_of_the_cleanup(self):
-        source = (Path(h.ROOT) / "gesture_v0.py").read_text()
+        source = (Path(h.ROOT) / "gesture_control" / "app.py").read_text()
         cleanup = source[source.index("    finally:"):]
         self.assertLess(cleanup.index("pipeline.shutdown()"), cleanup.index("recorder.close()"))
         self.assertLess(cleanup.index("pipeline.shutdown()"), cleanup.index("cap.release()"))
