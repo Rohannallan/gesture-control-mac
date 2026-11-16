@@ -1,10 +1,15 @@
-# Coding Agent Rules — Gesture Control Mac V1.1
+# Coding Agent Rules — Gesture Control Mac (V1.1 and V2)
 
 These instructions are mandatory for Codex, Cursor or any other coding agent working in this repository.
 
 ## Mission
 
-Productionize the proven V0 gesture-control prototype into V1 **without regressing its validated behavior**.
+V1 productionized the proven V0 gesture-control prototype **without regressing its validated behavior**.
+V1 is accepted and frozen at the tag `v1-complete`.
+
+V2 extends it to two hands, head context, recorded signals and deterministic fusion, again
+without regressing what V1 does. The V2 documents are in `docs/v2/`; the rules that V2 adds
+are in the last section of this file. Every V1 rule below still applies.
 
 ## Before every implementation phase
 
@@ -40,9 +45,9 @@ Specifically, preserve unless measured evidence says otherwise:
 
 ## Do not rewrite in Swift
 
-V1.1 remains Python + MediaPipe + Quartz.
+V1.1 and V2 remain Python + MediaPipe + Quartz.
 
-Do not introduce Apple Vision, Swift, Electron or a Python/Swift bridge in this phase.
+Do not introduce Apple Vision, Swift, Electron or a Python/Swift bridge.
 
 ## Code quality
 
@@ -100,3 +105,66 @@ Never make tests pass by weakening assertions without documenting why the expect
 Inspect the working V0 code and recordings first.
 
 Do not invent a new behavior from the prose spec when the reference implementation already answers the question.
+
+## V2 rules
+
+These come from the V2 handoff (`docs/v2/`) and add to everything above.
+
+### Baseline protection
+
+- `v1-complete` is frozen. Do not move or rewrite the tag.
+- Where `docs/v2/V1_BASELINE.md` and the code disagree about a V1 value, the code,
+  `gesture_control/config.py` and `docs/V1_NOTES.md` are right.
+- Do not rewrite working V1 interactions wholesale, and do not change a threshold without
+  recorded evidence.
+
+### Scope
+
+- Follow `docs/v2/IMPLEMENTATION_PLAN.md`. The owner asked on 17 November 2026 for the
+  phases to be implemented together and not stopped after each one; keep one commit per
+  phase all the same, and report tests and changed files for each.
+- Out of V2: eye or gaze tracking, blink gestures, facial-expression interpretation, voice,
+  body pose, an LLM or agent layer, a learned intent or fusion model, cloud, multi-camera,
+  and external-camera or multi-monitor support as a completion requirement.
+
+### Local only
+
+- No network calls, no telemetry, no upload, no remote logs.
+
+### Data correctness
+
+- Preserve raw measurements. Never replace raw landmarks with smoothed coordinates.
+- Missing data is explicit (`None`), never a made-up number.
+- Timestamps are monotonic. Replay uses recorded timestamps, never the wall clock.
+- A confidence value is a deterministic score with a written definition, or it is absent.
+
+### Control and analysis
+
+- Analysis code never posts Quartz events. Only the output module posts system input.
+- A recorder failure never blocks or disables hand control.
+- A head-tracking failure never blocks or disables hand control.
+- Context can raise or lower confidence. It cannot create a click that the V1 click
+  geometry does not show.
+
+### Medical boundary
+
+- Do not diagnose or label a user from micro-motion. Use interaction terms: micro-motion,
+  oscillation, stability, movement variability.
+
+### Performance priority
+
+1. safety
+2. pointer latency
+3. hand perception
+4. head-context freshness
+5. diagnostics
+6. recording completeness
+
+Drop or decimate lower-priority work before adding pointer latency.
+
+### Evidence
+
+- Every fusion rule and every new stabiliser is kept only if recordings show it beats the
+  V1 baseline. A rejected idea is a valid result; write it down in `docs/experiments/`.
+- No dead code and no commented-out code.
+- If unsure whether to add an abstraction: do not add it yet.
