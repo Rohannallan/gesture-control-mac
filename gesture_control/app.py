@@ -8,6 +8,8 @@ Everything runs locally. No frame is saved or leaves the Mac.
 Run:   .venv/bin/python -m gesture_control
        .venv/bin/python -m gesture_control --record NAME   (also saves the measured signals,
                                                             never images, to recordings/NAME/)
+From any app:
+    Control+Option+Command+M  toggle mouse control. Switching it off lets go of the mouse button.
 Keys (the preview window must be focused):
     m  toggle mouse control (starts OFF: landmark-only view)
     c  toggle pinch click
@@ -29,6 +31,7 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.head import LatestHead
+from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import Drag, Move, Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import FaceLandmarker, HandLandmarker
@@ -95,6 +98,16 @@ def main(argv=None):
     last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
 
+    def toggle(name):
+        send(pipeline.toggle(name))
+        if recorder:
+            recorder.toggle(last_ns or 0, name)  # recording carries on whatever control does
+
+    def shortcut():
+        for _ in range(hotkey.pressed()):
+            toggle("control")
+            print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
+
     def send(commands):
         nonlocal sent
         for command in commands:
@@ -106,10 +119,15 @@ def main(argv=None):
                 metrics.double_clicks += command.clicks == 2
 
     print(__doc__)
+    hotkey = GlobalHotkey()
+    if not hotkey.available:
+        print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"
+              "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     try:
         while True:
             frame, stamp, seq = frames.next(seq, CAMERA_STALL_S)
+            shortcut()
             if frame is None:
                 now = time.perf_counter()
                 if now - last_frame_t >= CAMERA_GIVE_UP_S:
@@ -178,9 +196,7 @@ def main(argv=None):
             if key in (ord("q"), 27):
                 break
             elif key in TOGGLE_KEYS:
-                send(pipeline.toggle(TOGGLE_KEYS[key]))
-                if recorder:
-                    recorder.toggle(last_ns, TOGGLE_KEYS[key])
+                toggle(TOGGLE_KEYS[key])
             elif key == ord("r"):
                 metrics.reset()
             elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
@@ -191,6 +207,7 @@ def main(argv=None):
         # The one way out, whatever ended the loop: q, Ctrl-C, a stop signal, a dead camera
         # or an error. Releasing comes first so nothing below can leave a button held.
         send(pipeline.shutdown())
+        hotkey.close()
         for s, handler in previous_handlers.items():
             signal.signal(s, handler)
         if recorder:

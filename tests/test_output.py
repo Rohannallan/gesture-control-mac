@@ -79,10 +79,18 @@ class DisplayAndPermission(unittest.TestCase):
 
 
 class Boundary(unittest.TestCase):
-    def test_only_the_output_module_uses_quartz(self):
+    def sources(self):
         files = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]
-        self.assertEqual([f.name for f in files if "Quartz" in f.read_text().replace("QuartzMouseOutput", "")],
-                         ["output.py"])
+        return {f.name: f.read_text().replace("QuartzMouseOutput", "") for f in files}
+
+    def test_only_the_output_module_and_the_shortcut_listener_use_quartz(self):
+        self.assertEqual([name for name, text in self.sources().items() if "Quartz" in text], ["hotkey.py", "output.py"])
+
+    def test_only_the_output_module_creates_or_posts_events(self):
+        for name, text in self.sources().items():
+            if name != "output.py":
+                for forbidden in ("CGEventPost", "CGEventCreate"):
+                    self.assertNotIn(forbidden, text, name)
 
 
 if __name__ == "__main__":

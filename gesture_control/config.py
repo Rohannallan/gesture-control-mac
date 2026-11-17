@@ -178,3 +178,8 @@ SELECTION_SPEED = 0.5
 MOVING_PERSISTENCE = 0.8
 # How long a gesture or a deliberate movement keeps the hand counted as active.
 ACTIVE_S = 2.0
+
+# --- Global shortcut --------------------------------------------------------------------
+# The key that, with Control+Option+Command held, switches mouse control on or off from
+# any app. 46 is the M key (by position on the keyboard, as macOS numbers them).
+HOTKEY_KEYCODE = 46

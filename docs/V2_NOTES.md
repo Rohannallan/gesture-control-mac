@@ -344,3 +344,61 @@ head facing, turned away and absent.
   moving toward the screen without clicking.
 - **D, two hands:** both hands together, apart, alternating, both pinching, one still and
   one active, and crossing.
+
+## Phase 10: global toggle (17 November 2026)
+
+### What changed
+
+- `hotkey.GlobalHotkey` listens system-wide for **Control+Option+Command+M** and counts
+  presses; the control loop reads the count as each frame (or stall) arrives and toggles
+  mouse control. Switching control off goes through the same release path as the `m` key.
+- Recording is untouched by the switch: it carries on and notes the toggle.
+- The listener is a listen-only Quartz event tap on its own thread. It cannot alter or block
+  a key and it posts nothing. macOS shows such a listener every key-down; the callback
+  compares the key code and modifiers with the shortcut and keeps only a count. A test
+  checks the source has no posting, no character reading and no writing.
+- The boundary test now reads: only `output.py` and `hotkey.py` use Quartz, and only
+  `output.py` creates or posts events.
+
+### Evidence
+
+- 425 tests pass, including: off mid-drag releases exactly once and nothing more is sent;
+  off mid-press before it is a drag also releases; the shortcut is noticed while the camera
+  is stalled; recording continues; a refused listener leaves the program running.
+- On the development Mac the listener starts (`available: True`) and shuts down cleanly.
+- A live run with everything on (two hands, head, shortcut, recording) starts, stops on
+  SIGTERM with exit 0, and its recording replays with 0 differences, at Level 1 and Level 2.
+
+### Not yet verified live
+
+- **Pressing the shortcut.** No key press was sent to test it, since that would type into
+  whatever app the owner had in front. The Phase 10 gate ("works while another app is
+  focused") is the owner's to close: with another app in front, press it; press it again
+  mid-drag.
+- The shortcut also reaches the app in front, because the listener cannot swallow it. No
+  common app is known to use it.
+
+### Speed under load
+
+The last measurements were taken with the Mac heavily loaded (load average 18, a browser and
+other apps busy). `v1-complete` itself fell to 10–12 frames per second with the hand model
+at 45 ms. V2 measured 7–10. With the processor saturated the face model competes with the
+hand model; on an idle machine the two measured the same (Phase 5). If the preview shows
+`infer` rising with head tracking on, raise `HEAD_INTERVAL_S`, or remove
+`models/face_landmarker.task` to switch head tracking off.
+
+## Phase 11: acceptance — not started
+
+Acceptance needs the owner in front of the camera. `docs/v2/V2_ACCEPTANCE_TEMPLATE.md` is
+the form; `docs/V2_ACCEPTANCE.md` and the `v2-complete` tag come only after it is run.
+What is open, in the order worth doing:
+
+1. One-hand regression: point, click, double-click, drag, scroll. Should feel exactly as V1,
+   except that a scroll no longer ends in a click.
+2. `infer` and `frame->cursor` on the preview with a hand in view, against `MAX_HANDS = 1`.
+3. The shortcut, from another app, including mid-drag.
+4. Two hands: both in view, handover by lowering the owner, crossing; watch the `tracks` line.
+5. Head: turn, nod, tilt and check the signs on the `head` line.
+6. The takes for the experiments: `still_relaxed`, `still_shaky`, `small_corrections`
+   (`docs/experiments/micro_motion.md`), `reach_all` (`docs/experiments/screen_reach.md`),
+   and those for head, approach and two hands listed under Phase 9.

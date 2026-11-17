@@ -8,8 +8,20 @@ Everything runs on the Mac. No camera frame, hand position, recording or metric 
 and the program makes no network connection. Nothing is saved to disk unless you start it in
 recording mode, and then only hand positions are saved, never images.
 
-This is V1: the feasibility prototype (V0) rebuilt as a tested, modular codebase with the same
-behaviour. The prototype itself is kept at the git tag `v0-feasibility-pass`.
+This branch is V2, in progress. V1 (one hand, tagged `v1-complete`) is the accepted baseline
+and its gestures are unchanged. V2 adds: a second hand, tracked and measured while one hand
+drives the cursor; head tracking, as context only; a keyboard shortcut that works from any
+app; and a recorder that saves what was measured, what was derived from it and what the
+program made of it, so that any change can be tried on recordings first. `docs/V2_NOTES.md`
+says what is done, what was measured and what still needs testing with a person in front of
+the camera. The feasibility prototype (V0) is kept at the git tag `v0-feasibility-pass`.
+
+### Two hands
+
+The first hand in view drives the cursor and keeps it until it has been out of view for
+half a second; then the other hand, if it is in view, takes over. To hand over, lower the
+hand that has the cursor. The other hand's pinches are recognized and recorded but do
+nothing. The preview draws the driving hand in colour and the other in grey.
 
 ## Gestures
 
@@ -72,9 +84,15 @@ Quit and reopen that app after granting either one.
 .venv/bin/python -m gesture_control
 ```
 
-A preview window opens showing the camera image, the tracked hand and status lines. Mouse
-control starts **off**, so nothing moves until you press `m`. Click the preview window first:
-it has to be the focused window for the keys to work.
+A preview window opens showing the camera image, the tracked hands and status lines. Mouse
+control starts **off**, so nothing moves until you switch it on.
+
+**Control+Option+Command+M** switches mouse control on and off from any app, whatever window
+is in front. Switching it off lets go of the mouse button first. It needs the Accessibility
+permission the program already has; if macOS refuses, the program says so at start and the
+preview keys still work.
+
+The keys below work only while the preview window is focused (click it first).
 
 | Key | Action |
 |---|---|
@@ -82,6 +100,7 @@ it has to be the focused window for the keys to work.
 | `c` | Pinch click on/off (starts on) |
 | `d` | Drag mode on/off: a held pinch drags instead of clicking at once |
 | `r` | Reset the metrics |
+| `1`–`9` | While recording: mark this moment (see `recordings/README.md`) |
 | `q` / `Esc` | Quit and print a metrics summary |
 
 Taking your hand out of view always gives the mouse back.
@@ -104,14 +123,17 @@ the program, so you can see where something goes wrong:
 | `index … middle …` | The two pinch readings, next to the values they must cross to click or scroll |
 | `mode …` | What the program thinks you are doing: `point`, `PINCH`, `HOLD`, `DRAG`, `SCROLL`, `settling`, `no hand`, or a gesture being `kept` through a brief loss |
 | `pointer raw … filtered … sent` | Screen position before smoothing, after smoothing, and as last sent to macOS |
+| `tracks …` | How many hands are in view, which one has the cursor, how often it has changed hands, and each hand's left/right reading, identity confidence and mode |
+| `head …` | Head yaw, pitch and roll in degrees, a 0–1 score for facing the screen, relative distance and the age of the reading; or why there is none |
+| `intent …` | The program's confidence, 0–1, that you are engaged, selecting, clicking, scrolling or dragging. Shown and recorded; it acts on nothing |
 | `[m] … [c] … [d] …` | The three toggles |
 | `REC name: N frames` | Shown only while recording |
 
 ## Scope and limitations
 
-V1 covers one hand, the built-in camera, the primary display, and vertical scrolling. It does
-not cover external cameras, two hands, more than one display, horizontal scrolling or custom
-gestures.
+It covers the built-in camera, the primary display and vertical scrolling. It does not cover
+external cameras, more than one display, horizontal scrolling, custom gestures, two-handed
+gestures, or anything read from the eyes, the face's expression or the voice.
 
 Known limits:
 
@@ -126,8 +148,10 @@ Known limits:
 - **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the camera runs
   at 30 frames per second and a pinch must be seen on two frames.
 - **A drag held with a loose pinch can be let go and picked up again.**
-- **The preview window must stay open**, and focused when you press a key. There is no
-  background mode and no settings screen.
+- **The preview window must stay open.** There is no background mode and no settings screen.
+  Only the Control+Option+Command+M shortcut works without the preview focused.
+- **Two hands and the head are new and lightly tested.** Their rules are tested on scripted
+  data; `docs/V2_NOTES.md` lists what has not yet been tried live.
 - **A force-quit cannot be caught.** If the program is killed outright (`kill -9`) during a
   drag, one real click on the trackpad clears the held button.
 
@@ -164,7 +188,8 @@ camera → hand model → gesture recognition → pointer tracking → interacti
 | `gesture_control/tracking.py` | Which part of the hand steers the cursor, and the smoothing |
 | `gesture_control/mapping.py` | Camera image → active region → screen |
 | `gesture_control/interaction.py` | Turns gestures into move, press, release, drag and scroll commands |
-| `gesture_control/output.py` | Sends those commands to macOS; the only code that uses Quartz |
+| `gesture_control/output.py` | Sends those commands to macOS; the only code that creates or posts events |
+| `gesture_control/hotkey.py` | Listens for the Control+Option+Command+M shortcut from any app |
 | `gesture_control/pipeline.py` | The per-frame path shared by the live program and replay, and which hand owns the cursor |
 | `gesture_control/signals.py` | The raw, derived and intent frames passed between the layers |
 | `gesture_control/identity.py` | Which detected hand is which, from frame to frame |

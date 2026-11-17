@@ -99,7 +99,8 @@ def _handed(label="Right", score=0.99):
     return [types.SimpleNamespace(category_name=label, score=score)]
 
 
-def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None):
+def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
+           shortcut=(), shortcut_available=True):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -111,6 +112,8 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             A callable is called in place of a key press (to raise, or to send a signal).
     head:   a stand-in for LatestHead (called with the face model). Without one, head
             tracking is off, as it is when the face model file is missing.
+    shortcut: frame indices during which the global shortcut is pressed (once each). It is
+            noticed when the loop next looks, which is as the following frame arrives.
     """
     keys = dict(keys or {})
     if "q" not in keys.values():
@@ -153,6 +156,20 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
 
         def release(self):
             pass
+
+    class FakeHotkey:
+        available = shortcut_available
+
+        def __init__(self):
+            self.noticed = set()
+
+        def pressed(self):
+            due = {i for i in shortcut if i < cursor[1]} - self.noticed  # pressed during an earlier frame
+            self.noticed |= due
+            return len(due)
+
+        def close(self):
+            run.hotkey_closed = True
 
     class FakeLandmarker:
         def detect_for_video(self, mp_image, timestamp_ms):
@@ -217,6 +234,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
         for target, name, value in [
             (g, "time", fake_time),
             (g, "LatestFrame", FakeLatestFrame),
+            (g, "GlobalHotkey", FakeHotkey),
             (g, "draw_overlay", overlay),
             (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
