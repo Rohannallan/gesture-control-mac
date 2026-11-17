@@ -175,13 +175,14 @@ class SessionRecorder:
 
     The control loop only hands records over; a background thread turns them into JSON and
     writes them. If that thread falls behind, records are dropped and counted, so recording
-    can never hold up the cursor. If the disk fails, recording stops and control carries on.
+    can never hold up the cursor. If writing fails for any reason, recording stops, the
+    reason is kept in `error` for the preview and the manifest, and control carries on.
     """
 
     def __init__(self, folder, manifest):
         self.folder = Path(folder)
         self.frames = self.dropped = 0
-        self.error = None  # the OSError that stopped the recording, if one did
+        self.error = None  # the exception that stopped the recording, if one did
         self._manifest = manifest
         self.folder.mkdir(parents=True)
         self._write_manifest()
@@ -247,7 +248,7 @@ class SessionRecorder:
                     written += 1
                     if written % RECORDER_FLUSH_EVERY == 0:
                         signals.flush()  # so a run that is killed keeps all but its last second
-        except OSError as error:
+        except Exception as error:  # a full disk, or a record that cannot be written: recording ends, and says so
             self.error = error
 
 

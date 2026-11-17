@@ -139,7 +139,7 @@ class InteractionController:
 
         if self._down and not self._dragging:
             moved = np.linalg.norm(pos + self._drag_offset - self._press_pos)
-            self._dragging = moved >= DRAG_START_DISTANCE or now - self._press_t >= DRAG_START_S
+            self._dragging = bool(moved >= DRAG_START_DISTANCE or now - self._press_t >= DRAG_START_S)  # not a numpy bool
 
         if self.control:
             if scrolling or (pinched and not (self.drag and self._down)):

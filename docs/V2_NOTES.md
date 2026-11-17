@@ -402,3 +402,32 @@ What is open, in the order worth doing:
 6. The takes for the experiments: `still_relaxed`, `still_shaky`, `small_corrections`
    (`docs/experiments/micro_motion.md`), `reach_all` (`docs/experiments/screen_reach.md`),
    and those for head, approach and two hands listed under Phase 9.
+
+## First live take: a recorder fault, found and fixed (17 November 2026)
+
+The owner reported the pointer flickering and recorded `flicker1` (about 125 s). The
+recording holds only the first 78 s: the recorder's writing thread died there and said
+nothing, so the part the owner pointed to ("at the end") was not saved.
+
+- **Cause.** A pinch became a drag by moving 3% of the screen, not by being held 0.35 s.
+  That comparison is on a NumPy number, so `dragging` became a NumPy boolean, which JSON
+  cannot write. Every earlier drag in the take had started by time, which gives an ordinary
+  boolean. The tests had only ever recorded drags that started by time.
+- **Why it was silent.** The writer caught disk errors only. Any other error ended the
+  thread with a traceback in the terminal and nothing on the preview; 1,156 later records
+  were counted as dropped and 257 sat in the queue unwritten.
+- **Fix.** `dragging` is now always an ordinary boolean, and the writer treats any failure
+  as "recording stopped": it is shown on the preview's `REC` line and written to the manifest.
+- **Tests.** A recorded drag that starts by moving (it fails without the fix), and a record
+  the writer cannot write.
+
+What the saved 78 s do show, for the flicker question:
+
+- 29.8 frames per second, hand model 10.3 ms median with `MAX_HANDS = 2` and a hand in view:
+  the first measurement of that, and no slower than V1's one-hand figure.
+- "Left" was the owner's left hand and "Right" the right, as expected.
+- A handover from the left hand (`hand_0`) to the right (`hand_1`) at 54.7 s, after 1.6 s with
+  no hand. Three single frames where a second hand was detected; none moved the cursor.
+- No back-and-forth cursor jump anywhere: no step over 40 px that returned within two frames.
+
+So the flicker is not in the part that was saved. It has to be recorded again.

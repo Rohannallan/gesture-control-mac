@@ -1,5 +1,6 @@
 """The recorder: when it writes, what it writes, that it loads back, and that it cannot block control."""
 
+import dataclasses
 import gzip
 import json
 import tempfile
@@ -189,6 +190,20 @@ class NeverBlocksControl(unittest.TestCase):
         self.assertEqual(json.loads((self.folder / "manifest.json").read_text())["error"], "disk full")
 
 
+    def test_a_record_that_cannot_be_written_stops_the_recording_and_is_reported(self):
+        """Found live on 17 November 2026: the writer died on a value JSON could not take, and
+        said nothing. The last 47 s of a take were lost without a word on the preview."""
+        r = recording.SessionRecorder(self.folder, manifest(raw_frame(0).camera))
+        frame = raw_frame(0)
+        result = self.pipeline.step(frame)
+        r.frame(frame, dataclasses.replace(result, commands=(object(),)))  # nothing the recorder knows how to write
+        r._thread.join(2.0)
+        self.assertIsNotNone(r.error)
+        r.frame(frame, result)  # still safe to call
+        r.close()
+        self.assertIsNotNone(json.loads((self.folder / "manifest.json").read_text())["error"])
+
+
 class V1Recordings(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -279,6 +294,21 @@ class RecordingFromTheApp(unittest.TestCase):
         self.assertEqual(replay.differences(steps), [])
         sent = [c[0] for s in steps for c in recording.encode_commands(s.commands)]
         self.assertEqual(sent, [{"down": "press", "up": "release"}.get(e.kind, e.kind) for e in run.events])
+
+    def test_a_drag_that_starts_by_moving_is_recorded_to_the_end(self):
+        """The take that showed the fault: a pinch that became a drag by moving, not by being held."""
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        frames = script((5, hand(at=(0.3, 0.5), **OPEN)), (3, hand(at=(0.3, 0.5), **CLICK)),
+                        (10, lambda i: hand(at=(0.32 + 0.02 * i, 0.5), **CLICK)), (4, hand(at=(0.5, 0.5), **OPEN)))
+        folder = Path(self.dir.name) / "recordings"
+        run = h.run_v0(frames, keys={0: "m", 1: "d"}, argv=["--record", "take1"], recordings_dir=folder)
+        take = recording.load(folder / "take1")
+        self.assertEqual(len(self.frames(folder)), len(frames))
+        self.assertIsNone(take.manifest["error"])
+        self.assertTrue(any(row["dragging"] for f in self.frames(folder) for row in f.recorded["control"]))
+        self.assertEqual(replay.differences(replay.replay(take)), [])
+        self.assertEqual(run.overlays[-1][0][-1], f"REC take1: {len(frames)} frames")
 
     def test_an_existing_name_is_refused_before_the_camera_is_opened(self):
         _, folder = self.run_app(["--record", "take1"])
