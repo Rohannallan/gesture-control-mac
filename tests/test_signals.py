@@ -153,7 +153,8 @@ class IntentFollowsTheV1Gestures(unittest.TestCase):
 
     def test_a_scroll_pinch_is_scroll_intent(self):
         made = self.run_frames((3, OPEN), (3, SCROLL))[-1].intent
-        self.assertEqual((made.scroll_intent_track_id, made.scroll_confidence, made.click_intent_track_id), ("hand_0", 1.0, None))
+        self.assertEqual((made.scroll_intent_track_id, made.click_intent_track_id), ("hand_0", None))
+        self.assertAlmostEqual(made.scroll_confidence, 1 - 0.15 / config.SCROLL_EXIT, places=6)  # how firmly it is closed
 
     def test_a_held_pinch_becomes_drag_intent(self):
         results = self.run_frames((3, OPEN), (20, CLICK), drag=True)
@@ -166,9 +167,10 @@ class IntentFollowsTheV1Gestures(unittest.TestCase):
 
     def test_intent_never_touches_macos(self):
         source = (Path(ROOT) / "gesture_control" / "intent.py").read_text()
-        for forbidden in ("Quartz", "output", "Press", "Release"):
-            self.assertNotIn(forbidden, source)
-        self.assertTrue(callable(intent.interpret))
+        imports = "\n".join(line for line in source.splitlines() if line.startswith(("import ", "from ")))
+        for forbidden in ("Quartz", "output", "interaction", "tracking", "pipeline"):
+            self.assertNotIn(forbidden, imports)
+        self.assertTrue(callable(intent.Interpreter().interpret))
 
 
 if __name__ == "__main__":

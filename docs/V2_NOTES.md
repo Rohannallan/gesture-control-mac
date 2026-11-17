@@ -305,3 +305,42 @@ different causes, one example each, and no rule that is worth its cost.
 
 From here on, "replays identically to `v1-complete`" means identically apart from that one
 press and the three scroll frames after it.
+
+## Phase 9, second part: intent confidences and replay from derived signals (17 November 2026)
+
+### What changed
+
+- `intent.Interpreter` gives every confidence in the intent frame a written definition: the
+  plain average of whichever of five terms are available (`closed`, `closing`, `steady`,
+  `active`, `facing`; defined at the top of `intent.py`). A term with no data is left out.
+- A new `intent` line on the preview shows them.
+- `replay --intent` (Level 2 replay) recomputes the intent frames from the recorded derived
+  signals and control states alone and reports where they differ from the recording.
+
+### What each rule is, and its standing
+
+| Rule | Inputs | Standing |
+|---|---|---|
+| Scroll-exit protection | Index reading at the end of a scroll | **Kept, acts on control.** Evidence in `docs/experiments/scroll_exit.md` |
+| Drag release robustness | Pinch margin, brief crossings | **Rejected.** `docs/experiments/loose_drag.md` |
+| Intentional pointer motion | Directional persistence, stability radius | **Not adopted.** `docs/experiments/micro_motion.md`; needs three takes |
+| Engagement | Tracked hand, recent activity, fresh head facing | Reported only. No recording to judge it on |
+| Click and target-selection confidence | Pinch closure, hand speed, fresh head facing | Reported only. Needs Experiment B (head) |
+| Incidental-action flag | Head fully turned away, hand just entered, pinch-like reading | Reported only. Needs Experiment B |
+| Approach trend | Apparent hand size | Measured, used by no rule. Phase 6 found it weak; needs Experiment C |
+| Two-hand coordination | Distance, synchrony | Measured, used by no rule. Needs Experiment D |
+
+So the Phase 9 gate ("every retained rule has positive and negative recordings and
+before/after metrics") holds for the one rule that acts. The reported-only rules are
+candidates: they cannot affect the cursor, which tests check by comparing commands with the
+head facing, turned away and absent.
+
+### Recordings still needed (Experiments B, C, D)
+
+- **B, head context:** clicks and scrolls made while looking at the screen; the hand coming
+  in and out of view while looking away (talking to someone, reaching for a cup), marked
+  with key `9`; a few clicks made while the head is moving.
+- **C, approach:** ordinary clicks; clicks made after moving the hand toward the screen;
+  moving toward the screen without clicking.
+- **D, two hands:** both hands together, apart, alternating, both pinching, one still and
+  one active, and crossing.

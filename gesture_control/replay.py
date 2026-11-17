@@ -6,6 +6,11 @@
 
 A replay starts from the raw frames (Level 1) and recomputes everything else, on the
 recorded timestamps. Nothing is ever sent to macOS. V1 .jsonl recordings replay too.
+
+    .venv/bin/python -m gesture_control.replay recordings/my_take --intent
+
+starts instead from the recorded derived signals and control states (Level 2) and
+recomputes only the intent frames: the quick way to try a change to the intent rules.
 """
 
 import argparse
@@ -15,8 +20,9 @@ from typing import Optional
 from gesture_control.interaction import Drag, Press, Release, Scroll
 from gesture_control.mapping import Display
 from gesture_control.pipeline import Pipeline, StepResult
-from gesture_control.recording import Frame, Toggle, encode_result, load
-from gesture_control.signals import to_seconds
+from gesture_control.intent import Interpreter
+from gesture_control.recording import Frame, Toggle, decode_control, encode_result, load
+from gesture_control.signals import DerivedSignalFrame, IntentFrame, decode, encode, to_seconds
 
 # A recording that does not say what display it was made on (V1) replays on this one, so
 # the same recording gives the same positions on any Mac.
@@ -50,6 +56,23 @@ def replay(recording, display=None):
         steps.append(Step(t, result, result.commands, isinstance(event, Frame) and bool(event.raw.hands), event.recorded))
     steps.append(Step(t, None, tuple(pipeline.shutdown())))
     return steps
+
+
+def reinterpret(recording):
+    """Level 2 replay: the intent frames recomputed from the recorded derived signals and control states.
+
+    Returns (recomputed IntentFrame, recorded IntentFrame) for every recorded frame and stall.
+    """
+    interpreter, pairs = Interpreter(), []
+    for event in recording.events:
+        row = getattr(event, "recorded", None)
+        if row is None:
+            continue
+        derived = decode(DerivedSignalFrame, row["derived"])
+        recorded = decode(IntentFrame, row["intent"])
+        made = interpreter.interpret(derived.timestamp_ns, recorded.pointer_owner_track_id, decode_control(row["control"]), derived)
+        pairs.append((made, recorded))
+    return pairs
 
 
 def differences(steps):
@@ -96,8 +119,20 @@ def main(argv=None):
     parser.add_argument("--events", action="store_true", help="also list every press, release and scroll")
     parser.add_argument("--verify", action="store_true",
                         help="check that the replay reproduces what the live program recorded")
+    parser.add_argument("--intent", action="store_true",
+                        help="recompute only the intent frames, from the recorded derived signals")
     args = parser.parse_args(argv)
     recording = load(args.recording)
+    if args.intent:
+        if recording.manifest is None:
+            raise SystemExit("A V1 recording holds no derived signals to start from.")
+        pairs = reinterpret(recording)
+        changed = [(made, was) for made, was in pairs if made != was]
+        print(f"{len(pairs)} intent frames recomputed from derived signals, {len(changed)} differ from the recording")
+        for made, was in changed[:10]:
+            fields = {name: (value, encode(made)[name]) for name, value in encode(was).items() if encode(made)[name] != value}
+            print(f"{to_seconds(made.timestamp_ns):8.2f}s  " + "  ".join(f"{k}: {a} -> {b}" for k, (a, b) in fields.items()))
+        return
     steps = replay(recording)
     for label, value in summarise(steps).items():
         print(f"{label:22s} {value}")

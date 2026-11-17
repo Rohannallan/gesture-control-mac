@@ -114,7 +114,8 @@ def status_lines(metrics, result, observations, pipeline, sent, recording=None, 
     if age is not None:
         head_line += f"   age {age:4.0f} ms"
 
-    owner = result.intent.pointer_owner_track_id
+    intent = result.intent
+    owner = intent.pointer_owner_track_id
     latency = metrics.latency_ms[-1] if pipeline.control and hand.seen and metrics.latency_ms else float("nan")
     lines = [
         f"camera {metrics.camera_fps:4.1f} fps   processed {metrics.processed_fps:4.1f} fps"
@@ -129,6 +130,9 @@ def status_lines(metrics, result, observations, pipeline, sent, recording=None, 
         f"tracks {len(observations)}   owner {owner or '-'} (handovers {pipeline.transfers})   "
         + "   ".join(track(state) for state in result.hands if state.seen or state.track_id == owner),
         head_line,
+        f"intent engaged {intent.engagement_confidence:.2f}   select {intent.target_selection_confidence:.2f}"
+        f"   click {intent.click_confidence:.2f}   scroll {intent.scroll_confidence:.2f}   drag {intent.drag_confidence:.2f}"
+        + ("   SUPPRESS" if intent.suppress_incidental_action else ""),
         f"[m] control {on(pipeline.control)}   [c] click {on(pipeline.clicking)}   [d] drag {on(pipeline.drag)}"
         "   [r] reset   [q] quit",
     ]

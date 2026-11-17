@@ -11,7 +11,7 @@ from gesture_control.config import HAND_GONE_S
 from gesture_control.derive import SignalDeriver
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
-from gesture_control.intent import interpret
+from gesture_control.intent import Interpreter
 from gesture_control.interaction import InteractionController
 from gesture_control.signals import DerivedSignalFrame, IntentFrame, to_seconds
 from gesture_control.tracking import PointerTracker
@@ -99,6 +99,7 @@ class Pipeline:
         self._owner_seen_t = 0.0
         self._last_owner = None
         self._deriver = SignalDeriver()
+        self._interpreter = Interpreter()
 
     def step(self, raw):
         """Advance one camera frame."""
@@ -119,7 +120,8 @@ class Pipeline:
             states.append(HandState(track_id, track_id in seen, facts, hand.controller.holding, hand.controller.dragging,
                                     _point(hand.pointer.raw), _point(hand.pointer.filtered)))
         states = tuple(states)
-        return StepResult(timestamp_ns, states, derived, interpret(timestamp_ns, self.owner, states, derived), tuple(commands))
+        intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived)
+        return StepResult(timestamp_ns, states, derived, intent, tuple(commands))
 
     def _arbitrate(self, seen, now):
         """Decide who owns the cursor for this frame. Returns the commands a handover needs."""

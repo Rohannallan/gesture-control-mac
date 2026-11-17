@@ -202,7 +202,8 @@ without touching the mouse:
 .venv/bin/python -m gesture_control.replay recordings/NAME --verify
 ```
 
-`--verify` checks that the replay reproduces exactly what the live run recorded. Recordings
+`--verify` checks that the replay reproduces exactly what the live run recorded.
+`--intent` recomputes only the intent frames from the recorded derived signals. Recordings
 made by V1 (`recordings/NAME.jsonl`) still replay.
 
 Recordings stay on this Mac: everything in `recordings/` is git-ignored. See

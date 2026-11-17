@@ -37,9 +37,11 @@ from typing import Optional
 
 from gesture_control import config
 from gesture_control.config import RECORDER_FLUSH_EVERY, RECORDER_QUEUE_SIZE
+from gesture_control.gestures import GestureFacts
 from gesture_control.identity import TRACK_IDS
 from gesture_control.interaction import Drag, Move, Press, Release, Scroll
 from gesture_control.mapping import Display
+from gesture_control.pipeline import HandState
 from gesture_control.signals import (
     SCHEMA_VERSION,
     CameraFrameMeta,
@@ -121,6 +123,20 @@ def encode_control(hands):
         "pointer_raw": hand.pointer_raw and list(hand.pointer_raw),
         "pointer_filtered": hand.pointer_filtered and list(hand.pointer_filtered),
     } for hand in hands]
+
+
+def decode_control(rows):
+    """The reverse of encode_control: the hands' control states as the intent rules read them."""
+    def number(value):
+        return float("nan") if value is None else value
+
+    return tuple(HandState(
+        row["track_id"], row["seen"],
+        GestureFacts(number(row["index_ratio"]), number(row["middle_ratio"]), row["pinched"], row["scrolling"],
+                     row["scroll_live"], row["fingertip_steers"], row["settling"]),
+        row["holding"], row["dragging"],
+        row["pointer_raw"] and tuple(row["pointer_raw"]), row["pointer_filtered"] and tuple(row["pointer_filtered"]),
+    ) for row in rows)
 
 
 def encode_result(result):

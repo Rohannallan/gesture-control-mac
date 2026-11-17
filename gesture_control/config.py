@@ -165,3 +165,16 @@ WINDOW_FILL = 0.8
 # toward the camera, stays under 0.39 for 95% of half-second windows: turning the hand
 # changes its apparent size too, so this is a weak signal.
 APPROACH_RATE = 0.4
+
+# --- Intent -----------------------------------------------------------------------------
+# These shape the confidences in the intent frame, which are shown and recorded and act on
+# nothing. All are starting values: the head and approach experiments that would tune them
+# have not been recorded.
+# Head context older than this is ignored.
+HEAD_MAX_AGE_S = 0.5
+# A hand moving this fast (screen widths per second) or faster is not settling on a target.
+SELECTION_SPEED = 0.5
+# Directional persistence at or above this is deliberate travel, not wobble.
+MOVING_PERSISTENCE = 0.8
+# How long a gesture or a deliberate movement keeps the hand counted as active.
+ACTIVE_S = 2.0
