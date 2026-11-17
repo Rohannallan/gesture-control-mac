@@ -145,3 +145,20 @@ HEAD_INTERVAL_S = 0.06
 # angles). Starting values: no head recording exists yet to tune them on.
 HEAD_YAW_AWAY_DEG = 45.0
 HEAD_PITCH_AWAY_DEG = 35.0
+
+# --- Derived signals --------------------------------------------------------------------
+# Analysis only: nothing here moves the cursor or decides a gesture.
+# How far back the movement signals look (directional persistence, approach, two-hand
+# synchrony). Long enough to hold a deliberate movement, short enough to follow a change.
+MOTION_WINDOW_S = 0.5
+# How far back the micro-motion signals look. One second at 30 FPS gives the frequency
+# estimate steps of 1 Hz, up to the 15 Hz the frame rate can show at all.
+MICRO_WINDOW_S = 1.0
+# A window must be at least this full before anything is computed from it; otherwise the
+# signal is absent.
+WINDOW_FILL = 0.8
+# Apparent hand size growing faster than this (as a fraction per second) reads as approaching,
+# shrinking faster as receding. In the V1 recordings ordinary use, with no deliberate movement
+# toward the camera, stays under 0.39 for 95% of half-second windows: turning the hand
+# changes its apparent size too, so this is a weak signal.
+APPROACH_RATE = 0.4

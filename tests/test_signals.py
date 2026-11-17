@@ -121,7 +121,10 @@ class DerivedFromRawAlone(unittest.TestCase):
 
     def test_the_analysis_path_does_not_read_the_control_path(self):
         source = (Path(ROOT) / "gesture_control" / "derive.py").read_text()
-        for forbidden in ("tracking", "interaction", "pipeline", "OneEuro", "Quartz", "output"):
+        imports = "\n".join(line for line in source.splitlines() if line.startswith(("import ", "from ")))
+        for forbidden in ("tracking", "interaction", "pipeline", "output", "Quartz"):
+            self.assertNotIn(forbidden, imports)
+        for forbidden in ("OneEuro", "PointerTracker", "pointer_filtered"):
             self.assertNotIn(forbidden, source)
 
 

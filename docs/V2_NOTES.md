@@ -217,3 +217,50 @@ left the program in a state nobody should run.
   model, keeps it in `.error`, shows it on the preview and prints it at exit. That is what
   "head failure does not disable hand control" requires at a thread boundary; nothing is
   hidden.
+
+## Phase 6: Level 2 signal extraction (17 November 2026)
+
+### What changed
+
+`derive.py` now fills in the rest of the derived frame. It reads raw landmarks only, never
+the smoothed pointer, so it is the analysis path of `docs/v2/CONTROL_VS_ANALYSIS.md`.
+
+Per hand, from the index knuckle's position in screen fractions (the "control point"):
+
+| Signal | Definition |
+|---|---|
+| velocity, speed, direction | Change of the control point since the previous frame, per second |
+| acceleration | Change of that velocity, per second |
+| directional persistence | Net distance moved over the last 0.5 s divided by the path length: 1 for straight travel, near 0 for motion about one spot |
+| hand scale, relative distance | Wrist to middle knuckle in frame heights, and its inverse |
+| approach velocity, approaching, receding | Least-squares growth of apparent hand size over 0.5 s, as a fraction per second; the two flags are beyond ±0.4 |
+| micro-motion RMS, X and Y RMS, peak to peak | What is left of the last 1 s of control points after a straight line is fitted and removed |
+| stability radius | The distance 90% of that residual stays within |
+| dominant micro-motion frequency | Largest peak of the residual's spectrum, in steps of about 1 Hz up to 15 Hz |
+| finger extension | Fingertip farther from the wrist than the finger's middle joint |
+
+Two hands: distance apart (frame heights) and its rate, motion synchrony (cosine of the two
+net movements over 0.5 s), moving-together score, and whether both read as pinched.
+
+A window must be 80% full and hold at least 8 frames, and tracking must be unbroken (no gap
+over 0.1 s), or the signal is `None`.
+
+### Evidence
+
+- 379 tests pass. The new ones use trajectories with known answers: a still hand, small and
+  large oscillations, steady travel, travel with an oscillation on top, uneven frame times,
+  a single-frame glitch, hands closing, parting and moving together.
+- All sixteen V1 recordings still replay identically to `v1-complete`: the control path
+  does not read any of this.
+- Cost: about 0.09 ms per frame with a hand in view.
+- The approach threshold is from data: across 28,000 half-second windows of ordinary use in
+  the V1 recordings, apparent hand size changed by under 0.39 per second in 95% of them.
+
+### Findings
+
+- **Apparent hand size is a weak distance signal.** In ordinary use, with nobody moving
+  toward the camera on purpose, it still changes by more than 26% per second in a tenth of
+  all half-second windows, because turning the hand and pinching change the wrist-to-knuckle
+  distance in the image. Experiment C should expect many false "approaching" readings.
+- **The frequency estimate is coarse by construction**: one second at 30 FPS gives steps of
+  about 1 Hz and nothing above 15 Hz.

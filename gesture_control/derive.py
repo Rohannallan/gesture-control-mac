@@ -1,21 +1,82 @@
-"""Level 2: signals derived from the raw frame alone.
+"""Level 2: signals derived from the raw frames alone.
 
-Nothing here reads the control path's state, so replaying the same raw frames gives the
-same derived frames. Positions are in active-region coordinates (0..1 across the screen),
-the same units the pointer uses.
+This is the analysis path. It reads raw landmarks, never the smoothed pointer or any other
+control state, so the hand's small movements reach it untouched and replaying the same raw
+frames gives the same derived frames. It decides nothing and moves nothing.
+
+Units. A hand's control point, and everything about its movement, is in active-region
+coordinates: 0..1 across the screen, the units the pointer uses, so a stability radius can
+be compared directly with cursor movement. Rates are per second. Distances between hands
+and apparent sizes are in frame heights, which are the same in both directions.
+
+Micro-motion is what is left of the control point's path over the last MICRO_WINDOW_S once
+a straight-line movement has been taken out. These are movement measurements for
+interaction, not medical ones: a 30 FPS camera cannot show anything above 15 Hz, and one
+second of it tells frequencies apart only to the nearest 1 Hz.
 """
 
 import math
+from collections import deque
 
-from gesture_control.config import HEAD_PITCH_AWAY_DEG, HEAD_YAW_AWAY_DEG, POINTER_BASE
-from gesture_control.gestures import hand_size, pinch_ratio
+import numpy as np
+
+from gesture_control.config import (
+    APPROACH_RATE,
+    HEAD_PITCH_AWAY_DEG,
+    HEAD_YAW_AWAY_DEG,
+    MICRO_WINDOW_S,
+    MOTION_WINDOW_S,
+    PINCH_ENTER,
+    POINTER_BASE,
+    SCROLL_ENTER,
+    TRACK_FRESH_S,
+    WINDOW_FILL,
+)
+from gesture_control.gestures import distance, hand_size, pinch_ratio
 from gesture_control.mapping import to_region
-from gesture_control.perception import CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, INDEX_TIP, MIDDLE_TIP
-from gesture_control.signals import SCHEMA_VERSION, DerivedSignalFrame, HandDerivedSignals, HeadDerivedSignals
+from gesture_control.perception import CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, INDEX_TIP, MIDDLE_TIP, WRIST
+from gesture_control.signals import (
+    SCHEMA_VERSION,
+    DerivedSignalFrame,
+    HandDerivedSignals,
+    HeadDerivedSignals,
+    TwoHandDerivedSignals,
+    to_seconds,
+)
+
+# (fingertip, middle joint) of the index, middle, ring and little fingers.
+FINGERS = ((8, 6), (12, 10), (16, 14), (20, 18))
+MIN_SAMPLES = 8  # fewer points than this in a window say nothing about its shape
+
+
+class _History:
+    """One hand's recent control points, for as long as it has been followed without a break."""
+
+    def __init__(self):
+        self.samples = deque()  # (seconds, x, y, log of hand scale, x in frame heights, y in frame heights)
+        self.velocity = None
+
+    def add(self, sample):
+        if self.samples and sample[0] - self.samples[-1][0] > TRACK_FRESH_S:
+            self.samples.clear()  # the hand was out of sight: nothing before the gap describes this movement
+            self.velocity = None
+        self.samples.append(sample)
+        while sample[0] - self.samples[0][0] > max(MICRO_WINDOW_S, MOTION_WINDOW_S):
+            self.samples.popleft()
+
+    def window(self, seconds):
+        """The samples of the last `seconds` as an array, or None if that window is not full enough."""
+        now = self.samples[-1][0]
+        rows = [s for s in self.samples if now - s[0] <= seconds]
+        if len(rows) < MIN_SAMPLES or now - rows[0][0] < WINDOW_FILL * seconds:
+            return None
+        return np.array(rows)
 
 
 class SignalDeriver:
     def __init__(self):
+        self._hands = {}  # track id -> _History
+        self._apart = None  # (seconds, track ids, distance between the hands) on the last two-hand frame
         self._head = None  # the HeadDerivedSignals of the newest head observation
         self._head_seen_ns = None  # the camera time of the newest head observation, face or no face
 
@@ -23,11 +84,12 @@ class SignalDeriver:
         """The derived frame for one raw frame."""
         width, height = raw.camera.width, raw.camera.height
         hands = tuple(self._hand(hand, width, height, raw.processed_timestamp_ns) for hand in raw.hands)
+        two = self._two_hands(hands, raw.processed_timestamp_ns) if len(hands) == 2 else None
         if raw.head is not None and raw.head.source_timestamp_ns != self._head_seen_ns:
             self._head_seen_ns = raw.head.source_timestamp_ns
             self._head = head_signals(raw.head, self._head, width, height, raw.processed_timestamp_ns)
         age_ms = None if raw.head is None else (raw.camera.source_timestamp_ns - raw.head.source_timestamp_ns) / 1e6
-        return DerivedSignalFrame(SCHEMA_VERSION, raw.processed_timestamp_ns, hands, None, self._head, age_ms)
+        return DerivedSignalFrame(SCHEMA_VERSION, raw.processed_timestamp_ns, hands, two, self._head, age_ms)
 
     def no_frame(self, timestamp_ns):
         """The derived frame for a moment the camera delivered nothing."""
@@ -35,17 +97,113 @@ class SignalDeriver:
         return DerivedSignalFrame(SCHEMA_VERSION, timestamp_ns, (), None, self._head, age_ms)
 
     def _hand(self, hand, width, height, timestamp_ns):
-        landmarks = hand.image_landmarks
+        landmarks, now = hand.image_landmarks, to_seconds(timestamp_ns)
         # The index knuckle: the part of the hand the pointer is anchored to, and one a pinch barely moves.
         knuckle = landmarks[POINTER_BASE]
         point = to_region(knuckle.x, knuckle.y)
+        x, y = float(point[0]), float(point[1])
+        scale = hand_size(landmarks, width, height) / height
+        history = self._hands.setdefault(hand.track_id, _History())
+        previous, last_velocity = (history.samples[-1] if history.samples else None), history.velocity
+        history.add((now, x, y, math.log(max(scale, 1e-9)), knuckle.x * width / height, knuckle.y))
+
+        signals = {}
+        if previous is not None and history.samples[0] is not history.samples[-1] and now > previous[0]:
+            dt = now - previous[0]
+            vx, vy = (x - previous[1]) / dt, (y - previous[2]) / dt
+            speed = math.hypot(vx, vy)
+            history.velocity = (vx, vy)
+            signals.update(velocity_x=vx, velocity_y=vy, speed=speed)
+            if speed > 0.0:
+                signals.update(direction_x=vx / speed, direction_y=vy / speed)
+            if last_velocity is not None:
+                signals.update(acceleration_x=(vx - last_velocity[0]) / dt, acceleration_y=(vy - last_velocity[1]) / dt)
+        motion = history.window(MOTION_WINDOW_S)
+        if motion is not None:
+            signals["directional_persistence"] = _persistence(motion)
+            rate = _slope(motion[:, 0], motion[:, 3])  # growth of apparent size, as a fraction per second
+            signals.update(approach_velocity=rate, approaching=rate > APPROACH_RATE, receding=rate < -APPROACH_RATE)
+        micro = history.window(MICRO_WINDOW_S)
+        if micro is not None:
+            signals.update(_micro_motion(micro))
+
+        def extended(tip, joint):  # the fingertip is farther from the wrist than the finger's middle joint
+            return distance(landmarks, WRIST, tip, width, height) > distance(landmarks, WRIST, joint, width, height)
+
         return HandDerivedSignals(
             hand.track_id, timestamp_ns,
-            control_point_x=float(point[0]), control_point_y=float(point[1]),
+            control_point_x=x, control_point_y=y,
             index_pinch_ratio=pinch_ratio(landmarks, width, height, INDEX_TIP),
             middle_pinch_ratio=pinch_ratio(landmarks, width, height, MIDDLE_TIP),
-            hand_scale=hand_size(landmarks, width, height) / height,
+            index_extended=extended(*FINGERS[0]), middle_extended=extended(*FINGERS[1]),
+            ring_extended=extended(*FINGERS[2]), little_extended=extended(*FINGERS[3]),
+            hand_scale=scale, relative_distance=1.0 / max(scale, 1e-9),  # frame heights per hand: larger is farther
+            **signals,
         )
+
+    def _two_hands(self, hands, timestamp_ns):
+        a, b = hands
+        now, ids = to_seconds(timestamp_ns), (a.track_id, b.track_id)
+        last_a, last_b = self._hands[a.track_id].samples[-1], self._hands[b.track_id].samples[-1]
+        apart = math.hypot(last_a[4] - last_b[4], last_a[5] - last_b[5])
+        signals = {}
+        if self._apart is not None and self._apart[1] == ids and 0 < now - self._apart[0] <= TRACK_FRESH_S:
+            signals["inter_hand_distance_velocity"] = (apart - self._apart[2]) / (now - self._apart[0])
+        self._apart = (now, ids, apart)
+        windows = [self._hands[track_id].window(MOTION_WINDOW_S) for track_id in ids]
+        if windows[0] is not None and windows[1] is not None:
+            moved_a, moved_b = (w[-1, 1:3] - w[0, 1:3] for w in windows)  # each hand's net movement over the window
+            size_a, size_b = float(np.linalg.norm(moved_a)), float(np.linalg.norm(moved_b))
+            if size_a > 0.0 and size_b > 0.0:
+                # 1 when both moved the same way, -1 when opposite ways.
+                signals["motion_synchrony"] = float(np.dot(moved_a, moved_b) / (size_a * size_b))
+            if size_a + size_b > 0.0:
+                # 1 when both made the same movement, 0 when they made opposite ones or only one moved.
+                signals["moving_together_score"] = 1.0 - float(np.linalg.norm(moved_a - moved_b)) / (size_a + size_b)
+        return TwoHandDerivedSignals(
+            timestamp_ns, a.track_id, b.track_id, inter_hand_distance=apart,
+            simultaneous_index_pinch=a.index_pinch_ratio < PINCH_ENTER and b.index_pinch_ratio < PINCH_ENTER,
+            simultaneous_middle_pinch=a.middle_pinch_ratio < SCROLL_ENTER and b.middle_pinch_ratio < SCROLL_ENTER,
+            **signals,
+        )
+
+
+def _slope(t, values):
+    """Least-squares rate of change of `values` over times `t`."""
+    centred = t - t.mean()
+    return float((centred * (values - values.mean())).sum() / (centred * centred).sum())
+
+
+def _persistence(window):
+    """Net distance moved over path length: 1 for travel in a straight line, near 0 for motion about one spot."""
+    path = float(np.hypot(*np.diff(window[:, 1:3], axis=0).T).sum())
+    if path == 0.0:
+        return None
+    return float(np.hypot(*(window[-1, 1:3] - window[0, 1:3]))) / path
+
+
+def _micro_motion(window):
+    """What is left of a window of control points once straight-line travel is taken out."""
+    t, x, y = window[:, 0], window[:, 1], window[:, 2]
+    centred = t - t.mean()
+    residual_x = x - x.mean() - _slope(t, x) * centred
+    residual_y = y - y.mean() - _slope(t, y) * centred
+    size = np.hypot(residual_x, residual_y)
+    signals = dict(
+        micro_motion_rms=float(np.sqrt((size ** 2).mean())),
+        micro_motion_x_rms=float(np.sqrt((residual_x ** 2).mean())),
+        micro_motion_y_rms=float(np.sqrt((residual_y ** 2).mean())),
+        micro_motion_peak_to_peak=float(max(np.ptp(residual_x), np.ptp(residual_y))),  # the wider of the two axes
+        # The distance 90% of the window stayed within: a size for the hand's wobble that one stray frame cannot set.
+        stability_radius=float(np.percentile(size, 90)),
+    )
+    # The frames are not evenly spaced, so the residual is put on an even grid before its spectrum is taken.
+    grid = np.linspace(t[0], t[-1], len(t))
+    power = sum(np.abs(np.fft.rfft(np.interp(grid, t, r))) ** 2 for r in (residual_x, residual_y))[1:]
+    if power.sum() > 0.0:
+        frequencies = np.fft.rfftfreq(len(t), d=(t[-1] - t[0]) / (len(t) - 1))[1:]
+        signals["dominant_micro_motion_hz"] = float(frequencies[int(np.argmax(power))])
+    return signals
 
 
 def head_pose(transform_4x4):
