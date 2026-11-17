@@ -221,6 +221,8 @@ with its evidence, and what was tried and rejected.
 | `docs/V1_NOTES.md` | Behaviour changes since V0, with the measurements behind each |
 | `docs/V2_NOTES.md` | What each V2 phase did and measured, and where it departs from the V2 documents |
 | `docs/v2/` | The V2 scope, technical contract, signal schema, plans and test plan |
+| `docs/experiments/` | One write-up per signal experiment: hypothesis, recordings, numbers, decision |
+| `experiments/` | The scripts that produced those numbers; they read recordings and change nothing |
 | `docs/v1/` | The V1 scope, technical contract, implementation plan and test plan |
 | `docs/V1_ACCEPTANCE.md` | The V1 acceptance run: what was tested and what the recordings show |
 | `RESULTS.md` | The V0 feasibility result |

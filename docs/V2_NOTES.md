@@ -264,3 +264,26 @@ over 0.1 s), or the signal is `None`.
   distance in the image. Experiment C should expect many false "approaching" readings.
 - **The frequency estimate is coarse by construction**: one second at 30 FPS gives steps of
   about 1 Hz and nothing above 15 Hz.
+
+## Phases 7 and 8: micro-motion isolation and full-screen mapping (17 November 2026)
+
+Both phases are experiments whose gates need takes recorded for the purpose. What could be
+done with the existing recordings was done; **neither gate is closed, and neither changed
+how the cursor behaves.**
+
+- **Phase 7.** `experiments/micro_motion.py` compares the V1 One Euro filter with an adaptive
+  dead zone and a directional-persistence gate on the same raw pointer. On the 10 s of
+  still-hand data that exist, the dead zone cut cursor jitter from 2.67 to 1.90 px for 0.4 px
+  more lag; the persistence gate did no better than lowering the filter's cutoff and is
+  rejected. The dead zone is not adopted: there is no take of small deliberate corrections,
+  which is where a dead zone does harm. Full write-up and the three takes needed:
+  `docs/experiments/micro_motion.md`.
+- **Phase 8.** `experiments/screen_reach.py` measures where the pointer goes and where the
+  hand is lost. Bottom and right are reached. The top and left edges were never approached
+  in any recording, so nothing shows whether they can be. No mapping change is justified.
+  Write-up and the one take needed: `docs/experiments/screen_reach.md`. A test now checks the
+  camera-to-screen path is monotonic and continuous and reaches both edges, which any future
+  mapping must keep.
+
+The raw micro-motion is measured and recorded regardless (Phase 6), so the half of the
+Phase 7 gate that says "raw micro-motion preserved" holds.

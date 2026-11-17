@@ -55,6 +55,17 @@ class ScreenConversion(unittest.TestCase):
     def test_display_origin_is_added(self):
         self.assertEqual(self.mouse(x0=100.0, y0=50.0).to_screen((0.0, 0.0)), (100.0, 50.0))
 
+    def test_the_whole_path_from_camera_to_screen_never_reverses_and_never_jumps(self):
+        """What any future mapping must keep (docs/v2/V2_TECHNICAL_CONTRACT.md, section 14)."""
+        m = self.mouse()
+        for axis in (0, 1):
+            across = np.linspace(-0.1, 1.1, 2401)  # the camera image and a little beyond, in fine steps
+            screen = [m.to_screen(mapping.to_region(v, v))[axis] for v in across]
+            steps = np.diff(screen)
+            self.assertTrue((steps >= 0).all(), "moving the hand one way never moves the cursor back")
+            self.assertLess(steps.max(), 1.0, "a step of 1/2000 of the image never moves the cursor a whole point")
+            self.assertEqual((screen[0], screen[-1]), (0.0, (999.0, 799.0)[axis]))  # both edges are reached
+
 
 class EndToEndMapping(unittest.TestCase):
     # The knuckle sits this far below the fingertip, in region units.
