@@ -52,3 +52,32 @@ A nonlinear mapping is only worth considering if that costs too much precision i
 
 The properties any mapping must keep (corners reached, monotonic, continuous, clamped) are
 already tested for the current linear one in `tests/test_mapping.py`.
+
+## Update, 17 November 2026: the right edge fails with the hand off the image (`flicker2`)
+
+The owner reported the pointer flickering and recorded `flicker2`: 42 s, one hand, pointing
+only, with the cursor near the top-right of the screen throughout (the corner no earlier
+take had visited).
+
+| Measure | `flicker2` | Same hand, other takes |
+|---|---|---|
+| Frames where the fingertip jumps over 30 px relative to the knuckle | 333 of 1057 (32%) | 3 of 5,282 |
+| Median fingertip jump per frame, fingertip beyond 0.80 of image width | 31 px | about 1 px |
+| Hand's rightmost point, as a fraction of image width | 1.00–1.10 in every frame | 0.73–0.84 median |
+| How far the hand reaches right of the fingertip | 0.26 median | 0.15 median, 0.17–0.18 at the 90th percentile |
+
+The hand was partly outside the right of the camera image for the whole take. The hand model
+then flips between two readings of the index finger from frame to frame (fingertip left of
+the knuckle, then right of it), about 110 px apart in the image, and the cursor follows.
+Frame rate (29.5), identity (one track, confidence 1.0) and gestures (none fired) were all
+normal: this is not a two-hand or a smoothing fault.
+
+It is the fault V1 fixed for the bottom edge, on the right edge. The active region's right
+side is at 0.87. A fingertip there puts the far side of the hand at 1.02–1.05 in its usual
+pose, already outside the image.
+
+**Proposed, not yet applied:** move the right side of `ACTIVE_REGION` from 0.87 to 0.80.
+That keeps the usual pose inside the image (far side at 0.95–0.98) at the cost of 10% more
+cursor movement per centimetre of hand. To be confirmed with a `reach_all` take afterwards.
+The reach of 0.26 seen in `flicker2` is not used to size the change: it was measured with
+the hand already out of view, when the model is guessing where the hidden part is.
