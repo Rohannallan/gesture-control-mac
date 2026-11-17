@@ -125,8 +125,7 @@ Known limits:
 - **Hand leaving mid-drag.** After about a quarter of a second out of view the drag is dropped.
 - **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the camera runs
   at 30 frames per second and a pinch must be seen on two frames.
-- **A scroll can end in a click** if the index finger is still touching the thumb when the
-  middle finger lifts, and a drag held with a loose pinch can be let go and picked up again.
+- **A drag held with a loose pinch can be let go and picked up again.**
 - **The preview window must stay open**, and focused when you press a key. There is no
   background mode and no settings screen.
 - **A force-quit cannot be caught.** If the program is killed outright (`kill -9`) during a

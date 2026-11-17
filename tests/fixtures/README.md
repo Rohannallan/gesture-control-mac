@@ -22,6 +22,7 @@ tests add those.
 | `drag_window` | 9.5 s: one intentional drag held for 7.6 s |
 | `drag_hand_leaves` | 12 s: two drags, each ended by taking the hand out of the frame |
 | `hand_enters` | 4 s: the hand comes into view after 1.8 s away, reading as pinched for its first five frames |
+| `scroll_ends_index_down` | 5.5 s of the scroll acceptance take: three scroll strokes, the first ending with the index finger still on the thumb |
 
 The last six are slices of one-scenario takes recorded with `--record` on 16 November 2026
 (`hand_enters` is the opening of the pointer take).

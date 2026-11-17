@@ -101,6 +101,34 @@ class Recognizer(unittest.TestCase):
         self.assertEqual([f.scrolling for f in gone], [True] * 7 + [False] * 2)
         self.assertFalse(any(f.scroll_live or f.fingertip_steers for f in gone))
 
+    BOTH = dict(index=0.10, middle=0.15)  # scrolling with the index finger resting on the thumb too
+    INDEX_STILL_DOWN = dict(index=0.10, middle=1.2)  # the middle finger has lifted; the index has not
+
+    def test_an_index_finger_left_on_the_thumb_when_a_scroll_ends_is_not_a_click(self):
+        facts = self.feed((2, OPEN), (5, self.BOTH), (10, self.INDEX_STILL_DOWN))
+        self.assertTrue(facts[6].scrolling)
+        self.assertFalse(any(f.pinched for f in facts))
+        self.assertFalse(facts[-1].scrolling)
+
+    def test_once_the_index_finger_has_opened_it_can_click_again_at_once(self):
+        facts = self.feed((2, OPEN), (5, self.BOTH), (4, self.INDEX_STILL_DOWN), (1, OPEN), (3, CLICK))
+        self.assertEqual([f.pinched for f in facts[-4:]], [False, False, True, True])  # the usual two frames
+
+    def test_a_scroll_that_ends_with_the_index_finger_open_delays_nothing(self):
+        after_scroll = self.feed((2, OPEN), (5, SCROLL), (2, OPEN), (3, CLICK))
+        fresh = self.feed((2, OPEN), (3, CLICK))
+        self.assertEqual([f.pinched for f in after_scroll[-3:]], [f.pinched for f in fresh[-3:]])
+
+    def test_a_scroll_ended_by_losing_the_hand_also_needs_the_index_finger_to_open(self):
+        facts = self.feed((2, OPEN), (5, self.BOTH), (9, None), (6, self.INDEX_STILL_DOWN), (1, OPEN), (3, CLICK))
+        self.assertFalse(any(f.pinched for f in facts[:-2]))
+        self.assertTrue(facts[-1].pinched)
+
+    def test_an_index_reading_between_the_two_thresholds_does_not_count_as_open(self):
+        nearly = dict(index=0.25, middle=1.2)  # above the click threshold, below the release one
+        facts = self.feed((2, OPEN), (5, self.BOTH), (3, nearly), (4, self.INDEX_STILL_DOWN))
+        self.assertFalse(any(f.pinched for f in facts))
+
     def test_a_pinch_has_to_be_confirmed_again_after_the_hand_was_lost(self):
         facts = self.feed((2, OPEN), (1, CLICK), (1, None), (1, CLICK))
         self.assertFalse(facts[-1].pinched)  # one frame before the loss does not carry over

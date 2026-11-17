@@ -182,6 +182,17 @@ class Replay(unittest.TestCase):
         self.assertEqual([s > 0 for s in strokes], [True, True, False, False, False])
         self.assertTrue(all(abs(s) > 1500 for s in strokes), strokes)
 
+    def test_scroll_ending_with_the_index_finger_down(self):
+        """Three scroll strokes. The first ends with the index finger still on the thumb as the middle finger lifts.
+
+        V1 clicked there, 0.07 s after the scroll. The index finger never opened in between, so
+        it is not a click (docs/experiments/scroll_exit.md).
+        """
+        run = self.check("scroll_not_click__scroll_ends_index_down", live(load_recording("scroll_ends_index_down")))
+        self.assertEqual(run.of("down", "up", "drag"), [])
+        self.assertEqual(run.episodes("PINCHED"), 0)
+        self.assertEqual(run.episodes("SCROLL"), 3)
+
     def test_intentional_drag(self):
         """One 7.6 s drag that carries the cursor a quarter of the screen and back: one press, one release."""
         run = self.check("drag__drag_window", live(load_recording("drag_window"), setup="md"))

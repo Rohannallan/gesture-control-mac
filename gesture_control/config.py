@@ -85,6 +85,9 @@ SCROLL_GRACE_S = 0.25
 # samples (0.62), so a held scroll is not cut short.
 SCROLL_OPEN = 0.75
 GESTURE_FRAMES = 2  # consecutive frames a pinch must hold before it counts
+# After a scroll that ended with the index reading at or below PINCH_EXIT, a click pinch cannot
+# start until the index reading has been above PINCH_EXIT: a finger that rested on the thumb
+# during the scroll is not a new click. No value of its own (docs/experiments/scroll_exit.md).
 
 # A hand coming into view is half visible and moving fast, and for its first frames it can
 # read as pinched: recorded entries show both ratios at 0.15-0.30, which started scrolls

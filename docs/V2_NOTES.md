@@ -287,3 +287,21 @@ how the cursor behaves.**
 
 The raw micro-motion is measured and recorded regardless (Phase 6), so the half of the
 Phase 7 gate that says "raw micro-motion preserved" holds.
+
+## Phase 9, first part: the scroll-exit rule (17 November 2026)
+
+**The one deliberate change to V1 gesture behaviour in V2 so far.** After a scroll that ends
+with the index finger on the thumb, a click cannot start until the index finger has been
+seen open (`GestureRecognizer`, using the existing `PINCH_EXIT`).
+
+Evidence, in `docs/experiments/scroll_exit.md`: across all sixteen V1 recordings it removes
+1 of 363 presses, the known false click at 81.33 s of `accept_scroll`, and leaves every
+other press and release identical to the frame, including all four deliberate clicks made
+within 1.5 s of a scroll. A 5.5 s slice of that take is now a regression fixture. The twenty
+earlier baselines are unchanged.
+
+Not changed: loose drags. `docs/experiments/loose_drag.md` finds three faults with three
+different causes, one example each, and no rule that is worth its cost.
+
+From here on, "replays identically to `v1-complete`" means identically apart from that one
+press and the three scroll frames after it.
