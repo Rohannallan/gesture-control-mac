@@ -76,8 +76,24 @@ It is the fault V1 fixed for the bottom edge, on the right edge. The active regi
 side is at 0.87. A fingertip there puts the far side of the hand at 1.02–1.05 in its usual
 pose, already outside the image.
 
-**Proposed, not yet applied:** move the right side of `ACTIVE_REGION` from 0.87 to 0.80.
+**Applied on 17 November 2026, with the owner's go-ahead:** the right side of `ACTIVE_REGION` moved from 0.87 to 0.80.
 That keeps the usual pose inside the image (far side at 0.95–0.98) at the cost of 10% more
 cursor movement per centimetre of hand. To be confirmed with a `reach_all` take afterwards.
 The reach of 0.26 seen in `flicker2` is not used to size the change: it was measured with
 the hand already out of view, when the model is guessing where the hidden part is.
+
+### What the change did to the recordings
+
+- All sixteen V1 recordings: the same 362 presses and releases at the same times. Scroll
+  totals differ by 2–3 px in two takes (of 1,014 and 1,362): the smoothing filter's speed
+  estimate includes sideways movement, which is now 10% larger.
+- All 21 baselines regenerated. Compared with the old ones: every gesture state, every
+  button event and the frame of every cursor event is identical. Cursor positions moved by up
+  to 88 px sideways on the 1000-point test display and under 1 px vertically; scroll totals
+  moved by at most 1 px.
+
+### Still to confirm live
+
+The `reach_all` take described above: the right side should now be steady, and the left
+side must still reach. If the top-right corner still flickers, the hand reaches further
+right in that pose than in the others, and the 0.26 measured in `flicker2` was real.

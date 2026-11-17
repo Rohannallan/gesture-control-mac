@@ -15,7 +15,7 @@ from gesture_control import mapping, output
 class ActiveRegion(unittest.TestCase):
     def test_region_stops_short_of_the_bottom_and_right_of_the_frame(self):
         # Room for the rest of the hand, which hangs below and to the right of the index fingertip.
-        self.assertEqual(config.ACTIVE_REGION, (0.075, 0.075, 0.87, 0.72))
+        self.assertEqual(config.ACTIVE_REGION, (0.075, 0.075, 0.80, 0.72))
 
     def test_region_centre_maps_to_the_middle(self):
         left, top, right, bottom = config.ACTIVE_REGION

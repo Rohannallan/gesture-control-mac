@@ -431,3 +431,13 @@ What the saved 78 s do show, for the flicker question:
 - No back-and-forth cursor jump anywhere: no step over 40 px that returned within two frames.
 
 So the flicker is not in the part that was saved. It has to be recorded again.
+
+## The active region's right side moved in: 0.87 to 0.80 (17 November 2026)
+
+The second deliberate behaviour change in V2, made with the owner's go-ahead after the
+`flicker2` take. With the cursor at the right of the screen the far side of the hand was
+outside the camera image, and the hand model flipped between two readings of the index
+finger from frame to frame. Evidence, sizing and the before/after comparison are in
+`docs/experiments/screen_reach.md`. Cost: 10% more cursor movement per centimetre of hand,
+sideways only. Gestures are unchanged on every recording. To undo: `git revert` this commit.
+This is the Phase 8 change; its gate still needs the owner's `reach_all` take.

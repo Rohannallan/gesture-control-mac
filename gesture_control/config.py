@@ -37,11 +37,16 @@ HANDEDNESS_CONFIDENT = 0.8
 # Normalized (left, top, right, bottom). Smaller region = less arm travel,
 # but more amplified jitter.
 # It stops well short of the bottom and right of the image because the rest of the hand
-# hangs below the index fingertip (by 0.28 of the image height, median) and to its right
-# (0.13 of the width). With the region reaching 0.925 on those sides, the hand was partly
-# out of view whenever the pointer was near the bottom of the screen, and the hand model
-# lost it about 23 times a minute there; with these values, about once a minute.
-ACTIVE_REGION = (0.075, 0.075, 0.87, 0.72)
+# hangs below the index fingertip (by 0.28 of the image height, median) and reaches to its
+# right (0.15 of the width, median; 0.18 for a tenth of frames). With the region reaching
+# 0.925 at the bottom, the hand was partly out of view whenever the pointer was near the
+# bottom of the screen, and the hand model lost it about 23 times a minute there; at 0.72,
+# about once a minute. With it reaching 0.87 on the right, the far side of the hand was past
+# the edge of the image at the right of the screen, and the hand model flipped between two
+# readings of the index finger: the fingertip jumped over 30 px in a third of frames there,
+# against 3 frames in 5,000 with the hand in view (docs/experiments/screen_reach.md). At
+# 0.80 the far side of the hand is at 0.95-0.98.
+ACTIVE_REGION = (0.075, 0.075, 0.80, 0.72)
 
 # --- Pointer anchor ---------------------------------------------------------------------
 # The cursor follows the index fingertip (8) while the hand is open. Pinching

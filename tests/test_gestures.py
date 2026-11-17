@@ -18,7 +18,7 @@ class BaselineTuning(unittest.TestCase):
 
     def test_values(self):
         expected = {
-            "ACTIVE_REGION": (0.075, 0.075, 0.87, 0.72),
+            "ACTIVE_REGION": (0.075, 0.075, 0.80, 0.72),
             "SMOOTH_MIN_CUTOFF": 2.5,
             "SMOOTH_BETA": 20.0,
             "PINCH_ENTER": 0.22,
