@@ -51,16 +51,31 @@ class Scroll:
     pixels: int  # vertical; positive moves the page content down
 
 
+@dataclass(frozen=True)
+class HandControlPermissions:
+    """What one hand's gestures are allowed to send to macOS. Recognition never depends on it."""
+
+    can_move_pointer: bool
+    can_click: bool
+    can_drag: bool
+    can_scroll: bool
+
+
+NO_PERMISSIONS = HandControlPermissions(False, False, False, False)  # mouse control is off
+OWNER_PERMISSIONS = HandControlPermissions(True, True, True, True)  # the hand that drives the cursor
+SECONDARY_PERMISSIONS = HandControlPermissions(False, False, False, True)  # the other hand: scroll only
+
+
 class InteractionController:
     """Turns "what the hand is doing" into input commands, one frame at a time.
 
     Positions coming in are region coordinates (0..1, unclamped); commands going out
-    carry screen points on `display`.
+    carry screen points on `display`. Which commands may go out is set by `permissions`.
     """
 
     def __init__(self, display):
         self.display = display
-        self.control = False  # commands are only produced while this is on
+        self.permissions = NO_PERMISSIONS
         self.clicking = True
         self.drag = False  # pinch-hold drags instead of clicking at once
         self._pinched = self._scrolling = False
@@ -72,6 +87,15 @@ class InteractionController:
         self._drag_offset = np.zeros(2)
         self._last_click_t, self._last_click_pos = -1e9, np.zeros(2)
         self._scroll_last = self._scroll_rem = 0.0
+
+    @property
+    def control(self):
+        """Whether this hand drives the cursor."""
+        return self.permissions.can_move_pointer
+
+    @control.setter
+    def control(self, on):
+        self.permissions = OWNER_PERMISSIONS if on else NO_PERMISSIONS
 
     @property
     def holding(self):
@@ -105,7 +129,7 @@ class InteractionController:
             self._frozen = anchor
 
         if pinched and not was:
-            if self.control and self.clicking:
+            if self.permissions.can_click and self.clicking:
                 double = (now - self._last_click_t <= DOUBLE_PINCH_S
                           and np.linalg.norm(anchor - self._last_click_pos) <= DOUBLE_PINCH_RADIUS)
                 if double:
@@ -117,7 +141,7 @@ class InteractionController:
                 out.append(self._move(spos))
                 out += self._press(spos, 2 if double else 1)
                 self._press_t, self._press_pos = now, anchor
-                if not self.drag:
+                if not (self.drag and self.permissions.can_drag):
                     out += self._release(spos)
             self._drag_offset = anchor - pos
         elif was and not pinched:
@@ -131,7 +155,7 @@ class InteractionController:
             self._scroll_last = pos[1]
             step = int(self._scroll_rem)  # carry the sub-pixel remainder
             self._scroll_rem -= step
-            if step and self.control:
+            if step and self.permissions.can_scroll:
                 out.append(Scroll(step))
         elif was_scrolling and not scrolling:
             self._frozen = None
@@ -141,7 +165,7 @@ class InteractionController:
             moved = np.linalg.norm(pos + self._drag_offset - self._press_pos)
             self._dragging = bool(moved >= DRAG_START_DISTANCE or now - self._press_t >= DRAG_START_S)  # not a numpy bool
 
-        if self.control:
+        if self.permissions.can_move_pointer:
             if scrolling or (pinched and not (self.drag and self._down)):
                 target = self._frozen  # hold still during a click pinch or a scroll
             elif pinched:
@@ -164,10 +188,14 @@ class InteractionController:
         return self.set_control(not self.control)
 
     def set_control(self, on):
-        """Turn command output on or off. Turning it either way lets go of a held button first."""
-        if on == self.control:
+        """Make this hand the one that drives the cursor, or take all output from it."""
+        return self.set_permissions(OWNER_PERMISSIONS if on else NO_PERMISSIONS)
+
+    def set_permissions(self, permissions):
+        """Change what this hand may send. Any change lets go of a held button first."""
+        if permissions == self.permissions:
             return []
-        self.control = on
+        self.permissions = permissions
         return self._release_in_place()
 
     def toggle_clicking(self):

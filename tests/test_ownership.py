@@ -50,17 +50,12 @@ class Acquiring(unittest.TestCase):
 
 
 class TheOtherHand(unittest.TestCase):
-    def test_its_pinch_is_measured_but_does_nothing(self):
+    def test_its_click_pinch_is_measured_but_does_nothing(self):
         run = live(script((5, right_only()), (5, both()), (10, both(left=CLICK)), (5, both())), setup="md")
         self.assertEqual(run.of("down", "up", "scroll"), [])
         measured = [r.hands[1].facts.pinched for r in run.results[run.offset:]]
         self.assertEqual(measured, [False] * 11 + [True] * 9 + [False] * 5)
         self.assertEqual(set(run.states[run.offset:]), {"open"})  # the owner's state is what is shown
-
-    def test_its_scroll_pinch_does_nothing(self):
-        run = live(script((5, right_only()), (10, lambda i: both(left=SCROLL, left_at=(0.25, 0.3 + 0.03 * i))), (3, both())))
-        self.assertEqual(run.of("scroll"), [])
-        self.assertTrue(run.results[-4].hands[1].facts.scrolling)
 
     def test_both_pinching_presses_the_button_once(self):
         run = live(script((5, right_only()), (5, both()), (20, both(right=CLICK, left=CLICK)), (5, both())), setup="md")

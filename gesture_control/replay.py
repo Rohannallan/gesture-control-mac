@@ -70,7 +70,8 @@ def reinterpret(recording):
             continue
         derived = decode(DerivedSignalFrame, row["derived"])
         recorded = decode(IntentFrame, row["intent"])
-        made = interpreter.interpret(derived.timestamp_ns, recorded.pointer_owner_track_id, decode_control(row["control"]), derived)
+        made = interpreter.interpret(derived.timestamp_ns, recorded.pointer_owner_track_id, decode_control(row["control"]),
+                                     derived, recorded.active_scroll_source_track_id)
         pairs.append((made, recorded))
     return pairs
 
@@ -84,6 +85,8 @@ def differences(steps):
     for step in steps:
         if step.recorded is not None:
             replayed = encode_result(step.result)
+            # A recording made before a field was added to the intent frame is not wrong for lacking it.
+            replayed["intent"] = {name: value for name, value in replayed["intent"].items() if name in step.recorded["intent"]}
             found += [(step.t, part, replayed[part], step.recorded[part])
                       for part in replayed if replayed[part] != step.recorded[part]]
     return found

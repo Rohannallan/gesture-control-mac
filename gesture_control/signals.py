@@ -194,6 +194,10 @@ class IntentFrame:
 
     suppress_incidental_action: bool
 
+    # The one hand whose scroll is being sent to macOS, owner or not. Absent from recordings
+    # made before the second hand could scroll.
+    active_scroll_source_track_id: Optional[str] = None
+
 
 # --- JSON form --------------------------------------------------------------------------
 def encode(value):

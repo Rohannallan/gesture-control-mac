@@ -127,7 +127,8 @@ def status_lines(metrics, result, observations, pipeline, sent, recording=None, 
         f"mode {mode(facts, hand.seen, hand.holding, hand.dragging)}"
         f"   clicks {metrics.clicks} (double {metrics.double_clicks})",
         f"pointer raw {at(screen(hand.pointer_raw))}  filtered {at(screen(hand.pointer_filtered))}  sent {at(sent)}",
-        f"tracks {len(observations)}   owner {owner or '-'} (handovers {pipeline.transfers})   "
+        f"tracks {len(observations)}   owner {owner or '-'} (handovers {pipeline.transfers})"
+        f"   scroll by {intent.active_scroll_source_track_id or '-'} (second hand {pipeline.secondary_scrolls})   "
         + "   ".join(track(state) for state in result.hands if state.seen or state.track_id == owner),
         head_line,
         f"intent engaged {intent.engagement_confidence:.2f}   select {intent.target_selection_confidence:.2f}"

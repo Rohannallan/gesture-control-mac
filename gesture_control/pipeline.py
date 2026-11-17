@@ -12,7 +12,13 @@ from gesture_control.derive import SignalDeriver
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
 from gesture_control.intent import Interpreter
-from gesture_control.interaction import InteractionController
+from gesture_control.interaction import (
+    NO_PERMISSIONS,
+    OWNER_PERMISSIONS,
+    SECONDARY_PERMISSIONS,
+    InteractionController,
+    Scroll,
+)
 from gesture_control.signals import DerivedSignalFrame, IntentFrame, to_seconds
 from gesture_control.tracking import PointerTracker
 
@@ -79,13 +85,19 @@ class Pipeline:
     """Both hands' paths, and the rule for which one hand drives the one cursor.
 
     Each track has its own recognizer, pointer and controller, so nothing about one hand's
-    gesture can leak into the other's. Only the owner's controller is switched on; the other
-    hand is measured in full and sends nothing.
+    gesture can leak into the other's. What each may send is set by its permissions: the
+    owner moves the cursor, clicks, drags and scrolls; the other hand can only scroll.
 
     Ownership: a hand takes the cursor when no hand has it. It keeps it for as long as it is
     in view, and through any absence short enough to be a tracking flicker (HAND_GONE_S).
-    Only then, with its controller switched off and so nothing held, can the other hand take
-    over. Which hand MediaPipe happens to list first never matters.
+    Only then, with its permissions withdrawn and so nothing held, can the other hand take
+    over, and not in the middle of a scroll of its own: a hand does not change role
+    mid-gesture. Scrolling never takes the cursor. Which hand MediaPipe happens to list
+    first never matters.
+
+    Scrolling: only one hand's scroll is sent at a time, never the two added together. The
+    hand that starts keeps it until its scroll ends. When both start on the same frame the
+    owner has it.
     """
 
     def __init__(self, display):
@@ -93,11 +105,14 @@ class Pipeline:
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
         self.transfers = 0  # times the cursor passed from one hand to the other
+        self.scroll_source = None  # the track whose scroll is being sent to macOS
+        self.secondary_scrolls = 0  # times the hand without the cursor became the scroll source
         self.control = False  # the user's switches; commands are only produced while control is on
         self.clicking = True
         self.drag = False  # pinch-hold drags instead of clicking at once
         self._owner_seen_t = 0.0
         self._last_owner = None
+        self._scrolling = set()  # the tracks that were scrolling after the last frame
         self._deriver = SignalDeriver()
         self._interpreter = Interpreter()
 
@@ -113,15 +128,26 @@ class Pipeline:
 
     def _advance(self, timestamp_ns, seen, width, height, derived):
         now = to_seconds(timestamp_ns)
-        states, commands = [], self._arbitrate(seen, now)
+        states, commands, sent_by = [], self._arbitrate(seen, now), {}
         for track_id, hand in self.hands.items():
-            facts, sent = hand.step(seen.get(track_id), width, height, now)
-            commands += sent
+            facts, sent_by[track_id] = hand.step(seen.get(track_id), width, height, now)
             states.append(HandState(track_id, track_id in seen, facts, hand.controller.holding, hand.controller.dragging,
                                     _point(hand.pointer.raw), _point(hand.pointer.filtered)))
         states = tuple(states)
-        intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived)
+        self._scrolling = {state.track_id for state in states if state.facts.scrolling}
+        self._choose_scroll_source()
+        for track_id, sent in sent_by.items():
+            commands += [c for c in sent if track_id == self.scroll_source or not isinstance(c, Scroll)]
+        intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived, self.scroll_source)
         return StepResult(timestamp_ns, states, derived, intent, tuple(commands))
+
+    def _choose_scroll_source(self):
+        """Keep the hand that is scrolling as the source until it stops; then the owner first, the other second."""
+        allowed = [track_id for track_id in sorted(self._scrolling, key=lambda t: (t != self.owner, t))
+                   if self.hands[track_id].controller.permissions.can_scroll]
+        if self.scroll_source not in allowed:
+            self.scroll_source = allowed[0] if allowed else None
+            self.secondary_scrolls += self.scroll_source not in (None, self.owner)
 
     def _arbitrate(self, seen, now):
         """Decide who owns the cursor for this frame. Returns the commands a handover needs."""
@@ -129,28 +155,32 @@ class Pipeline:
         if self.owner in seen:
             self._owner_seen_t = now
         elif self.owner is not None and now - self._owner_seen_t > HAND_GONE_S:
-            # Gone for good. Switching its controller off lets go of anything it could still hold.
-            commands += self.hands[self.owner].controller.set_control(False)
-            self.owner = None
+            self.owner = None  # gone for good
+            commands += self._grant()  # withdrawing its permissions lets go of anything it could still hold
         if self.owner is None:
-            self.owner = next((track_id for track_id in TRACK_IDS if track_id in seen), None)
+            # A hand in the middle of its own scroll waits until that scroll is over.
+            self.owner = next((t for t in TRACK_IDS if t in seen and t not in self._scrolling), None)
             if self.owner is not None:
                 self._owner_seen_t = now
                 self.transfers += self._last_owner not in (None, self.owner)
                 self._last_owner = self.owner
-                commands += self.hands[self.owner].controller.set_control(self.control)
+                commands += self._grant()
+        return commands
+
+    def _grant(self):
+        """Give every hand the permissions of its present role. Returns the releases that needs."""
+        commands = []
+        for track_id, hand in self.hands.items():
+            role = NO_PERMISSIONS if not self.control else OWNER_PERMISSIONS if track_id == self.owner else SECONDARY_PERMISSIONS
+            commands += hand.controller.set_permissions(role)
         return commands
 
     def toggle(self, name):
         """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""
         setattr(self, name, not getattr(self, name))
-        commands = []
-        for track_id, hand in self.hands.items():
-            if name == "control":
-                commands += hand.controller.set_control(self.control and track_id == self.owner)
-            else:
-                commands += getattr(hand.controller, f"toggle_{name}")()
-        return commands
+        if name == "control":
+            return self._grant()
+        return [command for hand in self.hands.values() for command in getattr(hand.controller, f"toggle_{name}")()]
 
     def shutdown(self):
         """Leave no button held, whichever hand held it. Safe to call any number of times."""

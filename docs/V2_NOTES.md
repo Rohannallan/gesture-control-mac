@@ -441,3 +441,81 @@ finger from frame to frame. Evidence, sizing and the before/after comparison are
 `docs/experiments/screen_reach.md`. Cost: 10% more cursor movement per centimetre of hand,
 sideways only. Gestures are unchanged on every recording. To undo: `git revert` this commit.
 This is the Phase 8 change; its gate still needs the owner's `reach_all` take.
+
+## Second-hand scrolling (17 November 2026)
+
+A change the owner specified after trying V2 ("V2 Patch: Secondary-Hand Concurrent
+Scrolling", given in conversation). The state before it is tagged
+`v2-before-second-hand-scroll`.
+
+### The rule
+
+| | Hand with the cursor | Other hand |
+|---|---|---|
+| Move, click, double-click, drag | yes | no |
+| Scroll | yes | **yes** |
+| Recognized and recorded | yes | yes |
+
+### How
+
+- `interaction.HandControlPermissions` (`can_move_pointer`, `can_click`, `can_drag`,
+  `can_scroll`) with three fixed values: owner, secondary, and none (mouse control off). The
+  controller's four output points each ask the one permission that covers them. Nothing in
+  recognition reads permissions, and there is still one scroll implementation: both hands
+  run the same `GestureRecognizer` and `InteractionController`.
+- `Pipeline._grant` gives every hand the permissions of its role whenever ownership or the
+  control switch changes. Any change of permissions releases a held button first.
+- `Pipeline._choose_scroll_source`: one hand's scroll is sent at a time. The hand that is
+  the source stays the source until its scroll ends (including through its grace period);
+  with no source, the owner is taken first and the other hand second. Scroll commands from
+  any other hand are dropped, never added.
+- A hand does not take the cursor in the middle of its own scroll. If the owner leaves while
+  the other hand is scrolling, the owner times out and releases as before, the scroll
+  carries on with no owner, and the scrolling hand takes the cursor when its scroll ends.
+- The intent frame has `active_scroll_source_track_id`; `scroll_intent_track_id` now names
+  that hand. The preview's `tracks` line shows `scroll by hand_1 (second hand N)`.
+
+### Decisions the specification left open
+
+- **Sections 8 and 9 disagree** on whether the owner can take a scroll the other hand has
+  already started. The specification's own recommendation is followed: it cannot.
+- **Owner drag with second-hand scroll is allowed**, as specified, and untested against
+  real apps.
+- **No candidate-action layer was added.** The specification allows extending the existing
+  gating, and the controller already had exactly four places where output is decided.
+- **The new intent field is optional**, so recordings made before it still load, and
+  `--verify` ignores a field a recording never had.
+
+### Evidence
+
+- 455 tests pass; 28 are new (`tests/test_second_hand_scroll.py`): permissions; second-hand
+  scroll with the cursor still moving; identical scroll distance to the owner's for the same
+  movement; roles independent of left and right; both scrolling (one stream, not doubled);
+  the source lock, including through a blurred frame; second-hand click and drag suppressed;
+  owner clicks identical while the other hand scrolls; owner drag with second-hand scroll;
+  each hand vanishing; the post-scroll click guard surviving a change of owner; and a
+  recorded two-hand session replaying with 0 differences at Level 1 and Level 2.
+- The one test that asserted the old rule ("its scroll pinch does nothing") was removed and
+  replaced by those.
+- All sixteen V1 recordings replay identically to before the change, the 21 baselines are
+  untouched, and the owner's `reach_all` take verifies with 0 differences.
+- No new model, thread, frame copy or recognizer. The pipeline step costs about 0.1–0.2 ms
+  per frame before and after.
+
+### Known risk, to be measured live
+
+A second hand resting in view can now scroll. A relaxed, half-curled hand often has the
+thumb near the middle finger, which is the scroll pinch. The existing protections apply
+(two confirming frames, the half-second settle on coming into view, no scroll without
+vertical movement), but no recording says how often it will happen. The specification's
+"secondary scroll false activations" metric is the thing to watch.
+
+### Still needs the owner
+
+The nine live tests and six recordings (A–F) of the specification. All are covered by
+scripted two-hand sessions for now; none has been tried with real hands.
+
+### To undo
+
+`git revert <this commit>`, or `git checkout v2-before-second-hand-scroll` to look at the
+state before it.

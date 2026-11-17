@@ -34,11 +34,12 @@ class Interpreter:
     def __init__(self):
         self._active_t = float("-inf")  # when the owner last gestured or travelled on purpose
 
-    def interpret(self, timestamp_ns, owner, hands, derived):
+    def interpret(self, timestamp_ns, owner, hands, derived, scroll_source=None):
         """The intent frame for one moment.
 
         owner: the track that drives the cursor, or None. hands: every track's HandState.
-        derived: the Level 2 frame of the same moment.
+        derived: the Level 2 frame of the same moment. scroll_source: the track whose scroll
+        is being sent to macOS, which may be the hand that does not own the cursor.
         """
         now = to_seconds(timestamp_ns)
         state = next((hand for hand in hands if hand.track_id == owner), None)
@@ -54,6 +55,10 @@ class Interpreter:
 
         index = None if signals is None else signals.index_pinch_ratio
         middle = None if signals is None else signals.middle_pinch_ratio
+        # The scroll that counts is the one being sent; with control off none is, and the owner's is reported.
+        scroller = scroll_source if scroll_source is not None else owner if scrolling else None
+        scroller_signals = next((hand for hand in derived.hands if hand.track_id == scroller), None)
+        scroller_middle = None if scroller_signals is None else scroller_signals.middle_pinch_ratio
         steady = None if signals is None or signals.speed is None else 1.0 - min(1.0, signals.speed / SELECTION_SPEED)
         travelling = (signals is not None and signals.directional_persistence is not None
                       and signals.directional_persistence >= MOVING_PERSISTENCE and signals.speed)
@@ -77,12 +82,13 @@ class Interpreter:
             pointing_track_id=owner if engaged and state.seen and not (state.facts.pinched or scrolling) else None,
             click_intent_track_id=owner if clicking else None,
             click_confidence=_average(_closed(index, PINCH_EXIT), steady, facing) if clicking else 0.0,
-            scroll_intent_track_id=owner if scrolling else None,
-            scroll_confidence=_average(_closed(middle, SCROLL_EXIT), facing) if scrolling else 0.0,
+            scroll_intent_track_id=scroller,
+            scroll_confidence=_average(_closed(scroller_middle, SCROLL_EXIT), facing) if scroller is not None else 0.0,
             drag_intent_track_id=owner if dragging else None,
             drag_confidence=_average(_closed(index, PINCH_EXIT), facing) if dragging else 0.0,
             target_selection_confidence=_average(closing, steady, facing) if forming else 0.0,
             suppress_incidental_action=incidental,
+            active_scroll_source_track_id=scroll_source,
         )
 
 

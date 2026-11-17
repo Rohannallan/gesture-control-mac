@@ -20,8 +20,17 @@ the camera. The feasibility prototype (V0) is kept at the git tag `v0-feasibilit
 
 The first hand in view drives the cursor and keeps it until it has been out of view for
 half a second; then the other hand, if it is in view, takes over. To hand over, lower the
-hand that has the cursor. The other hand's pinches are recognized and recorded but do
-nothing. The preview draws the driving hand in colour and the other in grey.
+hand that has the cursor. The preview draws the driving hand in colour and the other in grey.
+
+| | Hand with the cursor | Other hand |
+|---|---|---|
+| Move the cursor, click, double-click, drag | Yes | No |
+| Scroll (thumb + middle pinch, move up or down) | Yes | Yes |
+
+So one hand can point and click while the other scrolls. The scroll goes to whatever is
+under the cursor. Scrolling never takes the cursor. Only one hand's scroll is used at a
+time: the one that started keeps it until it lets go, and the two are never added together.
+The other hand's click and drag pinches are recognized and recorded but do nothing.
 
 ## Gestures
 
