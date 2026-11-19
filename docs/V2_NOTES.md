@@ -546,7 +546,7 @@ Limits that remain, from V1's design:
   cannot be held; with drag mode on (`d`) it can, and aiming continues once the pinch has
   become a drag.
 
-## The program asks macOS not to slow it down behind a full-screen app (19 November 2026)
+## Lag in a full-screen game: asking macOS not to slow the program down did not help (19 November 2026)
 
 With deltas in place the owner could aim in Combat Master, but called it "very laggy" with a
 smaller range than on the desktop. The `combat1` recording (133 s of play) shows why:
@@ -571,9 +571,10 @@ The change: at start-up the program declares a user-initiated, latency-critical 
 it at the priority of work the user is waiting on. The state before is tagged
 `v2-before-stay-awake`.
 
-Not yet verified: that this restores the frame rate while the game runs. That needs a second
-recording during play (`combat2`) compared with `combat1`. If it does not, the remaining
-cause is plain competition for the processor and graphics chip with the game.
+Result: rejected and removed. The `combat2` recording, made with it in place, is the same as
+`combat1`: about 7 frames a second while playing, hand inference 51 ms and 109 ms in the rest
+of the loop. App Nap and background priority are not the cause. `experiments/loop_timing.py`
+runs the program with a stopwatch on each step of the loop, to find where the 109 ms goes.
 
 The range: in `combat1` the raw pointer sat at the left or right edge of the active region
 for 28% of the frames with a hand in view. At the edge the cursor stops, so the view stops
