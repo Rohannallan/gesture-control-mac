@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 import cv2
+from Foundation import NSActivityLatencyCritical, NSActivityUserInitiated, NSProcessInfo
 
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
@@ -85,6 +86,12 @@ def main(argv=None):
     else:
         print(f"Head tracking is off: no model file at {FACE_MODEL_PATH}. See README.md (Setup). Hands work without it.")
 
+    # When another app covers the preview window (a full-screen game, say), macOS treats this
+    # process as background work and slows it down: in the combat1 recording, hand inference
+    # went from 8 to 49 ms and frames from 29 to 7 a second. Telling macOS that this process
+    # serves the user in real time keeps it at full speed. The promise lasts until the process ends.
+    NSProcessInfo.processInfo().beginActivityWithOptions_reason_(
+        NSActivityUserInitiated | NSActivityLatencyCritical, "Moves the cursor with the user's hand in real time")
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()

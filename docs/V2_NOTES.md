@@ -545,3 +545,38 @@ Limits that remain, from V1's design:
   moment of a shot. With drag mode off a pinch is an instant press and release, so fire
   cannot be held; with drag mode on (`d`) it can, and aiming continues once the pinch has
   become a drag.
+
+## The program asks macOS not to slow it down behind a full-screen app (19 November 2026)
+
+With deltas in place the owner could aim in Combat Master, but called it "very laggy" with a
+smaller range than on the desktop. The `combat1` recording (133 s of play) shows why:
+
+| | first 10 s (before the game) | 30–80 s and 120–130 s (playing) |
+|---|---|---|
+| frames processed per second | 29 | about 7 |
+| time between frames | 33 ms | 145–148 ms |
+| hand inference | 8 ms | 47–49 ms |
+| rest of the loop | 25 ms (mostly waiting for the camera) | 106–108 ms |
+| camera frame's age when inference starts | 0 ms | 17 ms |
+
+The camera kept delivering 29.7 frames a second; the program skipped 2,678 of them. Every
+part of the program slowed down about six times, not only the model, which is how macOS
+treats an app whose windows are covered (App Nap, and background priority that can move it to
+the slower cores). At 7 frames a second, the cursor moves in steps of up to 195 points (90th
+percentile) about every 145 ms, which is the lag. The smoothing filter is not a large part of
+it: during fast movement the filtered pointer trailed the raw one by a median of 13 points.
+
+The change: at start-up the program declares a user-initiated, latency-critical activity
+(`NSProcessInfo.beginActivityWithOptions_reason_`), which exempts it from App Nap and keeps
+it at the priority of work the user is waiting on. The state before is tagged
+`v2-before-stay-awake`.
+
+Not yet verified: that this restores the frame rate while the game runs. That needs a second
+recording during play (`combat2`) compared with `combat1`. If it does not, the remaining
+cause is plain competition for the processor and graphics chip with the game.
+
+The range: in `combat1` the raw pointer sat at the left or right edge of the active region
+for 28% of the frames with a hand in view. At the edge the cursor stops, so the view stops
+turning. A higher in-game sensitivity gives more turn per hand movement but cannot remove
+the edge; that would need a new behaviour (for example, keep turning while the hand is held
+at the edge), which has not been built.
