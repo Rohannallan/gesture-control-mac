@@ -58,6 +58,46 @@ class Posting(unittest.TestCase):
         self.assertEqual((e.type, e.scroll), (Quartz.kCGEventScrollWheel, -37))
 
 
+class MovementForGames(unittest.TestCase):
+    """Each move and drag says how far the cursor moved, which is all a game that locks the cursor reads."""
+
+    def run_commands(self, commands):
+        posted = []
+        bounds = types.SimpleNamespace(origin=types.SimpleNamespace(x=0.0, y=0.0),
+                                       size=types.SimpleNamespace(width=1000.0, height=800.0))
+        with mock.patch.object(Quartz, "CGEventPost", lambda tap, event: posted.append(event)), \
+                mock.patch.object(Quartz, "CGDisplayBounds", lambda display: bounds):
+            out = output.QuartzMouseOutput()
+            for command in commands:
+                out.send(command)
+        return [(Quartz.CGEventGetIntegerValueField(e, Quartz.kCGMouseEventDeltaX),
+                 Quartz.CGEventGetIntegerValueField(e, Quartz.kCGMouseEventDeltaY)) for e in posted]
+
+    def test_each_move_carries_how_far_it_went(self):
+        got = self.run_commands([Move((100.0, 100.0)), Move((130.0, 90.0)), Move((125.0, 150.0))])
+        self.assertEqual(got, [(0, 0), (30, -10), (-5, 60)])  # the first has nothing to measure from
+
+    def test_drags_carry_it_too_measured_across_moves_and_drags_alike(self):
+        got = self.run_commands([Move((100.0, 100.0)), Press((100.0, 100.0), 1), Drag((110.0, 100.0), 1),
+                                 Drag((110.0, 125.0), 1), Release((110.0, 125.0), 1), Move((100.0, 125.0))])
+        self.assertEqual(got, [(0, 0), (0, 0), (10, 0), (0, 25), (0, 0), (-10, 0)])
+
+    def test_movement_under_a_point_adds_up_instead_of_being_lost(self):
+        moves = [Move((100.0 + 0.3 * i, 200.0 - 0.3 * i)) for i in range(31)]  # 9 points in steps of 0.3
+        got = self.run_commands(moves)
+        self.assertEqual((sum(dx for dx, _ in got), sum(dy for _, dy in got)), (9, -9))
+        self.assertTrue(all(abs(dx) <= 1 for dx, _ in got))
+
+    def test_the_total_always_matches_where_the_cursor_went(self):
+        path = [(500.0, 400.0), (512.7, 398.2), (530.1, 401.9), (529.6, 420.4), (480.05, 433.33)]
+        got = self.run_commands([Move(p) for p in path])
+        self.assertEqual((sum(dx for dx, _ in got), sum(dy for _, dy in got)), (round(480.05 - 500.0), round(433.33 - 400.0)))
+
+    def test_where_the_cursor_goes_is_unchanged(self):
+        e = Posting.send(Posting(), Move((200.0, 300.0)))
+        self.assertEqual(e.pos, (200.0, 300.0))
+
+
 class DisplayAndPermission(unittest.TestCase):
     def test_display_is_read_from_the_primary_display_bounds(self):
         bounds = types.SimpleNamespace(origin=types.SimpleNamespace(x=5.0, y=7.0),

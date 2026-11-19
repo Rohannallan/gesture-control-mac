@@ -519,3 +519,29 @@ scripted two-hand sessions for now; none has been tried with real hands.
 
 `git revert <this commit>`, or `git checkout v2-before-second-hand-scroll` to look at the
 state before it.
+
+## Cursor events carry how far they moved, for games (19 November 2026)
+
+The owner could click (shoot) in the FPS game Combat Master but not aim. Games that aim
+with the mouse lock and hide the cursor and read only each event's movement amount
+(`kCGMouseEventDeltaX`/`Y`). An event made from a position alone has those at 0, which is
+what the program sent, so the game saw no movement.
+
+`QuartzMouseOutput` now fills them in on every move and drag: the difference from the last
+move or drag sent, in whole points, with the part under a point carried to the next event so
+a slow hand still registers and the total always matches where the cursor went. Where the
+cursor is sent is unchanged, so ordinary apps should behave as before. Five tests in
+`tests/test_output.py`; no baseline changed (the harness records positions, not these fields).
+
+The state before is tagged `v2-before-mouse-deltas`.
+
+Not verified: whether Combat Master reads these events at all. A game that reads the mouse
+hardware directly ignores any event a program posts, and nothing here could change that.
+
+Limits that remain, from V1's design:
+- The view stops turning when the hand reaches the edge of the active region, as a mouse
+  does at the edge of its pad.
+- The cursor holds still during a click pinch (V1's stable click), so aim freezes for the
+  moment of a shot. With drag mode off a pinch is an instant press and release, so fire
+  cannot be held; with drag mode on (`d`) it can, and aiming continues once the pinch has
+  become a drag.
