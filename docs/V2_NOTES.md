@@ -581,3 +581,43 @@ for 28% of the frames with a hand in view. At the edge the cursor stops, so the 
 turning. A higher in-game sensitivity gives more turn per hand movement but cannot remove
 the edge; that would need a new behaviour (for example, keep turning while the hand is held
 at the edge), which has not been built.
+
+## The cursor gets a thread of its own; the preview no longer holds it up (19 November 2026)
+
+`experiments/loop_timing.py` timed each step of the loop with Combat Master running in front:
+
+| step, ms per frame | before the game | playing |
+|---|---|---|
+| preview events (`cv2.waitKey(1)`) | 12–18 | **90–106** |
+| hand model | 8–10 | 33–51 |
+| waiting for the camera | 9–12 | 0 |
+| everything else together | under 3 | under 4 |
+
+So most of the lag was the preview window: with a full-screen game in front, macOS took about
+95 ms to service it, and because one loop did everything, the cursor waited for it every
+frame. The owner also noticed pinches registering late. Same cause: a pinch must be seen in
+two frames in a row, which at 7 frames a second is about 290 ms instead of about 70 ms.
+
+The change, in `gesture_control/app.py`: the camera-to-cursor work (hand model, identities,
+gestures, mouse events, recorder, status text) runs on a thread named `processing`. The main
+thread keeps the preview, because macOS draws windows only from the main thread. They meet
+in `LatestPreview`: the processing thread publishes each frame and goes on at once, and the
+preview shows the newest one it has not shown, skipping any it fell behind on. Keys pressed in
+the preview are acted on by the main thread while holding the lock that the processing thread
+holds for each frame, so the pipeline, recorder and metrics still have one user at a time.
+Quitting, a stop signal, a dead camera or an error in either thread all end in the same
+cleanup, which stops the processing thread before releasing any held button.
+
+Performance priority in AGENTS.md puts pointer latency above diagnostics; this is that rule.
+
+Tests: the harness replaces `LatestPreview` with a lockstep version, so a key scripted for
+frame i still lands after frame i and before frame i + 1, and every baseline and existing
+test passes unchanged (460). `tests/test_preview_thread.py` adds six: the hand-over itself,
+and a run whose first preview update takes half a second, during which the cursor still
+moves on nearly every one of 41 frames, and quitting from it still cleans up.
+
+The state before is tagged `v2-before-preview-thread`.
+
+Not yet verified live: the frame rate during a game. The hand model alone was taking 33–51 ms
+there, so expect roughly 20 cursor updates a second rather than 29; the head model, running
+alongside, competes for the same processor.

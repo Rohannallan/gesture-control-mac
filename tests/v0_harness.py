@@ -8,6 +8,8 @@ these tests describe what V0 actually does, not what a spec says it should do.
 import contextlib
 import io
 import sys
+import threading
+import time
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,7 +102,7 @@ def _handed(label="Right", score=0.99):
 
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
-           shortcut=(), shortcut_available=True):
+           shortcut=(), shortcut_available=True, stuck_preview_s=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -114,6 +116,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             tracking is off, as it is when the face model file is missing.
     shortcut: frame indices during which the global shortcut is pressed (once each). It is
             noticed when the loop next looks, which is as the following frame arrives.
+    stuck_preview_s: run the app's own LatestPreview instead of the lockstep one, and make the
+            first preview update take this many real seconds, then quit (`keys` is not used).
+            Shows what the cursor does while the preview is slow, as behind a full-screen game.
     """
     keys = dict(keys or {})
     if "q" not in keys.values():
@@ -204,6 +209,42 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
                 e.clicks = Quartz.CGEventGetIntegerValueField(event, Quartz.kCGMouseEventClickState)
         run.events.append(e)
 
+    class LockstepPreview:
+        """Stands in for LatestPreview so a run is the same every time.
+
+        The app works the cursor out on a thread of its own and shows the preview on the main
+        thread. Here the processing thread waits, after handing over each frame, until the
+        main thread has shown it, read the key and acted on it, and comes back for the next.
+        So a key scripted for frame i is acted on after frame i and before frame i + 1, as it
+        was when both ran in one loop.
+        """
+
+        def __init__(self):
+            self.closed = False
+            self._cond = threading.Condition()
+            self._snapshot = None
+            self._main_waiting = False  # the main thread is back for a frame: done with the last
+
+        def publish(self, snapshot):
+            with self._cond:
+                self._snapshot = snapshot
+                self._cond.notify_all()
+                self._cond.wait_for(lambda: (self._snapshot is None and self._main_waiting) or self.closed)
+
+        def take(self, timeout):
+            with self._cond:
+                self._main_waiting = True
+                self._cond.notify_all()
+                self._cond.wait_for(lambda: self._snapshot is not None or self.closed)
+                snapshot, self._snapshot = self._snapshot, None
+                self._main_waiting = False
+                return snapshot
+
+        def close(self):
+            with self._cond:
+                self.closed = True
+                self._cond.notify_all()
+
     real_overlay, real_status = g.draw_overlay, g.status_lines
 
     def status(metrics, result, *args):
@@ -216,6 +257,10 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
         run.overlays.append((lines, banner))
         real_overlay(frame, hands, lines, banner)
         run.preview = frame
+
+    def stuck_wait_key(_):
+        time.sleep(stuck_preview_s)  # the real sleep: the fake clock is the app's, not this thread's
+        return ord("q")
 
     def wait_key(_):
         key = keys.get(cursor[1])
@@ -235,6 +280,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "time", fake_time),
             (g, "LatestFrame", FakeLatestFrame),
             (g, "GlobalHotkey", FakeHotkey),
+            (g, "LatestPreview", LockstepPreview if stuck_preview_s is None else g.LatestPreview),
             (g, "draw_overlay", overlay),
             (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
@@ -244,7 +290,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "RECORDINGS_DIR", Path(recordings_dir) if recordings_dir else Path("/nonexistent/never-written")),
             (g.cv2, "VideoCapture", FakeCapture),
             (g.cv2, "imshow", lambda *a: None),
-            (g.cv2, "waitKey", wait_key),
+            (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),
             (vision.HandLandmarker, "create_from_options", staticmethod(lambda options: FakeLandmarker())),
             (Quartz, "CGEventPost", post),

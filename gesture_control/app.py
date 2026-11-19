@@ -21,6 +21,7 @@ Keys (the preview window must be focused):
 
 import argparse
 import signal
+import threading
 import time
 from pathlib import Path
 
@@ -47,6 +48,40 @@ RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 # Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+PREVIEW_IDLE_S = 0.05  # with no new frame to show, how long the preview waits before it looks at the keys anyway
+
+
+class LatestPreview:
+    """The newest frame for the preview, handed from the processing thread to the main thread.
+
+    The preview window lives on the main thread (macOS draws windows only there), and drawing
+    it can be slow: with a full-screen game in front, showing a frame and reading the keys took
+    about 95 ms (experiments/loop_timing.py). So the cursor is worked out on its own thread and
+    never waits for the preview. Publishing returns at once; a frame the preview has not got
+    to yet is replaced by the newer one.
+    """
+
+    def __init__(self):
+        self.closed = False
+        self._cond = threading.Condition()
+        self._snapshot = None
+
+    def publish(self, snapshot):
+        with self._cond:
+            self._snapshot = snapshot
+            self._cond.notify()
+
+    def take(self, timeout):
+        """The newest snapshot not yet taken, or None after `timeout` seconds or once closed."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._snapshot is not None or self.closed, timeout)
+            snapshot, self._snapshot = self._snapshot, None
+            return snapshot
+
+    def close(self):
+        with self._cond:
+            self.closed = True
+            self._cond.notify_all()
 
 
 def _stop(signum, frame):
@@ -97,6 +132,13 @@ def main(argv=None):
     seq, last_frame_t = 0, time.perf_counter()
     last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
+    # The pipeline, recorder, metrics and output belong to the processing thread. The main
+    # thread touches them only while holding `in_use`: for a key press, and after the
+    # processing thread has ended, to clean up.
+    in_use = threading.Lock()
+    stop = threading.Event()
+    preview = LatestPreview()
+    failure = []  # the exception that ended the processing thread, if one did
 
     def toggle(name):
         send(pipeline.toggle(name))
@@ -118,94 +160,135 @@ def main(argv=None):
                 metrics.clicks += 1
                 metrics.double_clicks += command.clicks == 2
 
+    def key_pressed(key):
+        if key in TOGGLE_KEYS:
+            toggle(TOGGLE_KEYS[key])
+        elif key == ord("r"):
+            metrics.reset()
+        elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
+            recorder.annotate(last_ns, ANNOTATION_LABELS[key - ord("1")])
+
+    def step(frame, stamp):
+        """Process one camera frame, or a wait with none. Returns what the preview should show,
+        None when there is nothing new to show, or False when the camera has given up."""
+        nonlocal recorder, had_hand, last_frame_t, last_ns
+        shortcut()
+        if frame is None:
+            now = time.perf_counter()
+            if now - last_frame_t >= CAMERA_GIVE_UP_S:
+                print("No camera frames arriving (camera permission?).")
+                return False
+            metrics.stalls += 1
+            if last_ns is not None:
+                # A camera that has stopped delivering is a hand that cannot be seen: the
+                # usual grace periods run out and anything held is let go.
+                last_ns = to_ns(now)
+                result = pipeline.stall(last_ns)
+                if recorder:
+                    recorder.stall(result)
+                send(result.commands)
+            return None
+        frame = cv2.flip(frame, 1)  # mirror, so moving right moves the cursor right
+        h, w = frame.shape[:2]
+
+        if head:
+            head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
+        t0 = time.perf_counter()
+        detections = landmarker.detect(frame, stamp)
+        now = last_frame_t = time.perf_counter()
+        metrics.infer_ms.append((now - t0) * 1000)
+        metrics.frame(now, seq)
+
+        source_ns, last_ns = to_ns(stamp), to_ns(now)
+        camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
+        head_seen, head_ms = head.latest() if head else (None, None)
+        raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
+                             metrics.infer_ms[-1], head_ms)
+        result = pipeline.step(raw)
+        send(result.commands)
+
+        if record_path and recorder is None:
+            recorder = SessionRecorder(record_path, new_manifest(
+                args.record, camera, output.display, models, args.label, args.notes))
+            print("Recording. Keys that mark a moment:  "
+                  + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1)))
+        if recorder:
+            recorder.frame(raw, result)
+
+        if raw.hands:
+            metrics.hand_frames += 1
+            metrics.two_hand_frames += len(raw.hands) == 2
+            had_hand = True
+            if pipeline.control:
+                metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
+        elif had_hand:
+            metrics.dropouts += 1
+            had_hand = False
+
+        recording = None
+        if recorder:
+            name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
+            recording = (name, recorder.frames, recorder.dropped)
+        head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
+        lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
+        owner = result.intent.pointer_owner_track_id
+        states = {state.track_id: state for state in result.hands}
+        hands = [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands]
+        return frame, hands, lines, control_banner(pipeline.control, events_allowed)
+
+    def process():
+        """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""
+        nonlocal seq
+        try:
+            while not stop.is_set():
+                frame, stamp, seq = frames.next(seq, CAMERA_STALL_S)
+                with in_use:
+                    if stop.is_set():
+                        break
+                    shown = step(frame, stamp)
+                if shown is False:
+                    break
+                if shown is not None:
+                    preview.publish(shown)
+        except BaseException as error:  # handed to the main thread, which raises it after cleaning up
+            failure.append(error)
+        finally:
+            stop.set()
+            preview.close()
+
     print(__doc__)
     hotkey = GlobalHotkey()
     if not hotkey.available:
         print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
+    worker = threading.Thread(target=process, name="processing", daemon=True)
     try:
+        worker.start()
         while True:
-            frame, stamp, seq = frames.next(seq, CAMERA_STALL_S)
-            shortcut()
-            if frame is None:
-                now = time.perf_counter()
-                if now - last_frame_t >= CAMERA_GIVE_UP_S:
-                    print("No camera frames arriving (camera permission?).")
-                    break
-                metrics.stalls += 1
-                if last_ns is not None:
-                    # A camera that has stopped delivering is a hand that cannot be seen: the
-                    # usual grace periods run out and anything held is let go.
-                    last_ns = to_ns(now)
-                    result = pipeline.stall(last_ns)
-                    if recorder:
-                        recorder.stall(result)
-                    send(result.commands)
-                continue
-            frame = cv2.flip(frame, 1)  # mirror, so moving right moves the cursor right
-            h, w = frame.shape[:2]
-
-            if head:
-                head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
-            t0 = time.perf_counter()
-            detections = landmarker.detect(frame, stamp)
-            now = last_frame_t = time.perf_counter()
-            metrics.infer_ms.append((now - t0) * 1000)
-            metrics.frame(now, seq)
-
-            source_ns, last_ns = to_ns(stamp), to_ns(now)
-            camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
-            head_seen, head_ms = head.latest() if head else (None, None)
-            raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
-                                 metrics.infer_ms[-1], head_ms)
-            result = pipeline.step(raw)
-            send(result.commands)
-
-            if record_path and recorder is None:
-                recorder = SessionRecorder(record_path, new_manifest(
-                    args.record, camera, output.display, models, args.label, args.notes))
-                print("Recording. Keys that mark a moment:  "
-                      + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1)))
-            if recorder:
-                recorder.frame(raw, result)
-
-            if raw.hands:
-                metrics.hand_frames += 1
-                metrics.two_hand_frames += len(raw.hands) == 2
-                had_hand = True
-                if pipeline.control:
-                    metrics.latency_ms.append((time.perf_counter() - stamp) * 1000)
-            elif had_hand:
-                metrics.dropouts += 1
-                had_hand = False
-
-            recording = None
-            if recorder:
-                name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
-                recording = (name, recorder.frames, recorder.dropped)
-            head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
-            lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
-            owner = result.intent.pointer_owner_track_id
-            states = {state.track_id: state for state in result.hands}
-            draw_overlay(frame, [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands],
-                         lines, control_banner(pipeline.control, events_allowed))
-            cv2.imshow("Gesture Control", frame)
+            shown = preview.take(PREVIEW_IDLE_S)
+            if shown is None and preview.closed:
+                break
+            if shown is not None:
+                frame, hands, lines, banner = shown
+                draw_overlay(frame, hands, lines, banner)
+                cv2.imshow("Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
-            elif key in TOGGLE_KEYS:
-                toggle(TOGGLE_KEYS[key])
-            elif key == ord("r"):
-                metrics.reset()
-            elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
-                recorder.annotate(last_ns, ANNOTATION_LABELS[key - ord("1")])
+            if key != 255:
+                with in_use:
+                    key_pressed(key)
     except KeyboardInterrupt:
         pass
     finally:
         # The one way out, whatever ended the loop: q, Ctrl-C, a stop signal, a dead camera
-        # or an error. Releasing comes first so nothing below can leave a button held.
+        # or an error. The processing thread is stopped first, so the pipeline has one user
+        # again; then releasing comes first so nothing below can leave a button held.
+        stop.set()
+        preview.close()
+        worker.join(CAMERA_GIVE_UP_S)
         send(pipeline.shutdown())
         hotkey.close()
         for s, handler in previous_handlers.items():
@@ -225,6 +308,8 @@ def main(argv=None):
                 print(f"Head tracking stopped early: {head.error!r}")
         cv2.destroyAllWindows()
         print(metrics.summary())
+    if failure:
+        raise failure[0]
 
 
 if __name__ == "__main__":

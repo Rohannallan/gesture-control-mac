@@ -2,14 +2,15 @@
 
     .venv/bin/python experiments/loop_timing.py
 
-It is the ordinary program (cursor control, preview, keys) with a stopwatch around each step
-of the main loop. Every five seconds it prints, per processed frame, the average time spent
-in each step, and how often the head model ran on its own thread. Start it, play for a minute,
+It is the ordinary program (cursor control, preview, keys) with a stopwatch around each step.
+Every five seconds it prints, for the processing thread (camera frame to cursor) and for the
+preview on the main thread, how many updates a second each made and the average time per
+update spent in each step, and how often the head model ran on its own thread. Start it, play for a minute,
 and quit with q. The same reports are added to recordings/loop_timing.txt.
 
 Written because the combat1 and combat2 recordings show frames falling from 29 to 7 a second
-while a full-screen game runs: hand inference took about 50 ms, but about 105 ms more went
-somewhere else in the loop, and the recordings do not say where.
+while a full-screen game runs. Its first run found the preview's waitKey taking about 95 ms
+a frame behind the game, which is why the cursor now has a thread of its own.
 """
 
 import sys
@@ -27,10 +28,9 @@ from gesture_control import (app, capture, diagnostics, head, identity, output, 
 
 REPORT_EVERY_S = 5.0
 LOG_PATH = Path(__file__).resolve().parent.parent / "recordings" / "loop_timing.txt"  # each report is also added here
-totals = defaultdict(float)  # step name -> seconds in the current report period
+totals = defaultdict(float)  # (thread name, step name) -> seconds in the current report period
 counts = defaultdict(int)
 lock = threading.Lock()
-main_thread = threading.main_thread()
 
 
 def timed(name, function):
@@ -40,7 +40,7 @@ def timed(name, function):
             return function(*args, **kwargs)
         finally:
             spent = time.perf_counter() - start
-            key = name if threading.current_thread() is main_thread else f"[other thread] {name}"
+            key = (threading.current_thread().name, name)
             with lock:
                 totals[key] += spent
                 counts[key] += 1
@@ -70,24 +70,27 @@ period_start = time.perf_counter()
 
 
 def report_then_wait_key(delay):
-    """waitKey runs once per processed frame, so it is where the report is printed."""
+    """The preview calls waitKey many times a second, so it is where the report is printed."""
     global period_start
     now = time.perf_counter()
     if now - period_start >= REPORT_EVERY_S:
         with lock:
-            frames = counts["preview events (waitKey)"]
             span = now - period_start
-            lines = [f"\n{time.strftime('%H:%M:%S')}  {frames / span:.1f} frames a second; average ms per frame:"]
-            accounted = 0.0
-            for key in sorted(totals, key=totals.get, reverse=True):
-                if key.startswith("[other thread]"):
-                    continue
-                per_frame = 1000 * totals[key] / max(frames, 1)
-                accounted += per_frame
-                lines.append(f"  {per_frame:6.1f}  {key}")
-            lines.append(f"  {1000 * span / max(frames, 1) - accounted:6.1f}  not covered by the steps above")
-            for key in sorted(k for k in totals if k.startswith("[other thread]")):
-                lines.append(f"  {key}: {counts[key] / span:.1f} a second, {1000 * totals[key] / max(counts[key], 1):.1f} ms each")
+            lines = [f"\n{time.strftime('%H:%M:%S')}"]
+            for thread, counted_step, what in (("processing", "hand model", "cursor updates"),
+                                               ("MainThread", "show preview (imshow)", "preview updates")):
+                per = counts[(thread, counted_step)]
+                lines.append(f"  {thread} thread: {per / span:.1f} {what} a second; average ms per update:")
+                steps = [(name, seconds) for (t, name), seconds in totals.items() if t == thread]
+                accounted = 0.0
+                for name, seconds in sorted(steps, key=lambda item: item[1], reverse=True):
+                    accounted += 1000 * seconds / max(per, 1)
+                    lines.append(f"    {1000 * seconds / max(per, 1):6.1f}  {name}")
+                lines.append(f"    {1000 * span / max(per, 1) - accounted:6.1f}  not covered by the steps above")
+            for (thread, name), seconds in sorted(totals.items()):
+                if thread not in ("processing", "MainThread"):
+                    lines.append(f"  [{thread}] {name}: {counts[(thread, name)] / span:.1f} a second, "
+                                 f"{1000 * seconds / max(counts[(thread, name)], 1):.1f} ms each")
             print("\n".join(lines))
             with LOG_PATH.open("a") as log:
                 log.write("\n".join(lines) + "\n")
