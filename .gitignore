@@ -5,3 +5,4 @@ models/*.task
 pinch_samples.csv
 recordings/*.jsonl
 recordings/*/
+recordings/loop_timing.txt
