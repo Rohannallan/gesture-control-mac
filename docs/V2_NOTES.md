@@ -618,6 +618,8 @@ moves on nearly every one of 41 frames, and quitting from it still cleans up.
 
 The state before is tagged `v2-before-preview-thread`.
 
-Not yet verified live: the frame rate during a game. The hand model alone was taking 33–51 ms
-there, so expect roughly 20 cursor updates a second rather than 29; the head model, running
-alongside, competes for the same processor.
+Verified live (owner, Combat Master, `loop_timing.py` second run): the processing thread made
+18–28 cursor updates a second during play (mostly 22–28), against about 7 before. The hand
+model took 38–45 ms an update and was nearly all of that thread's time. The preview, still
+slowed by the game, updated about 10 times a second (waitKey about 94 ms), and no longer
+mattered to the cursor. The owner: "it is better now".
