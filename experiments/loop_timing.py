@@ -5,7 +5,7 @@
 It is the ordinary program (cursor control, preview, keys) with a stopwatch around each step
 of the main loop. Every five seconds it prints, per processed frame, the average time spent
 in each step, and how often the head model ran on its own thread. Start it, play for a minute,
-quit with q, and paste the printed lines.
+and quit with q. The same reports are added to recordings/loop_timing.txt.
 
 Written because the combat1 and combat2 recordings show frames falling from 29 to 7 a second
 while a full-screen game runs: hand inference took about 50 ms, but about 105 ms more went
@@ -26,6 +26,7 @@ from gesture_control import (app, capture, diagnostics, head, identity, output, 
                              recording)
 
 REPORT_EVERY_S = 5.0
+LOG_PATH = Path(__file__).resolve().parent.parent / "recordings" / "loop_timing.txt"  # each report is also added here
 totals = defaultdict(float)  # step name -> seconds in the current report period
 counts = defaultdict(int)
 lock = threading.Lock()
@@ -76,17 +77,20 @@ def report_then_wait_key(delay):
         with lock:
             frames = counts["preview events (waitKey)"]
             span = now - period_start
-            print(f"\n{frames / span:.1f} frames a second; average ms per frame:")
+            lines = [f"\n{time.strftime('%H:%M:%S')}  {frames / span:.1f} frames a second; average ms per frame:"]
             accounted = 0.0
             for key in sorted(totals, key=totals.get, reverse=True):
                 if key.startswith("[other thread]"):
                     continue
                 per_frame = 1000 * totals[key] / max(frames, 1)
                 accounted += per_frame
-                print(f"  {per_frame:6.1f}  {key}")
-            print(f"  {1000 * span / max(frames, 1) - accounted:6.1f}  not covered by the steps above")
+                lines.append(f"  {per_frame:6.1f}  {key}")
+            lines.append(f"  {1000 * span / max(frames, 1) - accounted:6.1f}  not covered by the steps above")
             for key in sorted(k for k in totals if k.startswith("[other thread]")):
-                print(f"  {key}: {counts[key] / span:.1f} a second, {1000 * totals[key] / max(counts[key], 1):.1f} ms each")
+                lines.append(f"  {key}: {counts[key] / span:.1f} a second, {1000 * totals[key] / max(counts[key], 1):.1f} ms each")
+            print("\n".join(lines))
+            with LOG_PATH.open("a") as log:
+                log.write("\n".join(lines) + "\n")
             totals.clear()
             counts.clear()
         period_start = now
