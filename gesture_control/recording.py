@@ -105,7 +105,7 @@ def encode_commands(commands):
     rows = []
     for command in commands:
         if isinstance(command, ClipTransform):
-            rows.append(["clip_transform", command.phase, command.scale, command.degrees])
+            rows.append(["clip_transform", command.phase, command.scale, command.degrees, command.offset_x])
             continue
         if isinstance(command, DictationShortcut):
             if command.key_down is None:

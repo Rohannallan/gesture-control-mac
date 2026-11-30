@@ -221,22 +221,30 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
-### V3 selected-clip transform in Edits
+### V3 two-hand controls in Edits
 
 ```sh
 .venv/bin/python -m gesture_control --control-on --two-hand-transform --wispr-flow
 ```
 
-Select a video clip in the foreground Edits Mac app and leave its Transform inspector
-visible. Bring both hands into view with open pinches, then pinch thumb-to-index with
-both hands nearly together. Spread to enlarge the selected clip, move closer to shrink
-it, or turn the line between the hands to rotate it. Release either pinch to finish.
-The inspector's starting Scale and Rotate values are the reference for the gesture.
+The pointer hand is the first hand detected. Bring it in first, then add the supporting
+hand. With both visible, use the pointer hand alone to click or double-pinch to open
+files. Press **d** in the Gesture Control preview to toggle V2 drag mode, then hold
+the pointer pinch to drag. The supporting hand retains its thumb-to-middle scroll.
 
-The pointer hand keeps its V2 mouse controls for independent gestures, and the supporting
-hand keeps V2 scrolling. The desktop transform consumes the two pinches only when a
-selected Edits clip is available. `--analyze NAME` optionally saves the detected transform
-events locally. This gesture changes clip scale inside the video frame.
+For a two-hand action, hover with the pointer hand until the preview displays the
+action you want. Start with both pinches open, then close both thumb-to-index pinches
+together. Open either hand to finish.
+
+| Hover target in Edits | What both hands do |
+|---|---|
+| Video preview with a video clip selected | Spread or close to resize and turn to rotate, live. |
+| Timeline ruler or zoom slider | Spread to zoom in and close to zoom out, live. Put the playhead where you want to work first. |
+| Body of a selected timeline clip in Select mode | Move both hands sideways. The clip moves on release. |
+| Start or end of a selected timeline clip in Slip, Trim, Roll mode | Bring your hands together to shorten that edge. Spread to extend it where source media permits. The edit applies on release. |
+
+If tracking is lost during a move or trim, the pending edit is cancelled.
+`--analyze NAME` optionally saves the detected gesture events locally.
 
 Show the hand you want to use for the pointer first. To hand over, lower that hand for
 about half a second while the other stays visible and finishes any active scroll.

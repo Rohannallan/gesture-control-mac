@@ -9,11 +9,12 @@ from v0_harness import CLICK, OPEN, SCROLL, Hands, hand, run_v0, script
 
 from gesture_control import dictation, edits, recording, replay
 from gesture_control.dual_pinch import ClipTransform
-from gesture_control.interaction import DictationShortcut
+from gesture_control.interaction import DictationShortcut, Drag, Press, Release
 
 
 class _EditsOutput:
     token = 1
+    mode = "preview"
 
     def send(self, command, token=None):
         pass
@@ -86,8 +87,21 @@ class DesktopTransformTests(unittest.TestCase):
         self.assertEqual(run.events, run_v0(frames, argv=["--control-on"]).events)
         self.assertEqual(run.buttons, [("down", 1), ("up", 1), ("down", 2), ("up", 2)])
 
+    def test_partly_curled_supporting_hand_does_not_steal_the_primary_click_or_drag(self):
+        closed = (0.1, 0.33)
+        frames = script((12, _pair()), (3, _pair(index=closed)), (5, _pair()),
+                        (4, _pair(index=closed)), (16, _pair()), (6, _pair(index=closed)),
+                        (12, _pair((0.40, 0.55), index=closed)), (8, _pair()))
+        keys = {35: "d"}
+        combined = _run(frames, keys=keys)
+        baseline = run_v0(frames, argv=["--control-on"], keys=keys)
+        self.assertEqual(combined.events, baseline.events)
+        self.assertTrue(combined.of("drag"))
+        self.assertEqual(combined.buttons[:4], [("down", 1), ("up", 1), ("down", 2), ("up", 2)])
+        self.assertEqual(_transforms(combined), [])
+
     def test_joint_pinch_scales_rotates_and_does_not_click(self):
-        frames = script((12, _pair()), (2, _pair(index=(0.1, 0.33))), (12, _pair(index=(0.1, 0.1))),
+        frames = script((12, _pair()), (1, _pair(index=(0.1, 0.33))), (12, _pair(index=(0.1, 0.1))),
                         (20, _pair((0.26, 0.35), (0.74, 0.62), index=(0.1, 0.1))), (8, _pair()))
         with tempfile.TemporaryDirectory() as folder:
             run = _run(frames, "--record", "edits", recordings_dir=folder)
@@ -104,7 +118,7 @@ class DesktopTransformTests(unittest.TestCase):
         closed = _pair(index=(0.1, 0.1))
         frames = script((12, _pair()), (12, closed), (5, Hands([closed[0]])), (4, closed), (12, _pair()))
         run = _run(frames)
-        self.assertEqual([event.phase for event in _transforms(run) if event.phase != "update"], ["begin", "end"])
+        self.assertEqual([event.phase for event in _transforms(run) if event.phase != "update"], ["begin", "cancel"])
         self.assertEqual(run.buttons, [])
 
     def test_table_writes_absolute_values_against_the_starting_clip(self):
@@ -115,3 +129,63 @@ class DesktopTransformTests(unittest.TestCase):
         result = edits._write_transform(ax, target, (120, -10), (120, -10), ClipTransform("update", 0.5, 30))
         self.assertEqual(result, (60, 20))
         self.assertEqual(ax.write.call_args_list, [mock.call(1, 60), mock.call(2, 20)])
+
+    def test_clip_tool_and_hover_choose_body_or_the_correct_trim_end(self):
+        rect = (100, 150, 200, 30)
+        self.assertEqual(edits._clip_area((150, 160), rect, False, True)[0], "move")
+        self.assertIsNone(edits._clip_area((102, 160), rect, False, True)[0])
+        self.assertEqual(edits._clip_area((102, 160), rect, True, False)[0], "trim_start")
+        self.assertEqual(edits._clip_area((298, 160), rect, True, False)[0], "trim_end")
+
+    def test_edits_timeline_zoom_and_clip_drag_geometry(self):
+        self.assertAlmostEqual(edits._zoom_value(0.5, 2), 0.75)
+        self.assertAlmostEqual(edits._zoom_value(0.5, 0.5), 0.25)
+        window = (0, 0, 600, 400)
+        clip = (100, 150, 200, 30)
+        command = ClipTransform("update", 0.75, offset_x=0.10)
+        for mode, start, end in (("move", 150, 210), ("trim_start", 102, 152), ("trim_end", 298, 248)):
+            target = SimpleNamespace(mode=mode, clip_rect=clip)
+            self.assertEqual(edits._drag_points(target, (150, 160), command, window, 600),
+                             ((start, 160), (end, 160)))
+
+    def test_native_drag_releases_the_button_and_skips_a_shifted_clip(self):
+        rect = (100, 150, 200, 30)
+        ax = mock.Mock()
+        ax.rect.side_effect = lambda node: rect if node == 1 else (0, 0, 600, 400)
+        target = SimpleNamespace(mode="trim_end", clip_rect=rect, clip=1, window=2)
+        mouse = mock.Mock(display=SimpleNamespace(width=600))
+        command = ClipTransform("update", 0.75)
+        with mock.patch.object(edits, "QuartzMouseOutput", return_value=mouse):
+            edits._commit_drag(ax, target, (298, 160), command)
+            self.assertEqual(mouse.send.call_args_list, [
+                mock.call(Press((298, 160), 1)), mock.call(Drag((273, 160), 1)),
+                mock.call(Drag((248, 160), 1)), mock.call(Release((248, 160), 1)),
+            ])
+            mouse.reset_mock()
+            ax.rect.side_effect = None
+            ax.rect.return_value = (110, 150, 200, 30)
+            edits._commit_drag(ax, target, (298, 160), command)
+            mouse.send.assert_not_called()
+
+    def test_audio_only_timeline_resolves_zoom_move_and_trim(self):
+        nodes = {
+            "ruler": {"AXIdentifier": "editor.timeline.ruler"},
+            "zoom": {"AXIdentifier": "editor.tool.zoomSlider", "AXRole": "AXSlider"},
+            "select": {"AXIdentifier": "editor.tool.toolMode.select", "AXSelected": True},
+            "trim": {"AXIdentifier": "editor.tool.toolMode.trim", "AXSelected": False},
+            "audio": {"AXIdentifier": "12345678-abcd-efab-0123-456789abcdef",
+                      "AXRole": "AXButton", "AXSelected": True},
+        }
+        bounds = {"ruler": (0, 100, 500, 24), "zoom": (450, 80, 50, 19), "audio": (100, 160, 200, 24)}
+        ax = mock.Mock()
+        ax.read.return_value = "window"
+        ax.retain.side_effect = lambda node: node
+        ax.children.side_effect = lambda node: tuple(nodes) if node == "window" else ()
+        ax.scalar.side_effect = lambda node, key: nodes.get(node, {}).get(key)
+        ax.rect.side_effect = bounds.get
+        ax.can_set_value.side_effect = lambda node: node == "zoom"
+        for point, mode in (((250, 112), "zoom"), ((180, 171), "move")):
+            self.assertEqual(edits._find_target(ax, 1, point).mode, mode)
+        nodes["select"]["AXSelected"] = False
+        nodes["trim"]["AXSelected"] = True
+        self.assertEqual(edits._find_target(ax, 1, (296, 171)).mode, "trim_end")

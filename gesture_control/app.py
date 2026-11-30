@@ -49,6 +49,10 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
+EDITS_TARGET_STATUS = {
+    "preview": "resize or rotate video", "zoom": "zoom timeline", "move": "move clip on release",
+    "trim_start": "trim clip start on release", "trim_end": "trim clip end on release",
+}
 MOVEMENT_MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement"}
 # Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
@@ -105,7 +109,7 @@ def main(argv=None):
     parser.add_argument("--two-hand-lab", nargs="?", const="transform", choices=MODES,
                         help="open an opt-in two-hand workspace (default: transform)")
     parser.add_argument("--two-hand-transform", action="store_true",
-                        help="resize and rotate the selected clip in Edits when both hands pinch")
+                        help="use both hands on Edits' preview and timeline")
     args = parser.parse_args(argv)
     if args.observe and (args.control_on or args.wispr_flow):
         parser.error("--observe cannot be combined with --control-on or --wispr-flow")
@@ -184,7 +188,7 @@ def main(argv=None):
         nonlocal sent
         for command in commands:
             if isinstance(command, ClipTransform):
-                if edits is not None and (not stop.is_set() or command.phase == "end"):
+                if edits is not None and (not stop.is_set() or command.phase in ("end", "cancel")):
                     edits.send(command, transform_token)
                 continue
             if isinstance(command, DictationShortcut) and command.key_down and stop.is_set():
@@ -287,7 +291,8 @@ def main(argv=None):
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
         if args.two_hand_transform:
-            transform_status = "ready in Edits" if edits and edits.token is not None else "select a clip in Edits"
+            transform_status = EDITS_TARGET_STATUS.get(
+                edits.mode if edits else None, "aim at the Edits preview, ruler, or selected clip")
             lines = [*lines, f"Two-hand transform: {transform_status}"]
             if not args.wispr_flow:
                 lines.append("Wispr Flow off. Add --wispr-flow to enable fist dictation.")

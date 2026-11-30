@@ -77,7 +77,7 @@ class SessionAnalysis:
             if name in _DICTATION_EVENTS:
                 self._event("dictation gestures", stamp, f"`{details[0]}` {_DICTATION_EVENTS[name]}.")
             if name == "clip_transform":
-                phase, scale, angle = details
+                phase, scale, angle, *_ = details
                 if phase != "update":
                     self._event("clip transforms", stamp, f"Two-hand transform {phase}.")
                 else:

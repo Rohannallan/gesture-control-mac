@@ -153,7 +153,7 @@ class Pipeline:
             candidates = {key: hand for key, hand in seen.items() if key not in blocked}
             eligible = (self.control and transform_ready and not self._scrolling
                         and not any(hand.controller.holding for hand in self.hands.values()))
-            transform, consumed = self._transform.step(frame_time, candidates, width, height, eligible)
+            transform, consumed = self._transform.step(frame_time, candidates, width, height, eligible, self.owner)
             blocked = set(blocked) | set(consumed)
             if transform is not None:
                 commands.append(transform)
