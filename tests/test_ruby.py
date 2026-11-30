@@ -20,6 +20,8 @@ class SpokenIntent(unittest.TestCase):
         for text, expected in (
             ("Ruby, start gesture control", Command.START),
             ("Ruby, activate gesture control", Command.START),
+            ("Ruby, activate the gesture control", Command.START),
+            ("Ruby, start the gesture control", Command.START),
             ("Ruby, Kill gesture control", Command.STOP),
             ("Ruby, kill off the gesture control", Command.STOP),
             ("Ruby, deactivate gesture control", Command.STOP),
@@ -117,6 +119,7 @@ class RubyLaunch(unittest.TestCase):
                          keys={0: "d", 2: send(Command.TWO_HAND_ON), 20: send(Command.STOP)})
             take = recording.load(Path(folder) / "take")
             self.assertTrue((Path(folder) / "take" / "analysis.md").is_file())
+            self.assertIn("You have access to both hands now, sir.", (Path(bridge) / "replies").read_text())
         camera.assert_called_once()
         self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
         self.assertEqual(run.of("up")[0].frame, 21)
@@ -162,6 +165,8 @@ class RubyLaunch(unittest.TestCase):
 
         def wait(_seconds):
             commands = (bridge / "commands").read_text().splitlines()
+            if commands == ["TWO_HAND_ON"]:
+                (bridge / "replies").write_text('"You have access to both hands now, sir."\n')
             if commands == ["TWO_HAND_ON", "STOP"]:
                 (bridge / "status").write_text("0")
 
@@ -174,6 +179,11 @@ class RubyLaunch(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual((record / "terminal.log").read_text(), "GestureLayer session output")
         self.assertEqual(scripted.call_count, 2)
+        self.assertEqual(ruby.speak.call_args_list, [
+            mock.call("Yes, sir. Starting gesture control."),
+            mock.call("You have access to both hands now, sir."),
+            mock.call("Gesture control is off, sir."),
+        ])
 
     def test_stop_leaves_later_commands_for_the_next_session(self):
         voice = RubyListener()
@@ -183,6 +193,38 @@ class RubyLaunch(unittest.TestCase):
         with mock.patch("builtins.print"):
             self.assertFalse(voice.wait_for_start())
         self.assertEqual(voice.take_commands(), ())
+
+    def test_ruby_queues_playback_without_speaking_during_dictation(self):
+        listener = RubyListener()
+        listener.mute_for_dictation(True)
+        listener.speak("Yes, sir. Starting gesture control.")
+        with mock.patch("gesture_control.ruby.subprocess.Popen") as player:
+            self.assertIsNone(listener._play_reply())
+            player.assert_not_called()
+            listener.mute_for_dictation(False)
+            self.assertIs(listener._play_reply(), player.return_value)
+            self.assertEqual(player.call_args.args[0],
+                             ["/usr/bin/say", "-v", "Samantha", "Yes, sir. Starting gesture control."])
+
+    def test_ruby_does_not_recognize_audio_while_playback_is_active(self):
+        listener = RubyListener()
+        listener.speak("You have access to both hands now, sir.")
+        stream = mock.Mock()
+        playback = mock.Mock()
+        playback.poll.return_value = None
+
+        def read(_frames):
+            if stream.read.call_count == 3:
+                listener._stop.set()
+            return b"speech", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        with mock.patch("gesture_control.ruby.subprocess.Popen", return_value=playback):
+            listener._decode(stream, 48000, decoder)
+        decoder.AcceptWaveform.assert_not_called()
+        self.assertEqual(decoder.Reset.call_count, 3)
+        playback.terminate.assert_called_once()
 
     def test_wispr_mutes_and_clears_queued_voice_commands(self):
         voice = RubyListener()

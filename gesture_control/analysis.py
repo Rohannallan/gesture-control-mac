@@ -5,6 +5,7 @@ import math
 import gzip
 import json
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.config import ANALYSIS_DIRECTION_COSINE, HEAD_MAX_AGE_S, SELECTION_SPEED, TRACK_FRESH_S
@@ -32,6 +33,25 @@ _DICTATION_EVENTS = {
 }
 
 
+@dataclass
+class _TransformSpan:
+    start: int
+    initial_scale: float
+    initial_rotation: float
+    scale: float
+    rotation: float
+
+    def review(self, source, end, *, interrupted=False):
+        change = self.scale / self.initial_scale
+        angle = math.remainder(self.rotation - self.initial_rotation, 360)
+        detail = (f"{source} scale {self.initial_scale:.2f}× → {self.scale:.2f}× "
+                  f"({(change - 1) * 100:+.0f}%). Net rotation {angle:+.0f}°.")
+        if interrupted:
+            detail += " This gesture was interrupted before a normal finish."
+        priority = 3 if interrupted else max(abs(math.log2(change)), abs(angle) / 90)
+        return priority, self.start, end, detail
+
+
 class SessionAnalysis:
     def __init__(self, manifest):
         self.manifest = manifest
@@ -48,6 +68,8 @@ class SessionAnalysis:
         self.measurements = {}
         self.truncated = False
         self.lab = None
+        self._transforms = {}
+        self._transform_reviews = []
 
     def _event(self, name, timestamp_ns, description):
         self.samples[name] += 1
@@ -60,6 +82,21 @@ class SessionAnalysis:
             return
         low, high = self.measurements.get(name, (value, value))
         self.measurements[name] = (min(low, value), max(high, value))
+
+    def _transform(self, source, phase, stamp, scale=None, angle=None):
+        if phase == "begin":
+            self._transforms[source] = _TransformSpan(stamp, scale, angle, scale, angle)
+            return
+        active = self._transforms.get(source)
+        if active is None:
+            return
+        if scale is not None and angle is not None:
+            active.scale, active.rotation = scale, angle
+        if phase in ("end", "cancel"):
+            self._transforms.pop(source)
+            self._transform_reviews.append(active.review(source, stamp, interrupted=phase == "cancel"))
+            self._transform_reviews.sort(key=lambda moment: -moment[0])
+            del self._transform_reviews[EXAMPLES_PER_EVENT:]
 
     def add(self, row):
         kind = row["record_type"]
@@ -78,6 +115,12 @@ class SessionAnalysis:
                 self._event("dictation gestures", stamp, f"`{details[0]}` {_DICTATION_EVENTS[name]}.")
             if name == "clip_transform":
                 phase, scale, angle, *_ = details
+                if phase == "begin":
+                    self._transform("Desktop transform", phase, stamp, 1.0, 0.0)
+                elif phase == "update":
+                    self._transform("Desktop transform", phase, stamp, scale, angle)
+                else:
+                    self._transform("Desktop transform", phase, stamp)
                 if phase != "update":
                     self._event("clip transforms", stamp, f"Two-hand transform {phase}.")
                 else:
@@ -122,10 +165,23 @@ class SessionAnalysis:
         for command in commands:
             if command[0] == "press":
                 owner = intent.get("pointer_owner_track_id") or "unknown track"
-                self._event("click or drag starts", stamp, f"`{owner}` produced a mouse press.")
+                double = len(command) > 2 and command[2] == 2
+                self.samples["double-click presses"] += double
+                action = "a double-click press" if double else "a mouse press"
+                self._event("click or drag starts", stamp, f"`{owner}` produced {action}.")
 
     def _lab(self, snapshot, stamp):
         self.lab = snapshot
+        if snapshot["mode"] == "transform":
+            pose = snapshot["object_pose"]
+            if pose:
+                numbers = pose["scale"], math.degrees(pose["angle"])
+                self._transform("Lab square", "update", stamp, *numbers)
+                for event in snapshot["events"]:
+                    phase = {"transform_started": "begin", "transform_finished": "end",
+                             "tracking_interrupted": "cancel"}.get(event["name"])
+                    if phase:
+                        self._transform("Lab square", phase, stamp, *numbers)
         for event in snapshot["events"]:
             name = event["name"]
             tracks = event["tracks"]
@@ -205,6 +261,43 @@ class SessionAnalysis:
         seconds = to_seconds(stamp - self.origin)
         return f"{seconds:+.2f} s"
 
+    def _activity_review(self):
+        actions, samples = self.actions, self.samples
+        lines = ["", "## What you did", ""]
+        if samples["lab transform started"]:
+            lines.append(f"- **Two-hand lab** — You started {samples['lab transform started']} square transforms "
+                         f"and finished {samples['lab transform finished']}. "
+                         f"Tracking interrupted {samples['lab tracking interrupted']}.")
+        if actions:
+            lines.append(f"- **Desktop controls** — {actions['move']:,} pointer moves, {actions['press']:,} mouse presses "
+                         f"({samples['double-click presses']:,} flagged as double-click), "
+                         f"{actions['drag']:,} drag updates and {actions['scroll']:,} scroll updates.")
+        else:
+            lines.append("- **Desktop controls** — The recording contains no macOS input commands.")
+        if samples["dictation gestures"]:
+            lines.append(f"- **Dictation** — {samples['dictation gestures']:,} recorded Wispr Flow shortcut events.")
+        if actions["clip_transform"]:
+            lines.append(f"- **Desktop transforms** — {actions['clip_transform']:,} two-hand transform events, "
+                         "including updates while both pinches were held.")
+        moments = self._transform_reviews + [
+            span.review(source, self.last_time, interrupted=True)
+            for source, span in self._transforms.items()
+        ]
+        for priority, event in ((2, "camera stalls"), (1, "dictation gestures"),
+                                (0, "click or drag starts"), (0, "lab tap pairs")):
+            examples = self.evidence.get(event, ())
+            if examples:
+                stamp, description = examples[0]
+                moments.append((priority, stamp, stamp, description))
+        if moments:
+            selected = sorted(sorted(moments, key=lambda moment: -moment[0])[:EXAMPLES_PER_EVENT],
+                              key=lambda moment: moment[1])
+            lines.extend(["", "## Moments worth reviewing", ""])
+            for _, start, end, description in selected:
+                label = self._time(start) if start == end else f"{self._time(start)} to {self._time(end)}"
+                lines.append(f"- **{label}** — {description}")
+        return lines
+
     def report(self, annotations):
         samples, manifest = self.samples, self.manifest
         frames = samples["frames"]
@@ -214,6 +307,7 @@ class SessionAnalysis:
             "# Movement analysis", "",
             f"Analyzed {frames:,} processed camera frames over {duration:.1f} seconds.",
             "Times below are relative to the first frame or camera stall.",
+            *self._activity_review(),
             "", "## What the camera captured", "",
             f"- **Hands** — {samples['0 hands']:,} frames with neither hand, {samples['1 hands']:,} with one, "
             f"and {samples['2 hands']:,} with both. The session contains {samples['image landmark sets']:,} image landmark "
@@ -290,7 +384,7 @@ class SessionAnalysis:
             lines.extend(["", "### Session annotations", ""])
             lines.extend(f"- {self._time(row['timestamp_ns'])} · {row['label']}" for row in annotations)
         if self.evidence:
-            lines.extend(["", "### Moments to review", ""])
+            lines.extend(["", "### Recorded event examples", ""])
             for name, examples in sorted(self.evidence.items()):
                 lines.append(f"- **{name.capitalize()}** ({samples[name]:,} total)")
                 lines.extend(f"  - {self._time(stamp)} · {description}" for stamp, description in examples)

@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 import threading
 import time
 from collections import deque
@@ -24,6 +25,8 @@ def _phrases():
     phrases = {
         Command.START.value: Command.START,
         "activate gesture control": Command.START,
+        "activate the gesture control": Command.START,
+        "start the gesture control": Command.START,
         Command.STOP.value: Command.STOP,
         "kill gesture control": Command.STOP,
         "kill off gesture control": Command.STOP,
@@ -46,6 +49,7 @@ _GRAMMAR = json.dumps(["[unk]", "ruby", "ruby please", "please", *_PHRASES,
                        *(f"ruby {phrase}" for phrase in _PHRASES)])
 _WAKE_WINDOW_S = 3.0
 _MIN_WORD_CONFIDENCE = 0.65
+_SPEECH_ECHO_S = 0.2
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
                          for phrase in _DEACTIVATIONS}
@@ -109,6 +113,7 @@ class RubyListener:
         self._muted = threading.Event()
         self._condition = threading.Condition()
         self._commands = deque(maxlen=8)
+        self._replies = deque(maxlen=4)
         self._worker = threading.Thread(target=self._listen, name="ruby-voice", daemon=True)
         self.error = None
 
@@ -157,6 +162,22 @@ class RubyListener:
             else:
                 self._muted.clear()
 
+    def speak(self, text):
+        with self._condition:
+            self._replies.append(text)
+
+    def _play_reply(self):
+        with self._condition:
+            if self._muted.is_set() or not self._replies:
+                return None
+            text = self._replies.popleft()
+        try:
+            return subprocess.Popen(["/usr/bin/say", "-v", "Samantha", text],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            print(f"Ruby could not speak: {error}", flush=True)
+            return None
+
     def _listen(self):
         try:
             import sounddevice
@@ -199,22 +220,42 @@ class RubyListener:
         frames = rate // 12
         first_audio = time.monotonic()
         heard_audio = False
-        while not self._stop.is_set():
-            buffer, overflowed = stream.read(frames)
-            data = bytes(buffer)
-            if not heard_audio:
-                heard_audio = any(data)
-                if not heard_audio and time.monotonic() - first_audio > 5:
-                    self._fail("Microphone is silent. Check Terminal's Microphone permission and the input device.")
-                    return
-            if self._muted.is_set() or overflowed:
-                decoder.Reset()
-                parser = CommandInterpreter()
-                continue
-            if decoder.AcceptWaveform(data):
-                command = parser.accept(json.loads(decoder.Result()), time.monotonic())
-                if command:
-                    with self._condition:
-                        if not self._muted.is_set():
-                            self._commands.append(command)
-                            self._condition.notify_all()
+        playback = None
+        listen_after = 0.0
+        try:
+            while not self._stop.is_set():
+                now = time.monotonic()
+                if playback is not None and playback.poll() is not None:
+                    if playback.returncode:
+                        print("Ruby's speech playback failed.", flush=True)
+                    playback = None
+                    listen_after = now + _SPEECH_ECHO_S
+                if playback is None and now >= listen_after:
+                    playback = self._play_reply()
+                buffer, overflowed = stream.read(frames)
+                data = bytes(buffer)
+                if not heard_audio:
+                    heard_audio = any(data)
+                    if not heard_audio and time.monotonic() - first_audio > 5:
+                        self._fail("Microphone is silent. Check Terminal's Microphone permission and the input device.")
+                        return
+                # Consume audio while Ruby talks so the microphone does not feed it back to Vosk.
+                if self._muted.is_set() or playback is not None or now < listen_after or overflowed:
+                    decoder.Reset()
+                    parser = CommandInterpreter()
+                    continue
+                if decoder.AcceptWaveform(data):
+                    command = parser.accept(json.loads(decoder.Result()), time.monotonic())
+                    if command:
+                        with self._condition:
+                            if not self._muted.is_set():
+                                self._commands.append(command)
+                                self._condition.notify_all()
+        finally:
+            if playback is not None and playback.poll() is None:
+                playback.terminate()
+                try:
+                    playback.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    playback.kill()
+                    playback.wait()

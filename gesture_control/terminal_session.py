@@ -1,5 +1,6 @@
 """Run a GestureLayer session in its own macOS Terminal window."""
 
+import json
 import os
 import shlex
 import shutil
@@ -97,6 +98,13 @@ class SessionCommands:
             return (Command.STOP,)
         return tuple(Command[line.strip()] for line in self._commands)
 
+    def reply(self, text):
+        try:
+            with (self.folder / "replies").open("a", encoding="utf-8") as replies:
+                replies.write(json.dumps(text) + "\n")
+        except FileNotFoundError:  # Ruby has already shut down.
+            pass
+
     def mute_for_dictation(self, active):
         marker = self.folder / "dictating"
         if active:
@@ -127,17 +135,23 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
         title = f"GestureLayer — {record_path.name} ({folder.name.rsplit('-', 1)[-1]})"
         commands = folder / "commands"
         commands.touch()
+        replies = folder / "replies"
+        replies.touch()
         if two_hand:
             (folder / "two-hand").touch()
         tty = _terminal(_OPEN, f"cd {shlex.quote(str(root))} && {script}", title)
         if not tty.startswith("/dev/"):
             raise TerminalError("Terminal did not report the new session's TTY.")
+        ruby.speak("Yes, sir. Starting gesture control.")
         status, pid = folder / "status", folder / "pid"
         deadline = time.monotonic() + 15
         stop_requested = muted = False
         try:
-            with commands.open("a", encoding="ascii", buffering=1) as stream:
+            with commands.open("a", encoding="ascii", buffering=1) as stream, \
+                    replies.open(encoding="utf-8") as responses:
                 while not status.exists():
+                    for response in responses:
+                        ruby.speak(json.loads(response))
                     if pid.exists():
                         if not _shell_alive(pid):
                             break
@@ -175,4 +189,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                     print(f"Ruby could not archive the GestureLayer Terminal log: {error}", flush=True)
             if stop_requested or (status.exists() and status.read_text().strip() == "0"):
                 _terminal(_CLOSE, tty, title)
-        return int(status.read_text()) if status.exists() else None
+        result = int(status.read_text()) if status.exists() else None
+        if stop_requested and result == 0:
+            ruby.speak("Gesture control is off, sir.")
+        return result

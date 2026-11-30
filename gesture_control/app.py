@@ -264,8 +264,14 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     if not pipeline.control:
                         toggle("control")
                         print("GestureLayer resumed.", flush=True)
+                        ruby.reply("Gesture control is back on, sir.")
+                    else:
+                        ruby.reply("Gesture control is already running, sir.")
                 else:
-                    set_two_hand(command == Command.TWO_HAND_ON)
+                    requested = command == Command.TWO_HAND_ON
+                    set_two_hand(requested)
+                    ruby.reply("You have access to both hands now, sir." if requested
+                               else "Single-hand mode is on, sir.")
         return False
 
     def send(commands, transform_token=None):
@@ -452,6 +458,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
                 transforms = DesktopTransforms(edits)
         worker.start()
+        if ruby is not None and two_hand:
+            ruby.reply("You have access to both hands now, sir.")
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
             if shown is None and preview.closed:

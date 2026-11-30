@@ -238,7 +238,7 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 
 | Action | Example commands |
 |---|---|
-| Start GestureLayer in V2 | “Ruby, start gesture control” or “Ruby, activate gesture control” |
+| Start GestureLayer in V2 | “Ruby, start gesture control” or “Ruby, activate the gesture control” |
 | Stop GestureLayer | “Ruby, kill off the gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
@@ -250,8 +250,9 @@ in `recordings/`. Use `--analyze NAME` for a named report or `--record NAME` to 
 and the log. Named restarts use the next available name, such as `NAME-2`.
 
 Turning on both hands while the camera is off can also start GestureLayer directly in V3.
-Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It pauses
-recognition while the Wispr Flow gesture holds Fn.
+Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It speaks
+a confirmation through the Mac’s audio output. Voice recognition pauses while Ruby speaks or
+while the Wispr Flow gesture holds Fn.
 
 For a fresh checkout, install the pinned requirements using the setup above. Download and
 extract the [small English Vosk model](https://alphacephei.com/vosk/models) into

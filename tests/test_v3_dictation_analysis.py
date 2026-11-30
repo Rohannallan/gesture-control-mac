@@ -1,3 +1,4 @@
+import math
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ import Quartz
 from v0_harness import Hands, hand, run_v0, script
 
 from gesture_control import output, recording, replay
-from gesture_control.analysis import analyze
+from gesture_control.analysis import SessionAnalysis, analyze
 from gesture_control.interaction import DictationShortcut
 
 
@@ -27,6 +28,24 @@ def dictation_pose(at=(0.5, 0.5), *, fist=False):
 def dictation_commands(results):
     return [command for result in results for command in result.commands
             if isinstance(command, DictationShortcut)]
+
+
+class ActivityReview(unittest.TestCase):
+    def test_ranked_review_uses_pose_changes_and_records_tracking_interruptions(self):
+        session = SessionAnalysis({})
+        session.origin = 0
+        events = ((1, 1, 0, "transform_started"), (3, 2, 30, "transform_finished"),
+                  (4, 2, 30, "transform_started"), (5, 1, 0, "tracking_interrupted"))
+        for seconds, scale, degrees, event in events:
+            session._lab({"mode": "transform", "object_pose": {
+                "scale": scale, "angle": math.radians(degrees), "center": [0.5, 0.5]},
+                "events": [{"name": event, "tracks": ["hand_0", "hand_1"]}]}, seconds * 1_000_000_000)
+        report = "\n".join(session._activity_review())
+        self.assertIn("You started 2 square transforms and finished 1", report)
+        self.assertIn("+1.00 s to +3.00 s", report)
+        self.assertIn("1.00× → 2.00× (+100%). Net rotation +30°.", report)
+        self.assertIn("+4.00 s to +5.00 s", report)
+        self.assertIn("interrupted before a normal finish", report)
 
 
 class DictationAndRecording(unittest.TestCase):
