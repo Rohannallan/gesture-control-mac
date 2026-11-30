@@ -17,6 +17,7 @@ import argparse
 from dataclasses import dataclass
 from typing import Optional
 
+from gesture_control.dual_pinch import ClipTransform
 from gesture_control.interaction import DictationShortcut, Drag, Press, Release, Scroll
 from gesture_control.mapping import Display
 from gesture_control.pipeline import Pipeline, StepResult
@@ -48,14 +49,19 @@ def replay(recording, display=None):
     profile = (recording.manifest or {}).get("control_profile", {})
     pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
                         wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
-                        legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"))
+                        legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"),
+                        desktop_transform=profile.get("desktop_transform", False))
     steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):
             t = to_seconds(event.timestamp_ns)
             steps.append(Step(t, None, tuple(pipeline.toggle(event.name))))
             continue
-        result = pipeline.step(event.raw) if isinstance(event, Frame) else pipeline.stall(event.timestamp_ns)
+        if isinstance(event, Frame):
+            ready = (event.recorded or {}).get("transform_ready", False)
+            result = pipeline.step(event.raw, transform_ready=ready)
+        else:
+            result = pipeline.stall(event.timestamp_ns)
         t = to_seconds(result.timestamp_ns)
         steps.append(Step(t, result, result.commands, isinstance(event, Frame) and bool(event.raw.hands), event.recorded))
     steps.append(Step(t, None, tuple(pipeline.shutdown())))
@@ -148,7 +154,7 @@ def main(argv=None):
     if args.events:
         for step in steps:
             for command in step.commands:
-                if isinstance(command, (Press, Release, Scroll, DictationShortcut)):
+                if isinstance(command, (Press, Release, Scroll, DictationShortcut, ClipTransform)):
                     print(f"{step.t:8.2f}s  {command}")
             if step.result and step.result.lab:
                 for event in step.result.lab.events:

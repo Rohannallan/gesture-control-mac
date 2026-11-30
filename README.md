@@ -221,6 +221,23 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
+### V3 selected-clip transform in Edits
+
+```sh
+.venv/bin/python -m gesture_control --control-on --two-hand-transform
+```
+
+Select a video clip in the foreground Edits Mac app and leave its Transform inspector
+visible. Bring both hands into view with open pinches, then pinch thumb-to-index with
+both hands nearly together. Spread to enlarge the selected clip, move closer to shrink
+it, or turn the line between the hands to rotate it. Release either pinch to finish.
+The inspector's starting Scale and Rotate values are the reference for the gesture.
+
+The pointer hand keeps its V2 mouse controls for independent gestures, and the supporting
+hand keeps V2 scrolling. The desktop transform consumes the two pinches only when a
+selected Edits clip is available. `--analyze NAME` optionally saves the detected transform
+events locally. This gesture changes clip scale inside the video frame.
+
 ### V3 two-hand lab
 
 ```sh

@@ -23,6 +23,7 @@ _ACTIONS = {
     "dictation_shortcut": "Wispr Flow shortcut",
     "dictation_start": "Wispr Flow Fn press",
     "dictation_stop": "Wispr Flow Fn release",
+    "clip_transform": "Edits clip transform event",
 }
 _DICTATION_EVENTS = {
     "dictation_shortcut": "triggered Fn+Space",
@@ -75,6 +76,13 @@ class SessionAnalysis:
         for name, *details in commands:
             if name in _DICTATION_EVENTS:
                 self._event("dictation gestures", stamp, f"`{details[0]}` {_DICTATION_EVENTS[name]}.")
+            if name == "clip_transform":
+                phase, scale, angle = details
+                if phase != "update":
+                    self._event("clip transforms", stamp, f"Two-hand transform {phase}.")
+                else:
+                    self._measure("clip transform scale", scale)
+                    self._measure("clip transform rotation", angle)
         if kind == "camera_stall":
             self._event("camera stalls", stamp, "Camera stopped delivering frames.")
             self.previous.clear()
@@ -228,7 +236,8 @@ class SessionAnalysis:
             labels = ", ".join(f"{label}: {count:,}" for label, count in counts.most_common())
             lines.append(f"- **Hand labels for `{track}`** — {labels}. These are model assignments across frames.")
         for name, unit in (("head yaw", "degrees"), ("head pitch", "degrees"), ("head roll", "degrees"),
-                           ("hand separation", "camera-frame heights"), ("visible oscillation frequency", "Hz")):
+                           ("hand separation", "camera-frame heights"), ("visible oscillation frequency", "Hz"),
+                           ("clip transform scale", "times the starting size"), ("clip transform rotation", "degrees")):
             if name in self.measurements:
                 low, high = self.measurements[name]
                 lines.append(f"- **Observed {name} range** — {low:.2f} to {high:.2f} {unit}.")

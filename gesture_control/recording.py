@@ -38,6 +38,7 @@ from typing import Optional
 from gesture_control import config
 from gesture_control.config import RECORDER_FLUSH_EVERY, RECORDER_QUEUE_SIZE
 from gesture_control.dictation import FIST_PROFILE
+from gesture_control.dual_pinch import ClipTransform
 from gesture_control.gestures import GestureFacts
 from gesture_control.identity import TRACK_IDS
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release, Scroll
@@ -103,6 +104,9 @@ class Recording:
 def encode_commands(commands):
     rows = []
     for command in commands:
+        if isinstance(command, ClipTransform):
+            rows.append(["clip_transform", command.phase, command.scale, command.degrees])
+            continue
         if isinstance(command, DictationShortcut):
             if command.key_down is None:
                 rows.append(["dictation_shortcut", command.track_id])
@@ -152,12 +156,14 @@ def encode_result(result):
                "control": encode_control(result.hands), "commands": encode_commands(result.commands)}
     if result.lab is not None:
         payload["lab"] = encode(result.lab)
+    if result.transform_ready is not None:
+        payload["transform_ready"] = result.transform_ready
     return payload
 
 
 # --- Writing ----------------------------------------------------------------------------
 def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
-                 wispr_flow=False, control_on=False, lab_mode=None):
+                 wispr_flow=False, control_on=False, lab_mode=None, desktop_transform=False):
     """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
     root = Path(__file__).resolve().parent.parent
 
@@ -179,7 +185,8 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
         "models": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in models.items()},
         "experiment_label": label, "notes": notes,
         "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on,
-                            "dictation_gesture": FIST_PROFILE, "lab_mode": lab_mode},
+                            "dictation_gesture": FIST_PROFILE, "lab_mode": lab_mode,
+                            "desktop_transform": desktop_transform},
     }
 
 
@@ -292,6 +299,8 @@ def _load_session(folder):
                 recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
                 if "lab" in row:
                     recorded["lab"] = row["lab"]
+                if "transform_ready" in row:
+                    recorded["transform_ready"] = row["transform_ready"]
                 if kind == "signal_frame":
                     events.append(Frame(decode(RawSignalFrame, row["raw"]), recorded))
                 elif kind == "camera_stall":

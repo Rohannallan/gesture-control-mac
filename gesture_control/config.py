@@ -214,3 +214,9 @@ LAB_MIN_SCALE = 0.35
 LAB_MAX_SCALE = 2.0
 LAB_TAP_PAIR_S = 0.35
 LAB_STEADY_SPEED = 0.12
+
+# Desktop transform shares V2 pinch geometry and gives a closing second hand
+# a short window to join before either pinch is treated as a mouse action.
+TRANSFORM_JOIN_S = 0.10
+TRANSFORM_MIN_SPAN = 0.08  # in camera-frame heights
+TRANSFORM_RATE_S = 0.075

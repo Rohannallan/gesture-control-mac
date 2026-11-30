@@ -31,6 +31,7 @@ from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
+from gesture_control.dual_pinch import ClipTransform
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press
@@ -103,11 +104,15 @@ def main(argv=None):
     parser.add_argument("--observe", action="store_true", help="disable system actions for this run")
     parser.add_argument("--two-hand-lab", nargs="?", const="transform", choices=MODES,
                         help="open an opt-in two-hand workspace (default: transform)")
+    parser.add_argument("--two-hand-transform", action="store_true",
+                        help="resize and rotate the selected clip in Edits when both hands pinch")
     args = parser.parse_args(argv)
     if args.observe and (args.control_on or args.wispr_flow):
         parser.error("--observe cannot be combined with --control-on or --wispr-flow")
     if args.observe and args.two_hand_lab == "aim":
         parser.error("aim uses the system pointer. Choose a canvas or coordination mode with --observe.")
+    if args.two_hand_transform and (args.observe or args.two_hand_lab):
+        parser.error("--two-hand-transform uses the desktop profile. Run it without --observe or --two-hand-lab.")
     session_name = args.analyze or args.record
     if session_name is not None and (Path(session_name).name != session_name or session_name == ".."):
         parser.error("use a session name without a folder path")
@@ -143,7 +148,8 @@ def main(argv=None):
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
     pipeline = Pipeline(output.display, wispr_flow=args.wispr_flow, control_on=args.control_on,
-                        lab_mode=args.two_hand_lab)
+                        lab_mode=args.two_hand_lab, desktop_transform=args.two_hand_transform)
+    edits = None
     metrics = Metrics()
     recorder = None
     recorder_failed = False
@@ -174,9 +180,13 @@ def main(argv=None):
             toggle("control")
             print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
 
-    def send(commands):
+    def send(commands, transform_token=None):
         nonlocal sent
         for command in commands:
+            if isinstance(command, ClipTransform):
+                if edits is not None and (not stop.is_set() or command.phase == "end"):
+                    edits.send(command, transform_token)
+                continue
             if isinstance(command, DictationShortcut) and command.key_down and stop.is_set():
                 continue
             if isinstance(command, DictationShortcut) and not events_allowed:
@@ -238,14 +248,16 @@ def main(argv=None):
         head_seen, head_ms = head.latest() if head else (None, None)
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
                              metrics.infer_ms[-1], head_ms)
-        result = pipeline.step(raw)
-        send(result.commands)
+        transform_token = edits.token if edits is not None else None
+        result = pipeline.step(raw, transform_ready=transform_token is not None)
+        send(result.commands, transform_token)
 
         if record_path and recorder is None and not recorder_failed:
             try:
                 recorder = SessionRecorder(record_path, new_manifest(
                     session_name, camera, output.display, models, args.label, args.notes,
-                    wispr_flow=args.wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab))
+                    wispr_flow=args.wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab,
+                    desktop_transform=args.two_hand_transform))
             except OSError as error:
                 recorder_failed = True
                 print(f"Recording could not start: {error}")
@@ -274,6 +286,9 @@ def main(argv=None):
             recording = (f"{session_name} FAILED to start", 0, 0)
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
+        if args.two_hand_transform:
+            transform_status = "ready in Edits" if edits and edits.token is not None else "select a clip in Edits"
+            lines = [*lines, f"Two-hand transform: {transform_status}"]
         owner = result.intent.pointer_owner_track_id
         states = {state.track_id: state for state in result.hands}
         hands = [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands]
@@ -311,6 +326,10 @@ def main(argv=None):
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     worker = threading.Thread(target=process, name="processing", daemon=True)
     try:
+        if args.two_hand_transform and events_allowed:
+            from gesture_control.edits import EditsTransformOutput
+
+            edits = EditsTransformOutput()
         worker.start()
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
@@ -337,8 +356,11 @@ def main(argv=None):
         # again; then releasing comes first so nothing below can leave a button held.
         stop.set()
         preview.close()
-        worker.join(CAMERA_GIVE_UP_S)
+        if worker.ident is not None:
+            worker.join(CAMERA_GIVE_UP_S)
         send(pipeline.shutdown())
+        if edits is not None:
+            edits.close()
         if hotkey is not None:
             hotkey.close()
         for s, handler in previous_handlers.items():

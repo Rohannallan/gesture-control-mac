@@ -10,6 +10,7 @@ from typing import Optional
 from gesture_control.config import HAND_GONE_S
 from gesture_control.derive import SignalDeriver
 from gesture_control.dictation import DictationGesture, LegacyDictationGesture
+from gesture_control.dual_pinch import DualPinch
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
 from gesture_control.intent import Interpreter
@@ -50,6 +51,7 @@ class StepResult:
     intent: IntentFrame
     commands: tuple
     lab: LabSnapshot | None = None
+    transform_ready: bool | None = None
 
     @property
     def primary(self):
@@ -107,7 +109,8 @@ class Pipeline:
     owner has it.
     """
 
-    def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False, lab_mode=None):
+    def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False, lab_mode=None,
+                 desktop_transform=False):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
@@ -125,24 +128,34 @@ class Pipeline:
         self._dictation = DictationGesture() if wispr_flow and not legacy_wispr_flow else None
         self._legacy_dictation = LegacyDictationGesture() if wispr_flow and legacy_wispr_flow else None
         self._lab = TwoHandLab(lab_mode) if lab_mode else None
+        self._transform = DualPinch() if desktop_transform else None
 
-    def step(self, raw):
+    def step(self, raw, *, transform_ready=False):
         """Advance one camera frame."""
         seen = {hand.track_id: hand for hand in raw.hands}
         return self._advance(raw.processed_timestamp_ns, seen, raw.camera.width, raw.camera.height,
-                             self._deriver.update(raw), raw.camera.source_timestamp_ns)
+                             self._deriver.update(raw), raw.camera.source_timestamp_ns, transform_ready)
 
     def stall(self, timestamp_ns):
         """Advance through a moment with no camera frame: every hand counts as not found."""
         return self._advance(timestamp_ns, {}, 0, 0, self._deriver.no_frame(timestamp_ns))
 
-    def _advance(self, timestamp_ns, seen, width, height, derived, source_timestamp_ns=None):
+    def _advance(self, timestamp_ns, seen, width, height, derived, source_timestamp_ns=None, transform_ready=False):
         now = to_seconds(timestamp_ns)
         states, commands, sent_by = [], self._arbitrate(seen, now), {}
         dictation, blocked = None, ()
         if self._dictation is not None and self.control:
             frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
             dictation, blocked = self._dictation.step(frame_time, seen, width, height)
+        if self._transform is not None:
+            frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
+            candidates = {key: hand for key, hand in seen.items() if key not in blocked}
+            eligible = (self.control and transform_ready and not self._scrolling
+                        and not any(hand.controller.holding for hand in self.hands.values()))
+            transform, consumed = self._transform.step(frame_time, candidates, width, height, eligible)
+            blocked = set(blocked) | set(consumed)
+            if transform is not None:
+                commands.append(transform)
         for track_id, hand in self.hands.items():
             observation = None if track_id in blocked else seen.get(track_id)
             facts, sent_by[track_id] = hand.step(observation, width, height, now)
@@ -171,7 +184,8 @@ class Pipeline:
                 point = to_screen(aim, self.display)
                 commands.extend((Press(point, 1), Release(point, 1)))
         intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived, self.scroll_source)
-        return StepResult(timestamp_ns, states, derived, intent, tuple(commands), lab)
+        return StepResult(timestamp_ns, states, derived, intent, tuple(commands), lab,
+                          transform_ready if self._transform is not None else None)
 
     def _choose_scroll_source(self):
         """Keep the hand that is scrolling as the source until it stops; then the owner first, the other second."""
@@ -220,12 +234,17 @@ class Pipeline:
                 self._lab.interrupt()
             if self._legacy_dictation is not None:
                 self._legacy_dictation.reset()
-            return self._grant() + self._release_dictation()
+            return self._grant() + self._release_dictation() + self._end_transform()
         return [command for hand in self.hands.values() for command in getattr(hand.controller, f"toggle_{name}")()]
 
     def shutdown(self):
         """Leave no button held, whichever hand held it. Safe to call any number of times."""
-        return [command for hand in self.hands.values() for command in hand.controller.shutdown()] + self._release_dictation()
+        releases = [command for hand in self.hands.values() for command in hand.controller.shutdown()]
+        return releases + self._release_dictation() + self._end_transform()
+
+    def _end_transform(self):
+        command = self._transform.interrupt() if self._transform is not None else None
+        return [] if command is None else [command]
 
     def _release_dictation(self):
         command = self._dictation.release() if self._dictation is not None else None
