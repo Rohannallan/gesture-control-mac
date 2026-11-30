@@ -289,6 +289,8 @@ def main(argv=None):
         if args.two_hand_transform:
             transform_status = "ready in Edits" if edits and edits.token is not None else "select a clip in Edits"
             lines = [*lines, f"Two-hand transform: {transform_status}"]
+            if not args.wispr_flow:
+                lines.append("Wispr Flow off. Add --wispr-flow to enable fist dictation.")
         owner = result.intent.pointer_owner_track_id
         states = {state.track_id: state for state in result.hands}
         hands = [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands]

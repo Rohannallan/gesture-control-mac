@@ -146,7 +146,8 @@ class Pipeline:
         dictation, blocked = None, ()
         if self._dictation is not None and self.control:
             frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
-            dictation, blocked = self._dictation.step(frame_time, seen, width, height)
+            protected = self._scrolling | {key for key, hand in self.hands.items() if hand.controller.holding}
+            dictation, blocked = self._dictation.step(frame_time, seen, width, height, protected=protected)
         if self._transform is not None:
             frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
             candidates = {key: hand for key, hand in seen.items() if key not in blocked}

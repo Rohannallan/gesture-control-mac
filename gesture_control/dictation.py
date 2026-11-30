@@ -67,7 +67,7 @@ class DictationGesture:
         self._reset()
         return command
 
-    def step(self, now, observations, width, height):
+    def step(self, now, observations, width, height, *, protected=()):
         if self._last_frame is not None and not 0 < now - self._last_frame <= TRACK_FRESH_S:
             self._poses.clear()
             self._armed.clear()
@@ -75,6 +75,7 @@ class DictationGesture:
         candidates = {
             key: (hand, _pose(hand, width, height)) for key, hand in observations.items()
             if hand.detection_valid and hand.identity_confidence >= DICTATION_MIN_TRACK_CONFIDENCE
+            and (key not in protected or key == self._held)
         }
         self._armed.intersection_update(candidates)
         held = self._held
@@ -87,8 +88,10 @@ class DictationGesture:
             poses[key] = (pose, since if pose == previous else now)
             if pose == "palm" and now - poses[key][1] >= DICTATION_PALM_S:
                 self._armed.add(key)
+        # A single ambiguous landmark sample should not reset a V2 pointer or scroll.
+        blocked = {key for key, (pose, _) in poses.items() if pose == "fist" and key in self._armed
+                   and self._poses.get(key, (None,))[0] == "fist"}
         self._poses = poses
-        blocked = {key for key, (pose, _) in poses.items() if pose == "fist"}
 
         if held is not None:
             blocked.add(held)

@@ -4,10 +4,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from test_v3_dictation_analysis import dictation_commands, dictation_pose
 from v0_harness import CLICK, OPEN, SCROLL, Hands, hand, run_v0, script
 
-from gesture_control import edits, recording, replay
+from gesture_control import dictation, edits, recording, replay
 from gesture_control.dual_pinch import ClipTransform
+from gesture_control.interaction import DictationShortcut
 
 
 class _EditsOutput:
@@ -35,6 +37,37 @@ def _transforms(run):
 
 
 class DesktopTransformTests(unittest.TestCase):
+    def test_wispr_fist_read_does_not_interrupt_supporting_hand_scroll(self):
+        left, right = (0.25, 0.5), (0.75, 0.5)
+        palms = Hands([("Left", dictation_pose(left)), ("Right", dictation_pose(right))])
+
+        def scroll(frame):
+            return Hands([palms[0], ("Right", hand(at=(0.75, 0.38 + frame * 0.012), **SCROLL))])
+
+        frames = script((15, palms), (22, scroll), (8, palms))
+        original_pose = dictation._pose
+
+        def one_noisy_read(observation, width, height):
+            if observation.handedness_label == "Right" and 100.70 <= observation.source_timestamp_ns / 1e9 <= 100.76:
+                return "fist"
+            return original_pose(observation, width, height)
+
+        with mock.patch.object(dictation, "_pose", side_effect=one_noisy_read):
+            combined = _run(frames, "--wispr-flow")
+        baseline = run_v0(frames, argv=["--control-on"])
+        self.assertTrue(baseline.of("scroll"))
+        self.assertEqual(combined.of("scroll"), baseline.of("scroll"))
+        self.assertEqual(dictation_commands(combined.results), [])
+
+    def test_supporting_hand_can_dictate_with_desktop_transform_enabled(self):
+        left, right = (0.25, 0.5), (0.75, 0.5)
+        palms = Hands([("Left", dictation_pose(left)), ("Right", dictation_pose(right))])
+        fist = Hands([palms[0], ("Right", dictation_pose(right, fist=True))])
+        result = _run(script((15, palms), (28, fist), (15, palms)), "--wispr-flow")
+        self.assertEqual(dictation_commands(result.results),
+                         [DictationShortcut("hand_1", True), DictationShortcut("hand_1", False)])
+        self.assertEqual(_transforms(result), [])
+
     def test_one_hand_mouse_and_drag_match_v2(self):
         frames = script((16, hand(**OPEN)), (5, hand(**CLICK)), (5, hand(**OPEN)), (5, hand(**CLICK)),
                         (18, hand(**OPEN)), (15, hand(**CLICK, at=(0.58, 0.50))),

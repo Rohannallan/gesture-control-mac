@@ -224,7 +224,7 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 ### V3 selected-clip transform in Edits
 
 ```sh
-.venv/bin/python -m gesture_control --control-on --two-hand-transform
+.venv/bin/python -m gesture_control --control-on --two-hand-transform --wispr-flow
 ```
 
 Select a video clip in the foreground Edits Mac app and leave its Transform inspector
@@ -237,6 +237,12 @@ The pointer hand keeps its V2 mouse controls for independent gestures, and the s
 hand keeps V2 scrolling. The desktop transform consumes the two pinches only when a
 selected Edits clip is available. `--analyze NAME` optionally saves the detected transform
 events locally. This gesture changes clip scale inside the video frame.
+
+Show the hand you want to use for the pointer first. To hand over, lower that hand for
+about half a second while the other stays visible and finishes any active scroll.
+Either hand can start Wispr Flow with a fist after briefly showing an open palm.
+Open the same hand to stop dictation. Active V2 scrolling and dragging have priority
+over a fist read on the hand performing them.
 
 ### V3 two-hand lab
 
