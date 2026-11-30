@@ -1,4 +1,4 @@
-"""GestureLear for macOS.
+"""GestureLayer for macOS.
 
 Built-in camera -> MediaPipe hand landmarks -> cursor, click, drag and scroll.
 Gestures: thumb+index pinch = click, two quick pinches = double-click (open),
@@ -98,7 +98,7 @@ def _stop(signum, frame):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m gesture_control", description="GestureLear controls the Mac with hand gestures from the built-in camera.")
+    parser = argparse.ArgumentParser(prog="python -m gesture_control", description="GestureLayer controls the Mac with hand gestures from the built-in camera.")
     sessions = parser.add_mutually_exclusive_group()
     sessions.add_argument("--record", metavar="NAME", help="save signals to recordings/NAME")
     sessions.add_argument("--analyze", metavar="NAME", help="record signals and write a local report on exit")
@@ -220,7 +220,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if command == Command.START:
                     if not pipeline.control:
                         toggle("control")
-                        print("GestureLear resumed.", flush=True)
+                        print("GestureLayer resumed.", flush=True)
                 else:
                     set_two_hand(command == Command.TWO_HAND_ON)
 
@@ -386,7 +386,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     print(__doc__)
     if args.unified:
         name = "V3 two-hand mode" if pipeline.two_hand else "V2 single-hand mode"
-        print(f"GestureLear started in {name}. Control+Option+Command+U/J switches modes.", flush=True)
+        print(f"GestureLayer started in {name}. Control+Option+Command+U/J switches modes.", flush=True)
     if wispr_flow:
         print("Wispr Flow: show an open palm, then hold a closed fist to dictate. "
               "Open the same hand to finish. Available when control is on.")
@@ -415,7 +415,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 draw_overlay(frame, hands, lines, banner)
                 if lab is not None:
                     frame = render_lab(frame, lab)
-                cv2.imshow("GestureLear" if args.unified else "Gesture Control", frame)
+                cv2.imshow("GestureLayer", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):

@@ -1,4 +1,4 @@
-"""Ruby, GestureLear's local microphone command listener."""
+"""Ruby, GestureLayer's local microphone command listener."""
 
 import json
 import re
@@ -10,21 +10,17 @@ from pathlib import Path
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
-_APP_ENDINGS = ("lear", "learn", "learner", "layer", "leer")
 
 
 class Command(Enum):
-    START = "start GestureLear"
+    START = "start gesture control"
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
 
 
 def _phrases():
-    # The decoder may split the product name into two words.
-    app_names = tuple(f"gesture {ending}" for ending in _APP_ENDINGS)
     targets = ("two hand mode", "two hands mode", "both hands", "two hands")
-    phrases = {f"{verb} {app}": Command.START
-               for verb in ("start", "activate", "open", "launch") for app in app_names}
+    phrases = {Command.START.value: Command.START, "activate gesture control": Command.START}
     for target in targets:
         for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
             phrases[f"{verb} {target}"] = Command.TWO_HAND_ON
@@ -53,8 +49,7 @@ class CommandInterpreter:
     def accept(self, result, now):
         text = (result.get("text") or "").casefold()
         words = result.get("result", ())
-        weak = any(word["conf"] < _MIN_WORD_CONFIDENCE and word["word"] not in _APP_ENDINGS
-                   for word in words)
+        weak = any(word["conf"] < _MIN_WORD_CONFIDENCE for word in words)
         if "[unk]" in text or weak:
             self._awake_until = 0.0
             return None
@@ -75,7 +70,7 @@ class CommandInterpreter:
         self._awake_until = 0.0
         if not awake:
             return None
-        wording = " ".join(tokens).replace("gesturelear", "gesture lear")
+        wording = " ".join(tokens)
         return _PHRASES.get(wording.replace("2 hand", "two hand"))
 
 
@@ -105,12 +100,12 @@ class RubyListener:
         self._worker.join(2.0)
 
     def wait_for_start(self):
-        """Wait with the camera closed. True starts GestureLear directly in two-hand mode."""
+        """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
         while not self._ready.wait(0.1):
             pass
         if self.error:
             raise RubyUnavailable(self.error)
-        print('Ruby is listening. Say "Ruby, start GestureLear". The camera is off.', flush=True)
+        print(f'Ruby is listening. Say "Ruby, {Command.START.value}". The camera is off.', flush=True)
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.1)

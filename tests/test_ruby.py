@@ -13,9 +13,8 @@ class SpokenIntent(unittest.TestCase):
     def test_user_wordings_and_equivalents(self):
         parser = CommandInterpreter()
         for text, expected in (
-            ("Ruby, start GestureLear", Command.START),
-            ("Ruby, activate GestureLear", Command.START),
-            ("Ruby launch gesture layer", Command.START),
+            ("Ruby, start gesture control", Command.START),
+            ("Ruby, activate gesture control", Command.START),
             ("Ruby, activate two-hand mode", Command.TWO_HAND_ON),
             ("Ruby, give me access to both hands", Command.TWO_HAND_ON),
             ("Ruby please turn on both hands", Command.TWO_HAND_ON),
@@ -34,10 +33,12 @@ class SpokenIntent(unittest.TestCase):
         self.assertIsNone(CommandInterpreter().accept(
             {"text": "ruby activate both hands", "result": [{"word": "ruby", "conf": 0.4}]}, 10))
 
-    def test_accepts_an_uncertain_spelling_of_the_same_name(self):
-        self.assertIs(CommandInterpreter().accept({
-            "text": "ruby start gesture leer", "result": [{"word": "leer", "conf": 0.5}],
-        }, 10), Command.START)
+    def test_start_requires_a_confident_recognition_of_gesture_control(self):
+        parser = CommandInterpreter()
+        self.assertIsNone(parser.accept({
+            "text": "ruby start gesture control", "result": [{"word": "control", "conf": 0.5}],
+        }, 10))
+        self.assertIsNone(parser.accept({"text": "ruby start gesture layer"}, 10))
 
     def test_separate_wake_word_only_arms_one_followup_for_three_seconds(self):
         parser = CommandInterpreter()
@@ -75,7 +76,7 @@ class RubyLaunch(unittest.TestCase):
                 mock.patch.object(desktop_transform.DesktopTransforms, "target", return_value=(99, 1)):
             run = run_v0(frames, argv=["--ruby"])
         self.assertTrue(camera.called)
-        self.assertIn("GestureLear started in V2 single-hand mode", run.output)
+        self.assertIn("GestureLayer started in V2 single-hand mode", run.output)
         self.assertIn("V3 two-hand mode", run.output)
         self.assertEqual([action.phase for action in _transforms(run) if action.phase != "update"], ["begin", "end"])
         listener.__exit__.assert_called_once()

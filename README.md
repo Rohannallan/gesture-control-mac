@@ -1,4 +1,4 @@
-# GestureLear for macOS
+# GestureLayer for macOS
 
 Control the Mac's cursor with one hand in front of the built-in camera: point to move, pinch
 to click, double pinch to open, pinch and hold to drag, and pinch with the middle finger to
@@ -221,9 +221,9 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
-### GestureLear and Ruby
+### GestureLayer and Ruby
 
-Ruby is GestureLear's offline voice listener. From the checkout, arm Ruby with the built-in
+Ruby is GestureLayer's offline voice listener. From the checkout, arm Ruby with the built-in
 camera still off.
 
 ```sh
@@ -237,11 +237,11 @@ preview or **Ctrl+C** in the terminal.
 
 | Action | Example commands |
 |---|---|
-| Start GestureLear in V2 | “Ruby, start GestureLear” or “Ruby, activate GestureLear” |
+| Start GestureLayer in V2 | “Ruby, start gesture control” or “Ruby, activate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
 
-Turning on both hands while the camera is off can also start GestureLear directly in V3.
+Turning on both hands while the camera is off can also start GestureLayer directly in V3.
 Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It pauses
 recognition while the Wispr Flow gesture holds Fn.
 
@@ -252,11 +252,11 @@ extract the [small English Vosk model](https://alphacephei.com/vosk/models) into
 
 ### V3 system-wide gesture control
 
-`.venv/bin/python -m gesture_control --unified` starts GestureLear immediately with keyboard
+`.venv/bin/python -m gesture_control --unified` starts GestureLayer immediately with keyboard
 mode shortcuts. Both launch profiles damp rapid cursor reversals while pointing. The
 gesture controls work the same in either profile.
 
-GestureLear starts in V2 single-hand mode with both hands tracked. The first tracked hand
+GestureLayer starts in V2 single-hand mode with both hands tracked. The first tracked hand
 owns the cursor, click, double-click and drag. Either hand can scroll with a thumb-to-middle
 pinch. Press **d** in the preview to toggle V2 drag mode. To transfer the cursor, lower the
 pointer hand for about half a second while the other stays visible and finishes any scroll.
