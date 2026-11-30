@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
 models/*.task
+models/vosk-model-*/
 .DS_Store
 pinch_samples.csv
 recordings/*.jsonl

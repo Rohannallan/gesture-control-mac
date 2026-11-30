@@ -68,6 +68,10 @@ POINTER_FREEZE = 0.40
 SMOOTH_MIN_CUTOFF = 2.5  # Hz
 SMOOTH_BETA = 20.0
 SMOOTH_D_CUTOFF = 1.0  # Hz, smoothing of the speed estimate itself
+# Unified V3 only. Dampen a fast reversal, preserving straight travel and fine adjustments.
+POINTER_REVERSAL_STEP = 0.006  # fraction of the active region
+POINTER_REVERSAL_COSINE = -0.4
+POINTER_REVERSAL_BLEND = 0.55  # weight of the previous sample during a reversal
 
 # --- Pinch recognition ------------------------------------------------------------------
 # Pinch = thumb-tip to fingertip distance / hand size (wrist to middle knuckle),

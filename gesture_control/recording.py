@@ -163,7 +163,7 @@ def encode_result(result):
 
 # --- Writing ----------------------------------------------------------------------------
 def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
-                 wispr_flow=False, control_on=False, lab_mode=None, desktop_transform=False, two_hand=True):
+                 wispr_flow=False, control_on=False, lab_mode=None, desktop_transform=False, two_hand=True, steady_pointer=False):
     """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
     root = Path(__file__).resolve().parent.parent
 
@@ -186,7 +186,7 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
         "experiment_label": label, "notes": notes,
         "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on,
                             "dictation_gesture": FIST_PROFILE, "lab_mode": lab_mode,
-                            "desktop_transform": desktop_transform, "two_hand": two_hand},
+                            "desktop_transform": desktop_transform, "two_hand": two_hand, "steady_pointer": steady_pointer},
     }
 
 

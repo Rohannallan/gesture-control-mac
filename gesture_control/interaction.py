@@ -117,7 +117,7 @@ class InteractionController:
         """
         return self._down and self._dragging
 
-    def update(self, facts, pos, now):
+    def update(self, facts, pos, now, *, pointing=None):
         """Advance with a visible hand.
 
         Returns (commands, restart_smoothing). The second is True on the frame the cursor
@@ -178,7 +178,7 @@ class InteractionController:
             elif pinched:
                 target = pos + self._drag_offset
             else:
-                target = pos
+                target = pointing if pointing is not None and not restart_smoothing else pos
             out.append(self._move(to_screen(target, self.display)))
         return out, restart_smoothing
 

@@ -64,9 +64,9 @@ class StepResult:
 class HandPipeline:
     """One hand's recognizer, pointer and controller: the whole of V1's per-frame path."""
 
-    def __init__(self, display):
+    def __init__(self, display, *, steady_pointer=False):
         self.recognizer = GestureRecognizer()
-        self.pointer = PointerTracker()
+        self.pointer = PointerTracker(steady=steady_pointer)
         self.controller = InteractionController(display)
 
     def step(self, hand, width, height, now, *, reserved=False):
@@ -84,7 +84,7 @@ class HandPipeline:
         landmarks = hand.image_landmarks
         facts = self.recognizer.update(landmarks, width, height, now, held)
         pos = self.pointer.update(landmarks, facts.fingertip_steers, now)
-        commands, restart_smoothing = self.controller.update(facts, pos, now)
+        commands, restart_smoothing = self.controller.update(facts, pos, now, pointing=self.pointer.pointing)
         if restart_smoothing:
             self.pointer.restart_smoothing()
         return facts, commands
@@ -110,9 +110,9 @@ class Pipeline:
     """
 
     def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False, lab_mode=None,
-                 desktop_transform=False, two_hand=True):
+                 desktop_transform=False, two_hand=True, steady_pointer=False):
         self.display = display
-        self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
+        self.hands = {track_id: HandPipeline(display, steady_pointer=steady_pointer) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
         self.transfers = 0  # times the cursor passed from one hand to the other
         self.scroll_source = None  # the track whose scroll is being sent to macOS

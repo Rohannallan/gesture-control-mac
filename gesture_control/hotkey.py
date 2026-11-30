@@ -1,4 +1,4 @@
-"""System-wide mouse control and Voice Control shortcuts.
+"""System-wide mouse and mode keyboard shortcuts.
 
 The preview window's keys only work while the preview is focused, which it is not while
 the cursor is being used on something else. This listens for one shortcut system-wide, so
@@ -20,8 +20,6 @@ MODIFIERS = Quartz.kCGEventFlagMaskControl | Quartz.kCGEventFlagMaskAlternate | 
 # Shift is the only other modifier that must be up; Caps Lock and the like do not matter.
 MODIFIERS_CHECKED = MODIFIERS | Quartz.kCGEventFlagMaskShift
 SHORTCUT_NAME = "Control+Option+Command+M"
-ACTIVATE_TWO_HAND = "Activate two-hand mode"
-DEACTIVATE_TWO_HAND = "Deactivate two-hand mode"
 _MODE_KEYS = {0x20: True, 0x26: False}  # Carbon virtual keys U and J
 
 
@@ -59,7 +57,7 @@ class GlobalHotkey:
         return presses
 
     def requested_mode(self):
-        """True/False when Voice Control requested a mode, or None when idle."""
+        """True/False when a keyboard shortcut requested a mode, or None when idle."""
         with self._lock:
             requested, self._mode_request = self._mode_request, None
         return requested

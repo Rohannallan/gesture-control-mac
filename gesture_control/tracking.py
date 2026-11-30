@@ -8,9 +8,13 @@ from gesture_control.config import (
     POINTER_BASE,
     POINTER_FINGER_LAG,
     POINTER_LANDMARK,
+    POINTER_REVERSAL_BLEND,
+    POINTER_REVERSAL_COSINE,
+    POINTER_REVERSAL_STEP,
     SMOOTH_BETA,
     SMOOTH_D_CUTOFF,
     SMOOTH_MIN_CUTOFF,
+    TRACK_FRESH_S,
 )
 from gesture_control.mapping import to_region
 
@@ -50,11 +54,10 @@ class PointerTracker:
     left alone, so curling the finger toward the thumb does not drag the pointer with it.
     """
 
-    def __init__(self):
+    def __init__(self, *, steady=False):
         self._smooth = OneEuro(SMOOTH_MIN_CUTOFF, SMOOTH_BETA)
-        self._offset = None
-        self._t = 0.0
-        self.raw = self.filtered = None  # the last position before and after smoothing; None with no hand
+        self._pointing_filter = OneEuro(SMOOTH_MIN_CUTOFF, SMOOTH_BETA) if steady else None
+        self.reset()
 
     def update(self, landmarks, fingertip_steers, now):
         tip, base = landmarks[POINTER_LANDMARK], landmarks[POINTER_BASE]
@@ -65,10 +68,31 @@ class PointerTracker:
         elif fingertip_steers:
             dt = now - self._t
             self._offset = self._offset + dt / (POINTER_FINGER_LAG + dt) * (reach - self._offset)
-        self._t = now
         self.raw = base_pos + self._offset
         self.filtered = self._smooth(self.raw, now)
+        if self._pointing_filter is not None:
+            if fingertip_steers:
+                self.pointing = self._pointing_filter(self._damp_reversal(self.raw, now), now)
+            else:
+                self._previous = self._before = self.pointing = None
+                self._pointing_filter(self.raw, now)
+        self._t = now
         return self.filtered
+
+    def _damp_reversal(self, point, now):
+        previous, before = self._previous, self._before
+        if now - self._t > TRACK_FRESH_S:
+            previous = before = None
+        self._previous, self._before = point, previous
+        if before is None:
+            return point
+        incoming, outgoing = previous - before, point - previous
+        speeds = [float(np.linalg.norm(step)) for step in (incoming, outgoing)]
+        if min(speeds) > POINTER_REVERSAL_STEP:
+            cosine = float(incoming @ outgoing) / (speeds[0] * speeds[1])
+            if cosine < POINTER_REVERSAL_COSINE:
+                return point + POINTER_REVERSAL_BLEND * (previous - point)
+        return point
 
     def restart_smoothing(self):
         """Forget the filter's history so the next position is taken as-is.
@@ -76,9 +100,17 @@ class PointerTracker:
         Used when the cursor has been held somewhere else, so it does not slide back.
         """
         self._smooth.reset()
+        self._reset_pointing()
+
+    def _reset_pointing(self):
+        self._previous = self._before = self.pointing = None
+        if self._pointing_filter is not None:
+            self._pointing_filter.reset()
 
     def reset(self):
         """Forget everything, for when the hand has gone."""
         self._offset = None
+        self._t = 0.0
         self._smooth.reset()
+        self._reset_pointing()
         self.raw = self.filtered = None

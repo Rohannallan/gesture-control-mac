@@ -1,0 +1,199 @@
+"""Ruby, GestureLear's local microphone command listener."""
+
+import json
+import re
+import threading
+import time
+from collections import deque
+from enum import Enum
+from pathlib import Path
+
+MODEL_NAME = "vosk-model-small-en-us-0.15"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
+_APP_ENDINGS = ("lear", "learn", "learner", "layer", "leer")
+
+
+class Command(Enum):
+    START = "start GestureLear"
+    TWO_HAND_ON = "activate two-hand mode"
+    TWO_HAND_OFF = "deactivate two-hand mode"
+
+
+def _phrases():
+    # The decoder may split the product name into two words.
+    app_names = tuple(f"gesture {ending}" for ending in _APP_ENDINGS)
+    targets = ("two hand mode", "two hands mode", "both hands", "two hands")
+    phrases = {f"{verb} {app}": Command.START
+               for verb in ("start", "activate", "open", "launch") for app in app_names}
+    for target in targets:
+        for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
+            phrases[f"{verb} {target}"] = Command.TWO_HAND_ON
+        for verb in ("deactivate", "disable", "turn off", "exit", "cut off", "revoke access to"):
+            phrases[f"{verb} {target}"] = Command.TWO_HAND_OFF
+    phrases["cut off two hands access"] = Command.TWO_HAND_OFF
+    phrases["cut off two hand access"] = Command.TWO_HAND_OFF
+    phrases["cut off both hands access"] = Command.TWO_HAND_OFF
+    phrases["switch to single hand mode"] = Command.TWO_HAND_OFF
+    return phrases
+
+
+_PHRASES = _phrases()
+_GRAMMAR = json.dumps(["[unk]", "ruby", "ruby please", "please", *_PHRASES,
+                       *(f"ruby {phrase}" for phrase in _PHRASES)])
+_WAKE_WINDOW_S = 3.0
+_MIN_WORD_CONFIDENCE = 0.65
+
+
+class CommandInterpreter:
+    """Accept an addressed command or a command shortly after a separate 'Ruby'."""
+
+    def __init__(self):
+        self._awake_until = 0.0
+
+    def accept(self, result, now):
+        text = (result.get("text") or "").casefold()
+        words = result.get("result", ())
+        weak = any(word["conf"] < _MIN_WORD_CONFIDENCE and word["word"] not in _APP_ENDINGS
+                   for word in words)
+        if "[unk]" in text or weak:
+            self._awake_until = 0.0
+            return None
+        tokens = re.findall(r"[a-z0-9]+", text)
+        if not tokens:
+            return None
+        addressed = tokens[0] == "ruby"
+        if addressed:
+            tokens = tokens[1:]
+        if tokens and tokens[0] == "please":
+            tokens = tokens[1:]
+        if tokens and tokens[-1] == "please":
+            tokens = tokens[:-1]
+        if addressed and not tokens:
+            self._awake_until = now + _WAKE_WINDOW_S
+            return None
+        awake = addressed or now < self._awake_until
+        self._awake_until = 0.0
+        if not awake:
+            return None
+        wording = " ".join(tokens).replace("gesturelear", "gesture lear")
+        return _PHRASES.get(wording.replace("2 hand", "two hand"))
+
+
+class RubyUnavailable(RuntimeError):
+    pass
+
+
+class RubyListener:
+    """Decode on a dedicated thread and pass only accepted commands to the gesture loop."""
+
+    def __init__(self, model_path=MODEL_PATH):
+        self._model_path = model_path
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self._muted = threading.Event()
+        self._condition = threading.Condition()
+        self._commands = deque(maxlen=8)
+        self._worker = threading.Thread(target=self._listen, name="ruby-voice", daemon=True)
+        self.error = None
+
+    def __enter__(self):
+        self._worker.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._worker.join(2.0)
+
+    def wait_for_start(self):
+        """Wait with the camera closed. True starts GestureLear directly in two-hand mode."""
+        while not self._ready.wait(0.1):
+            pass
+        if self.error:
+            raise RubyUnavailable(self.error)
+        print('Ruby is listening. Say "Ruby, start GestureLear". The camera is off.', flush=True)
+        while True:
+            with self._condition:
+                self._condition.wait_for(lambda: self._commands or self.error, timeout=0.1)
+                if self.error:
+                    raise RubyUnavailable(self.error)
+                if not self._commands:
+                    continue
+                command = self._commands.popleft()
+            if command in (Command.START, Command.TWO_HAND_ON):
+                return command == Command.TWO_HAND_ON
+
+    def take_commands(self):
+        with self._condition:
+            commands = tuple(self._commands)
+            self._commands.clear()
+            return commands
+
+    def mute_for_dictation(self, active):
+        with self._condition:
+            if active:
+                self._muted.set()
+                self._commands.clear()
+            else:
+                self._muted.clear()
+
+    def _listen(self):
+        try:
+            import sounddevice
+            from vosk import KaldiRecognizer, Model, SetLogLevel
+        except (ImportError, OSError) as error:
+            self._fail(f"Install the pinned voice dependencies in requirements.txt ({error}).")
+            return
+        if not self._model_path.is_dir():
+            self._fail(f"Local speech model missing at {self._model_path}. See Ruby setup in README.md.")
+            return
+        try:
+            rate = int(sounddevice.query_devices(kind="input")["default_samplerate"])
+        except sounddevice.PortAudioError as error:
+            self._fail(f"No microphone available ({error}). Check macOS Sound input settings.")
+            return
+        try:
+            SetLogLevel(-1)
+            # Passing a local path prevents Vosk from downloading a model.
+            model = Model(model_path=str(self._model_path))
+            decoder = KaldiRecognizer(model, rate, _GRAMMAR)
+            decoder.SetWords(True)
+        except Exception as error:  # Vosk raises plain Exception for a model or decoder failure.
+            self._fail(f"Could not load the local speech model ({error}).")
+            return
+        try:
+            with sounddevice.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
+                self._ready.set()
+                self._decode(stream, rate, decoder)
+        except (sounddevice.PortAudioError, ValueError) as error:
+            self._fail(f"Microphone unavailable ({error}). Check the input device and Terminal's Microphone permission.")
+
+    def _fail(self, message):
+        with self._condition:
+            self.error = message
+            self._condition.notify_all()
+        self._ready.set()
+
+    def _decode(self, stream, rate, decoder):
+        parser = CommandInterpreter()
+        frames = rate // 12
+        first_audio = time.monotonic()
+        heard_audio = False
+        while not self._stop.is_set():
+            buffer, overflowed = stream.read(frames)
+            data = bytes(buffer)
+            if not heard_audio:
+                heard_audio = any(data)
+                if not heard_audio and time.monotonic() - first_audio > 5:
+                    self._fail("Microphone is silent. Check Terminal's Microphone permission and the input device.")
+                    return
+            if self._muted.is_set() or overflowed:
+                decoder.Reset()
+                parser = CommandInterpreter()
+                continue
+            if decoder.AcceptWaveform(data):
+                command = parser.accept(json.loads(decoder.Result()), time.monotonic())
+                if command:
+                    with self._condition:
+                        if not self._muted.is_set():
+                            self._commands.append(command)
+                            self._condition.notify_all()

@@ -1,4 +1,4 @@
-# Gesture Control Mac
+# GestureLear for macOS
 
 Control the Mac's cursor with one hand in front of the built-in camera: point to move, pinch
 to click, double pinch to open, pinch and hold to drag, and pinch with the middle finger to
@@ -221,29 +221,48 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
-### V3 system-wide gesture control
+### GestureLear and Ruby
 
-Run from the Gesture Control checkout with the built-in camera.
+Ruby is GestureLear's offline voice listener. From the checkout, arm Ruby with the built-in
+camera still off.
 
 ```sh
-.venv/bin/python -m gesture_control --unified
+.venv/bin/python -m gesture_control --ruby
 ```
 
-Each launch starts in V2 single-hand mode with both hands tracked. The first tracked hand
+Allow microphone access for your terminal when macOS asks. Once Ruby says it is listening,
+speak a command beginning with **Ruby**. Ruby uses the system's selected microphone and keeps
+speech processing on the Mac. The app saves no audio or transcript. Quit with **q** in the app
+preview or **Ctrl+C** in the terminal.
+
+| Action | Example commands |
+|---|---|
+| Start GestureLear in V2 | “Ruby, start GestureLear” or “Ruby, activate GestureLear” |
+| Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
+| Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
+
+Turning on both hands while the camera is off can also start GestureLear directly in V3.
+Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It pauses
+recognition while the Wispr Flow gesture holds Fn.
+
+For a fresh checkout, install the pinned requirements using the setup above. Download and
+extract the [small English Vosk model](https://alphacephei.com/vosk/models) into
+`models/vosk-model-small-en-us-0.15`, or pass an existing local directory with
+`--voice-model PATH`.
+
+### V3 system-wide gesture control
+
+`.venv/bin/python -m gesture_control --unified` starts GestureLear immediately with keyboard
+mode shortcuts. Both launch profiles damp rapid cursor reversals while pointing. The
+gesture controls work the same in either profile.
+
+GestureLear starts in V2 single-hand mode with both hands tracked. The first tracked hand
 owns the cursor, click, double-click and drag. Either hand can scroll with a thumb-to-middle
 pinch. Press **d** in the preview to toggle V2 drag mode. To transfer the cursor, lower the
 pointer hand for about half a second while the other stays visible and finishes any scroll.
 
-Set up the two phrases once in **System Settings → Accessibility → Voice Control → Commands**.
-Turn on Voice Control, add each command with scope **Any Application**, and select
-**Press Keyboard Shortcut**. [Apple's Voice Control instructions](https://support.apple.com/en-gb/guide/mac-help/mchl9899c8a5/mac)
-
-| When I say | Keyboard shortcut |
-|---|---|
-| Activate two-hand mode | Control+Option+Command+U |
-| Deactivate two-hand mode | Control+Option+Command+J |
-
-The preview and terminal show the selected mode. The keyboard shortcuts also work directly.
+Use **Control+Option+Command+U** to enable V3 and **Control+Option+Command+J** to return
+to V2 from the keyboard. The preview and terminal show the selected mode.
 In V3, hover over a target, then close both thumb-to-index pinches together. Separate your hands
 to zoom in, bring them together to zoom out, or twist both hands to rotate. Open either pinch
 to finish. macOS sends trackpad-style gestures to the foreground app. Zoom, content resizing

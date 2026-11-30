@@ -81,3 +81,14 @@ Then: `.venv/bin/python experiments/micro_motion.py recordings/still_relaxed rec
 
 Adopt B if jitter falls on the first two and the cursor still reaches both targets in the
 third without visible sticking.
+
+## V3 fast reversals
+
+The `flicker2` take shows 19 quick reversals in consecutive pointing frames using the
+current V2 mapping. A reversal was counted when both steps exceeded 15 screen points,
+returned within 36% of the shorter step, and took at most 160 ms. Blending 55% of the
+previous sample into large reversals before One Euro smoothing reduced that count to 2.
+This runs only in the unified profiles and only on the final pointing movement. Click,
+drag and scroll still use the baseline filter. Their action counts matched on
+`flicker2`, `reach_all`, `first_v3_take`, `two_hand_scroll` and `two_hand_transform`.
+The other takes gained no rapid reversals by that measure.

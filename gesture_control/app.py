@@ -1,4 +1,4 @@
-"""Gesture Control Mac: the app.
+"""GestureLear for macOS.
 
 Built-in camera -> MediaPipe hand landmarks -> cursor, click, drag and scroll.
 Gestures: thumb+index pinch = click, two quick pinches = double-click (open),
@@ -33,7 +33,7 @@ from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.head import LatestHead
-from gesture_control.hotkey import ACTIVATE_TWO_HAND, DEACTIVATE_TWO_HAND, SHORTCUT_NAME, GlobalHotkey
+from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
@@ -41,6 +41,7 @@ from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
+from gesture_control.ruby import Command, MODEL_PATH as VOICE_MODEL_PATH, RubyListener, RubyUnavailable
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
@@ -97,7 +98,7 @@ def _stop(signum, frame):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m gesture_control", description="Control the Mac cursor with hand gestures from the built-in camera.")
+    parser = argparse.ArgumentParser(prog="python -m gesture_control", description="GestureLear controls the Mac with hand gestures from the built-in camera.")
     sessions = parser.add_mutually_exclusive_group()
     sessions.add_argument("--record", metavar="NAME", help="save signals to recordings/NAME")
     sessions.add_argument("--analyze", metavar="NAME", help="record signals and write a local report on exit")
@@ -111,8 +112,13 @@ def main(argv=None):
     parser.add_argument("--two-hand-transform", action="store_true",
                         help="use both hands on Edits' preview and timeline")
     parser.add_argument("--unified", action="store_true",
-                        help="start V2 and Wispr Flow with system-wide, voice-activated V3 gestures")
+                        help="start V2 and Wispr Flow with system-wide V3 gestures")
+    parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
+    parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
     args = parser.parse_args(argv)
+    args.unified |= args.ruby
+    if args.voice_model and not args.ruby:
+        parser.error("--voice-model requires --ruby.")
     if args.unified and (args.observe or args.two_hand_lab or args.two_hand_transform):
         parser.error("--unified already includes desktop gestures and needs its own run.")
     if args.observe and (args.control_on or args.wispr_flow):
@@ -130,6 +136,19 @@ def main(argv=None):
 
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
+    if args.ruby:
+        try:
+            with RubyListener(args.voice_model or VOICE_MODEL_PATH) as ruby:
+                two_hand = ruby.wait_for_start()
+                return run_app(args, session_name, record_path, ruby=ruby, two_hand=two_hand)
+        except RubyUnavailable as error:
+            raise SystemExit(f"Ruby: {error}") from error
+        except KeyboardInterrupt:
+            return 0
+    return run_app(args, session_name, record_path)
+
+
+def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     wispr_flow = args.wispr_flow or args.unified
     desktop_transform = args.two_hand_transform or args.unified
     system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or wispr_flow)
@@ -158,7 +177,8 @@ def main(argv=None):
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow, control_on=args.control_on or args.unified,
-                        lab_mode=args.two_hand_lab, desktop_transform=desktop_transform, two_hand=not args.unified)
+                        lab_mode=args.two_hand_lab, desktop_transform=desktop_transform,
+                        two_hand=two_hand or not args.unified, steady_pointer=args.unified)
     edits = transforms = None
     metrics = Metrics()
     recorder = None
@@ -183,17 +203,26 @@ def main(argv=None):
         if recorder:
             recorder.toggle(last_ns or 0, name)  # recording carries on whatever control does
 
-    def shortcut():
-        if hotkey is None:
-            return
-        for _ in range(hotkey.pressed()):
-            toggle("control")
-            print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
-        if args.unified:
-            requested = hotkey.requested_mode()
-            if requested is not None and requested != pipeline.two_hand:
-                toggle("two_hand")
-                print("V3 two-hand mode" if requested else "V2 single-hand mode", flush=True)
+    def set_two_hand(requested):
+        if requested is not None and requested != pipeline.two_hand:
+            toggle("two_hand")
+            print("V3 two-hand mode" if requested else "V2 single-hand mode", flush=True)
+
+    def shortcuts():
+        if hotkey is not None:
+            for _ in range(hotkey.pressed()):
+                toggle("control")
+                print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
+            if args.unified:
+                set_two_hand(hotkey.requested_mode())
+        if ruby is not None:
+            for command in ruby.take_commands():
+                if command == Command.START:
+                    if not pipeline.control:
+                        toggle("control")
+                        print("GestureLear resumed.", flush=True)
+                else:
+                    set_two_hand(command == Command.TWO_HAND_ON)
 
     def send(commands, transform_token=None):
         nonlocal sent
@@ -210,6 +239,8 @@ def main(argv=None):
             if isinstance(command, DictationShortcut) and not events_allowed:
                 print("Wispr Flow gesture recognized. macOS did not grant event posting.", flush=True)
                 continue
+            if ruby is not None and isinstance(command, DictationShortcut):
+                ruby.mute_for_dictation(command.key_down)
             output.send(command)
             if isinstance(command, (Move, Drag)):
                 sent = command.pos
@@ -234,7 +265,7 @@ def main(argv=None):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the camera has given up."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns
-        shortcut()
+        shortcuts()
         if frame is None:
             now = time.perf_counter()
             if now - last_frame_t >= CAMERA_GIVE_UP_S:
@@ -280,7 +311,7 @@ def main(argv=None):
                 recorder = SessionRecorder(record_path, new_manifest(
                     session_name, camera, output.display, models, args.label, args.notes,
                     wispr_flow=wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab,
-                    desktop_transform=desktop_transform, two_hand=pipeline.two_hand))
+                    desktop_transform=desktop_transform, two_hand=pipeline.two_hand, steady_pointer=args.unified))
             except OSError as error:
                 recorder_failed = True
                 print(f"Recording could not start: {error}")
@@ -311,8 +342,12 @@ def main(argv=None):
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
         if args.unified:
             mode = "V3 two-hand" if pipeline.two_hand else "V2 single-hand"
-            phrase = DEACTIVATE_TWO_HAND if pipeline.two_hand else ACTIVATE_TWO_HAND
-            lines = [*lines, f'{mode} mode. Say "{phrase}".']
+            lines = [*lines, f"{mode} mode"]
+            if ruby is not None and ruby.error:
+                lines.append(f"Ruby: {ruby.error}")
+            elif ruby is not None:
+                verb = "deactivate" if pipeline.two_hand else "activate"
+                lines.append(f'Ruby is listening. Say "Ruby, {verb} two-hand mode".')
             if pipeline.two_hand and transform_token:
                 status = EDITS_TARGET_STATUS.get(edits.mode) if transform_token[1] is not None else None
                 lines.append(f"Two-hand gesture: {status or 'spread to zoom or twist to rotate'}")
@@ -350,8 +385,8 @@ def main(argv=None):
 
     print(__doc__)
     if args.unified:
-        print(f'Starting in V2 single-hand mode. Say "{ACTIVATE_TWO_HAND}" or "{DEACTIVATE_TWO_HAND}".\n'
-              'Set up both phrases in macOS Voice Control once. See README.md.', flush=True)
+        name = "V3 two-hand mode" if pipeline.two_hand else "V2 single-hand mode"
+        print(f"GestureLear started in {name}. Control+Option+Command+U/J switches modes.", flush=True)
     if wispr_flow:
         print("Wispr Flow: show an open palm, then hold a closed fist to dictate. "
               "Open the same hand to finish. Available when control is on.")
@@ -380,7 +415,7 @@ def main(argv=None):
                 draw_overlay(frame, hands, lines, banner)
                 if lab is not None:
                     frame = render_lab(frame, lab)
-                cv2.imshow("Gesture Control", frame)
+                cv2.imshow("GestureLear" if args.unified else "Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
