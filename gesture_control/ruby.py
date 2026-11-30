@@ -26,6 +26,8 @@ def _phrases():
         "activate gesture control": Command.START,
         Command.STOP.value: Command.STOP,
         "kill gesture control": Command.STOP,
+        "kill off gesture control": Command.STOP,
+        "kill off the gesture control": Command.STOP,
     }
     for target in targets:
         for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
@@ -44,6 +46,9 @@ _GRAMMAR = json.dumps(["[unk]", "ruby", "ruby please", "please", *_PHRASES,
                        *(f"ruby {phrase}" for phrase in _PHRASES)])
 _WAKE_WINDOW_S = 3.0
 _MIN_WORD_CONFIDENCE = 0.65
+_DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
+_SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
+                         for phrase in _DEACTIVATIONS}
 
 
 class CommandInterpreter:
@@ -55,7 +60,17 @@ class CommandInterpreter:
     def accept(self, result, now):
         text = (result.get("text") or "").casefold()
         words = result.get("result", ())
-        weak = any(word["conf"] < _MIN_WORD_CONFIDENCE for word in words)
+        # Vosk sometimes hears "deactivate" as "the activate". With a known
+        # target, accept a majority vote on that verb. Other words keep the
+        # regular confidence threshold.
+        phrase = text.removeprefix("ruby ")
+        deactivation_words = ()
+        if phrase in _DEACTIVATIONS:
+            deactivation_words = ("deactivate",)
+        elif phrase in _SPLIT_DEACTIVATIONS:
+            deactivation_words = ("the", "activate")
+        weak = any(word["conf"] < (0.5 if word.get("word") in deactivation_words
+                                  else _MIN_WORD_CONFIDENCE) for word in words)
         if "[unk]" in text or weak:
             self._awake_until = 0.0
             return None
@@ -76,8 +91,8 @@ class CommandInterpreter:
         self._awake_until = 0.0
         if not awake:
             return None
-        wording = " ".join(tokens)
-        return _PHRASES.get(wording.replace("2 hand", "two hand"))
+        wording = " ".join(tokens).replace("2 hand", "two hand")
+        return _PHRASES.get(_SPLIT_DEACTIVATIONS.get(wording, wording))
 
 
 class RubyUnavailable(RuntimeError):

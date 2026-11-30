@@ -5,8 +5,8 @@ to click, double pinch to open, pinch and hold to drag, and pinch with the middl
 scroll.
 
 Everything runs on the Mac. No camera frame, hand position, recording or metric is uploaded,
-and the program makes no network connection. Nothing is saved to disk unless you start it in
-recording mode, and then only hand positions are saved, never images.
+and the program makes no network connection. Ruby sessions save motion measurements locally.
+Standalone runs save measurements when you request recording.
 
 This branch is V2, in progress. V1 (one hand, tagged `v1-complete`) is the accepted baseline
 and its gestures are unchanged. V2 adds: a second hand, tracked and measured while one hand
@@ -232,19 +232,22 @@ camera still off.
 
 Allow microphone access for your terminal when macOS asks. Once Ruby says it is listening,
 speak a command beginning with **Ruby**. Ruby uses the system's selected microphone and keeps
-speech processing on the Mac. The app saves no audio or transcript. Quit with **q** in the app
-preview or **Ctrl+C** in the terminal.
+speech processing on the Mac. The app saves no audio or transcript. GestureLayer opens
+a separate Terminal window for its session output. Allow Ruby to control Terminal if macOS
+asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal quits Ruby.
 
 | Action | Example commands |
 |---|---|
 | Start GestureLayer in V2 | “Ruby, start gesture control” or “Ruby, activate gesture control” |
-| Stop GestureLayer | “Ruby, kill gesture control” or “Ruby, deactivate gesture control” |
+| Stop GestureLayer | “Ruby, kill off the gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
 
-A voice stop closes the camera and preview and releases any held controls. Ruby keeps
-listening for the next start command. If you launched with `--record NAME` or `--analyze NAME`,
-each restart after saving a session uses the next available name, such as `NAME-2`.
+A voice stop releases held controls, closes the camera and closes the GestureLayer Terminal.
+Ruby stays in its original Terminal and listens for the next start command. Ruby sessions
+save their motion measurements, `terminal.log` and `analysis.md` under a timestamped folder
+in `recordings/`. Use `--analyze NAME` for a named report or `--record NAME` to save signals
+and the log. Named restarts use the next available name, such as `NAME-2`.
 
 Turning on both hands while the camera is off can also start GestureLayer directly in V3.
 Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It pauses

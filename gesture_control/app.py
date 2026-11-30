@@ -23,6 +23,7 @@ import argparse
 import signal
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -43,6 +44,7 @@ from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import Command, MODEL_PATH as VOICE_MODEL_PATH, RubyListener, RubyUnavailable
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
+from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
@@ -115,7 +117,10 @@ def main(argv=None):
                         help="start V2 and Wispr Flow with system-wide V3 gestures")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
+    parser.add_argument("--ruby-session", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.ruby_session is not None and (args.ruby or not args.unified):
+        parser.error("--ruby-session is for Ruby's GestureLayer Terminal.")
     args.unified |= args.ruby
     if args.voice_model and not args.ruby:
         parser.error("--voice-model requires --ruby.")
@@ -137,28 +142,52 @@ def main(argv=None):
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
     if args.ruby:
-        try:
-            with RubyListener(args.voice_model or VOICE_MODEL_PATH) as ruby:
-                base_name, number = session_name, 1
-                while True:
-                    two_hand = ruby.wait_for_start()
-                    while record_path is not None and record_path.exists():
-                        number += 1
-                        session_name = f"{base_name}-{number}"
-                        record_path = RECORDINGS_DIR / session_name
-                    status = run_app(args, session_name, record_path, ruby=ruby, two_hand=two_hand)
-                    if status is not None:
-                        return status
-                    print("GestureLayer stopped.", flush=True)
-        except RubyUnavailable as error:
-            raise SystemExit(f"Ruby: {error}") from error
-        except KeyboardInterrupt:
-            return 0
+        return run_ruby(args, session_name)
+    if args.ruby_session is not None:
+        with SessionCommands(args.ruby_session) as commands:
+            return run_app(args, session_name, record_path, ruby=commands, two_hand=commands.two_hand)
     return run_app(args, session_name, record_path)
 
 
+def run_ruby(args, base_name):
+    previous_handlers = {sig: signal.signal(sig, _stop) for sig in STOP_SIGNALS}
+    try:
+        with RubyListener(args.voice_model or VOICE_MODEL_PATH) as ruby:
+            number = 1
+            while True:
+                two_hand = ruby.wait_for_start()
+                if base_name:
+                    name = base_name if number == 1 else f"{base_name}-{number}"
+                    while (RECORDINGS_DIR / name).exists():
+                        number += 1
+                        name = f"{base_name}-{number}"
+                else:
+                    name = datetime.now().strftime("gesture-%Y%m%d-%H%M%S-%f")
+                record_path = RECORDINGS_DIR / name
+                arguments = ["--unified", "--record" if args.record else "--analyze", name]
+                if args.label is not None:
+                    arguments.append(f"--label={args.label}")
+                if args.notes is not None:
+                    arguments.append(f"--notes={args.notes}")
+                try:
+                    status = run_terminal_session(ruby, ROOT, record_path, arguments, two_hand=two_hand)
+                except TerminalError as error:
+                    print(f"Ruby could not manage the GestureLayer Terminal: {error}", flush=True)
+                else:
+                    print("GestureLayer stopped." if status == 0 else "GestureLayer Terminal finished.", flush=True)
+                if record_path.exists():
+                    print(f"Session files: {record_path}", flush=True)
+    except RubyUnavailable as error:
+        raise SystemExit(f"Ruby: {error}") from error
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        for sig, handler in previous_handlers.items():
+            signal.signal(sig, handler)
+
+
 def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
-    """Run one camera session. A voice stop returns None to keep Ruby listening."""
+    """Run one camera session. Voice commands arrive from Ruby’s Terminal."""
     wispr_flow = args.wispr_flow or args.unified
     desktop_transform = args.two_hand_transform or args.unified
     system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or wispr_flow)
@@ -413,7 +442,6 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     worker = threading.Thread(target=process, name="processing", daemon=True)
-    rearm_ruby = False
     try:
         if desktop_transform and events_allowed:
             from gesture_control.edits import EditsTransformOutput
@@ -427,7 +455,6 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
             if shown is None and preview.closed:
-                rearm_ruby = stopped_by_voice
                 break
             if shown is not None:
                 frame, hands, lines, banner, lab = shown
@@ -443,7 +470,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 with in_use:
                     key_pressed(key)
     except KeyboardInterrupt:
-        rearm_ruby = False
+        pass
     finally:
         # The one way out, whatever ended the loop: q, a voice stop, Ctrl-C, a stop signal,
         # a dead camera or an error. The processing thread is stopped first, so the pipeline has one user
@@ -491,10 +518,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         except (OSError, ValueError) as error:
             print(f"Movement analysis failed: {error}")
             status = 1
-    elif args.analyze and not rearm_ruby:
+    elif args.analyze and not stopped_by_voice:
         print("Movement analysis requires a recording. No session was created.")
         status = 1
-    return None if rearm_ruby else status
+    return status
 
 
 if __name__ == "__main__":

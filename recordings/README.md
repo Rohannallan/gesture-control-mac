@@ -1,14 +1,17 @@
 # Recordings
 
 Sessions recorded with `python -m gesture_control --record NAME` land here, each in its own
-folder `NAME/`. They are git-ignored: nothing recorded leaves this Mac unless you move it
-deliberately. No camera images are stored, only measurements.
+folder `NAME/`. Ruby sessions also save here with a timestamped name by default. These
+folders are git-ignored. The recordings stay on this Mac and contain measurements and
+gesture events.
 
 ```
 recordings/NAME/
     manifest.json       what was recorded, with which code, camera, display and tuning
     signals.jsonl.gz    one JSON object per line, in order
     annotations.jsonl   moments you marked while recording
+    analysis.md         local movement report for an analysis session
+    terminal.log        diagnostics from a Ruby-launched session
 ```
 
 ## Recording
