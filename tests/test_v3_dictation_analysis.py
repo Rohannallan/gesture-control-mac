@@ -1,4 +1,6 @@
+import json
 import math
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +10,7 @@ import Quartz
 from v0_harness import Hands, hand, run_v0, script
 
 from gesture_control import output, recording, replay
-from gesture_control.analysis import SessionAnalysis, analyze
+from gesture_control.analysis import SessionAnalysis, analyze, latest_spoken_summary
 from gesture_control.interaction import DictationShortcut
 
 
@@ -47,6 +49,35 @@ class ActivityReview(unittest.TestCase):
         self.assertIn("+4.00 s to +5.00 s", report)
         self.assertIn("interrupted before a normal finish", report)
 
+
+class SpokenSessionReview(unittest.TestCase):
+    def test_uses_latest_finished_report_and_skips_active_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, completed, stamp in (("previous", True, 100), ("last", True, 200), ("active", False, 300)):
+                folder = root / name
+                folder.mkdir()
+                manifest = {"format": recording.FORMAT, "version": recording.VERSION}
+                if completed:
+                    manifest["frames"] = 30
+                    (folder / "analysis.md").write_text(f"# Test\n\n## Spoken summary\n\nReview {name}.\n\n## Other")
+                manifest_path = folder / recording.MANIFEST
+                manifest_path.write_text(json.dumps(manifest))
+                os.utime(manifest_path, (stamp, stamp))
+                (folder / recording.SIGNALS).touch()
+            self.assertEqual(latest_spoken_summary(root), ("Review last.", root / "last" / "analysis.md"))
+
+    def test_saved_signals_can_generate_a_report_when_asked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / "take"
+            frames = script((12, hand()))
+            run_v0(frames, argv=["--control-on", "--record", "take"], recordings_dir=directory)
+            self.assertFalse((folder / "analysis.md").exists())
+            summary, report = latest_spoken_summary(directory)
+            self.assertIn("pointer moves", summary)
+            self.assertEqual(report, folder / "analysis.md")
+            self.assertIn(summary, report.read_text())
+            self.assertEqual(latest_spoken_summary(directory), (summary, report))
 
 class DictationAndRecording(unittest.TestCase):
     def test_either_hand_can_start_and_its_open_palm_stops(self):

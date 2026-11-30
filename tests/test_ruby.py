@@ -29,6 +29,9 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, Kill gesture control", Command.STOP),
             ("Ruby, kill off the gesture control", Command.STOP),
             ("Ruby, deactivate gesture control", Command.STOP),
+            ("Ruby, give me the analysis", Command.REPORT),
+            ("Ruby, what did I do in my last session?", Command.REPORT),
+            ("Ruby, tell me what happened", Command.REPORT),
             ("Ruby, activate two-hand mode", Command.TWO_HAND_ON),
             ("Ruby, give me access to both hands", Command.TWO_HAND_ON),
             ("Ruby please turn on both hands", Command.TWO_HAND_ON),
@@ -151,7 +154,7 @@ class RubyLaunch(unittest.TestCase):
 
     def test_only_the_launched_terminal_receives_stop_and_its_log_is_saved(self):
         ruby = mock.Mock()
-        ruby.take_commands.side_effect = [(Command.TWO_HAND_ON,), (Command.STOP,)]
+        ruby.take_commands.side_effect = [(Command.REPORT, Command.TWO_HAND_ON), (Command.STOP,)]
         tty = "/dev/ttys-test"
         bridge = title = None
 
@@ -184,6 +187,7 @@ class RubyLaunch(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual((record / "terminal.log").read_text(), "GestureLayer session output")
         self.assertEqual(scripted.call_count, 2)
+        ruby.review.assert_called_once_with(root / "recordings")
         self.assertEqual(ruby.speak.call_args_list, [
             mock.call("Yes, sir. Starting gesture control."),
             mock.call("You have access to both hands now, sir."),
@@ -198,6 +202,27 @@ class RubyLaunch(unittest.TestCase):
         with mock.patch("builtins.print"):
             self.assertFalse(voice.wait_for_start())
         self.assertEqual(voice.take_commands(), ())
+
+    def test_report_request_while_idle_does_not_start_camera_control(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.extend((Command.REPORT, Command.START))
+        folder = Path("/tmp/recordings")
+        with mock.patch.object(voice, "review") as review, mock.patch("builtins.print"):
+            self.assertFalse(voice.wait_for_start(folder))
+        review.assert_called_once_with(folder)
+
+    def test_ruby_speaks_the_analysis_and_prints_the_path(self):
+        voice = RubyListener()
+        folder = Path("/tmp/recordings")
+        path = folder / "take" / "analysis.md"
+        summary = "The log shows 10 scroll updates."
+        with mock.patch("gesture_control.analysis.latest_spoken_summary", return_value=(summary, path)) as select, \
+                mock.patch.object(voice, "speak") as speak, mock.patch("builtins.print") as output:
+            voice._review_latest(folder)
+        select.assert_called_once_with(folder)
+        speak.assert_called_once_with(summary)
+        output.assert_called_once_with(f"{summary}\nSession analysis: {path}", flush=True)
 
     def test_ruby_queues_kokoro_playback_without_speaking_during_dictation(self):
         listener = RubyListener()

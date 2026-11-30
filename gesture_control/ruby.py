@@ -19,6 +19,7 @@ class Command(Enum):
     STOP = "deactivate gesture control"
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
+    REPORT = "give me the analysis"
 
 
 def _phrases():
@@ -42,6 +43,10 @@ def _phrases():
     phrases["cut off two hand access"] = Command.TWO_HAND_OFF
     phrases["cut off both hands access"] = Command.TWO_HAND_OFF
     phrases["switch to single hand mode"] = Command.TWO_HAND_OFF
+    for wording in (Command.REPORT.value, "give me my session analysis", "tell me what happened",
+                    "review my last session", "analyze my last session", "what did i do in my last session",
+                    "tell me about my last session", "read my last session report"):
+        phrases[wording] = Command.REPORT
     return phrases
 
 
@@ -111,6 +116,7 @@ class RubyListener:
         self._model_path = model_path
         self._voice = voice
         self._speaker = None
+        self._review_worker = None
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._muted = threading.Event()
@@ -128,7 +134,7 @@ class RubyListener:
         self._stop.set()
         self._worker.join(2.0)
 
-    def wait_for_start(self):
+    def wait_for_start(self, recordings_dir=None):
         """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
         while not self._ready.wait(0.1):
             pass
@@ -145,6 +151,8 @@ class RubyListener:
                 command = self._commands.popleft()
             if command in (Command.START, Command.TWO_HAND_ON):
                 return command == Command.TWO_HAND_ON
+            if command == Command.REPORT and recordings_dir is not None:
+                self.review(recordings_dir)
 
     def take_commands(self):
         """Drain commands for the current session, leaving anything after a stop queued."""
@@ -168,6 +176,30 @@ class RubyListener:
     def speak(self, text):
         with self._condition:
             self._replies.append(text)
+
+    def review(self, recordings_dir):
+        """Find the finished session's report without holding up voice commands."""
+        if self._review_worker is not None and self._review_worker.is_alive():
+            return
+        self._review_worker = threading.Thread(target=self._review_latest, args=(recordings_dir,),
+                                               name="ruby-session-review", daemon=True)
+        self._review_worker.start()
+
+    def _review_latest(self, recordings_dir):
+        from gesture_control.analysis import latest_spoken_summary
+
+        try:
+            result = latest_spoken_summary(recordings_dir)
+        except (OSError, ValueError, KeyError) as error:
+            print(f"Ruby could not read the session analysis: {error}", flush=True)
+            self.speak("I couldn't read the last session's analysis.")
+        else:
+            if result is None:
+                self.speak("I don't have a finished session to review yet.")
+                return
+            summary, report = result
+            print(f"{summary}\nSession analysis: {report}", flush=True)
+            self.speak(summary)
 
     def _play_reply(self):
         with self._condition:

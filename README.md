@@ -242,12 +242,17 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Stop GestureLayer | “Ruby, kill off the gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
+| Hear session analysis | “Ruby, give me the analysis” or “Ruby, what did I do in my last session?” |
 
 A voice stop releases held controls, closes the camera and closes the GestureLayer Terminal.
 Ruby stays in its original Terminal and listens for the next start command. Ruby sessions
 save their motion measurements, `terminal.log` and `analysis.md` under a timestamped folder
 in `recordings/`. Use `--analyze NAME` for a named report or `--record NAME` to save signals
 and the log. Named restarts use the next available name, such as `NAME-2`.
+
+Ruby can summarize the latest finished recording while GestureLayer is active or off.
+She speaks what happened and one moment to review, then prints the report path in her
+Terminal. If that recording has signals only, asking for analysis generates its report.
 
 Turning on both hands while the camera is off can also start GestureLayer directly in V3.
 Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It speaks

@@ -14,6 +14,7 @@ from gesture_control.signals import to_seconds
 
 # Small, bounded evidence samples keep long sessions readable and memory use constant.
 EXAMPLES_PER_EVENT = 5
+SPOKEN_SUMMARY_HEADING = "## Spoken summary"
 
 _ACTIONS = {
     "move": "pointer move",
@@ -284,7 +285,8 @@ class SessionAnalysis:
             for source, span in self._transforms.items()
         ]
         for priority, event in ((2, "camera stalls"), (1, "dictation gestures"),
-                                (0, "click or drag starts"), (0, "lab tap pairs")):
+                                (0, "click or drag starts"), (0, "lab tap pairs"),
+                                (0, "scroll gesture episodes")):
             examples = self.evidence.get(event, ())
             if examples:
                 stamp, description = examples[0]
@@ -298,6 +300,57 @@ class SessionAnalysis:
                 lines.append(f"- **{label}** — {description}")
         return lines
 
+    @staticmethod
+    def _spoken_time(seconds):
+        minutes, seconds = divmod(max(0, round(seconds)), 60)
+        parts = []
+        if minutes:
+            parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+        if seconds or not parts:
+            parts.append(f"{seconds} second{'s' if seconds != 1 else ''}")
+        return " and ".join(parts)
+
+    def _spoken_summary(self, duration):
+        samples, actions = self.samples, self.actions
+        lines = [f"Your last saved session lasted about {self._spoken_time(duration)}."]
+        attempts = samples["lab transform started"]
+        if attempts:
+            lines.append(f"You completed {samples['lab transform finished']} of {attempts} square transforms.")
+        else:
+            activity = [f"{actions[key]:,} {label}{'s' if actions[key] != 1 else ''}"
+                        for key, label in (("move", "pointer move"), ("press", "mouse press"),
+                                           ("drag", "drag update"), ("scroll", "scroll update"))
+                        if actions[key]]
+            if activity:
+                described = " and ".join(filter(None, (", ".join(activity[:-1]), activity[-1])))
+                lines.append(f"The log shows {described}.")
+            elif not actions:
+                lines.append("The session recorded movement with no desktop commands.")
+
+        transform = max(self._transform_reviews, default=None, key=lambda item: item[0])
+        if transform and self.origin is not None:
+            _, start, end, detail = transform
+            if "interrupted before a normal finish" in detail:
+                time = self._spoken_time(to_seconds(end - self.origin))
+                lines.append(f"A two-hand gesture was interrupted {time} in.")
+            else:
+                time = self._spoken_time(to_seconds(start - self.origin))
+                lines.append(f"Review the two-hand transform starting {time} in.")
+        elif self.origin is not None:
+            for event, description in (
+                ("camera stalls", "the camera stopped delivering frames"),
+                ("dictation gestures", "a Wispr Flow shortcut was sent"),
+                ("click or drag starts", "a mouse press was sent"),
+                ("scroll gesture episodes", "a scroll gesture was recognized"),
+                ("lab tap pairs", "both hands tapped"),
+            ):
+                examples = self.evidence.get(event)
+                if examples:
+                    time = self._spoken_time(to_seconds(examples[0][0] - self.origin))
+                    lines.append(f"At {time} in, {description}.")
+                    break
+        return " ".join(lines)
+
     def report(self, annotations):
         samples, manifest = self.samples, self.manifest
         frames = samples["frames"]
@@ -308,6 +361,7 @@ class SessionAnalysis:
             f"Analyzed {frames:,} processed camera frames over {duration:.1f} seconds.",
             "Times below are relative to the first frame or camera stall.",
             *self._activity_review(),
+            "", SPOKEN_SUMMARY_HEADING, "", self._spoken_summary(duration),
             "", "## What the camera captured", "",
             f"- **Hands** — {samples['0 hands']:,} frames with neither hand, {samples['1 hands']:,} with one, "
             f"and {samples['2 hands']:,} with both. The session contains {samples['image landmark sets']:,} image landmark "
@@ -410,6 +464,42 @@ def analyze(folder):
     notes = folder / ANNOTATIONS
     annotations = [json.loads(line) for line in notes.read_text(encoding="utf-8").splitlines()] if notes.exists() else []
     return session.report(annotations)
+
+
+def latest_spoken_summary(recordings):
+    """Read the newest completed session's briefing, generating a report on request if needed."""
+    latest = None
+    for manifest_path in Path(recordings).glob(f"*/{MANIFEST}"):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            stamp = manifest_path.stat().st_mtime_ns
+        except (OSError, ValueError):
+            continue
+        folder = manifest_path.parent
+        frames = manifest.get("frames", 0) if isinstance(manifest, dict) else 0
+        if (isinstance(frames, int) and frames > 0 and manifest.get("format") == FORMAT
+                and manifest.get("version") == VERSION and (folder / SIGNALS).is_file()
+                and (latest is None or stamp > latest[0])):
+            latest = stamp, folder
+    if latest is None:
+        return None
+
+    folder = latest[1]
+    report_path = folder / "analysis.md"
+    try:
+        report = report_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        report = ""
+    heading = f"\n{SPOKEN_SUMMARY_HEADING}\n"
+    if heading not in report:
+        report = analyze(folder)
+        try:
+            with report_path.open("x", encoding="utf-8") as stream:
+                stream.write(report)
+        except FileExistsError:
+            pass
+    summary = report.partition(heading)[2].strip().split("\n\n", 1)[0]
+    return summary, report_path
 
 
 def main(argv=None):

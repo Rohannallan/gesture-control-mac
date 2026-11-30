@@ -163,6 +163,9 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                             ruby.mute_for_dictation(dictating)
                             muted = dictating
                         for command in ruby.take_commands():
+                            if command == Command.REPORT:
+                                ruby.review(record_path.parent)
+                                continue
                             stream.write(f"{command.name}\n")
                             if command == Command.STOP:
                                 stop_requested = True

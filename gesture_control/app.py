@@ -170,7 +170,7 @@ def run_ruby(args, base_name):
         with RubyListener(args.voice_model or VOICE_MODEL_PATH, voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
             number = 1
             while True:
-                two_hand = ruby.wait_for_start()
+                two_hand = ruby.wait_for_start(RECORDINGS_DIR)
                 if base_name:
                     name = base_name if number == 1 else f"{base_name}-{number}"
                     while (RECORDINGS_DIR / name).exists():
