@@ -52,6 +52,11 @@ class Scroll:
 
 
 @dataclass(frozen=True)
+class DictationShortcut:
+    track_id: str
+
+
+@dataclass(frozen=True)
 class HandControlPermissions:
     """What one hand's gestures are allowed to send to macOS. Recognition never depends on it."""
 

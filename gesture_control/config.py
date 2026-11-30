@@ -188,3 +188,12 @@ ACTIVE_S = 2.0
 # The key that, with Control+Option+Command held, switches mouse control on or off from
 # any app. 46 is the M key (by position on the keyboard, as macOS numbers them).
 HOTKEY_KEYCODE = 46
+
+# --- Wispr Flow gesture ---
+DICTATION_HOLD_S = 0.65
+DICTATION_NEUTRAL_S = 0.20
+DICTATION_MIN_TRACK_CONFIDENCE = 0.5
+
+# Report direction agreement when the cosine between the hands' movement directions
+# is at least this close to 1 (same) or -1 (opposite).
+ANALYSIS_DIRECTION_COSINE = 0.8

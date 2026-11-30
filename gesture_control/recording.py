@@ -39,7 +39,7 @@ from gesture_control import config
 from gesture_control.config import RECORDER_FLUSH_EVERY, RECORDER_QUEUE_SIZE
 from gesture_control.gestures import GestureFacts
 from gesture_control.identity import TRACK_IDS
-from gesture_control.interaction import Drag, Move, Press, Release, Scroll
+from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release, Scroll
 from gesture_control.mapping import Display
 from gesture_control.pipeline import HandState
 from gesture_control.signals import (
@@ -102,6 +102,9 @@ class Recording:
 def encode_commands(commands):
     rows = []
     for command in commands:
+        if isinstance(command, DictationShortcut):
+            rows.append(["dictation_shortcut", command.track_id])
+            continue
         if isinstance(command, Scroll):
             rows.append(["scroll", command.pixels])
             continue
@@ -146,7 +149,7 @@ def encode_result(result):
 
 
 # --- Writing ----------------------------------------------------------------------------
-def new_manifest(session_id, camera, display, models, label=None, notes=None):
+def new_manifest(session_id, camera, display, models, label=None, notes=None, *, wispr_flow=False, control_on=False):
     """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
     root = Path(__file__).resolve().parent.parent
 
@@ -167,6 +170,7 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None):
         "tuning": {name: value for name, value in vars(config).items() if name.isupper()},
         "models": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in models.items()},
         "experiment_label": label, "notes": notes,
+        "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on},
     }
 
 

@@ -6,8 +6,8 @@ from pathlib import Path
 
 from v0_harness import ROOT, config, g
 
-from gesture_control import (capture, derive, diagnostics, gestures, head, hotkey, identity, intent, interaction, mapping,
-                             output,
+from gesture_control import (analysis, capture, derive, diagnostics, dictation, gestures, head, hotkey, identity,
+                             intent, interaction, mapping, output,
                              perception, pipeline, recording, replay, signals, tracking)
 
 TUNING = sorted(name for name in vars(config) if name.isupper())
@@ -15,8 +15,8 @@ TUNING = sorted(name for name in vars(config) if name.isupper())
 
 class SingleSource(unittest.TestCase):
     def test_every_module_uses_the_config_values_themselves(self):
-        modules = [g, capture, derive, diagnostics, gestures, head, hotkey, identity, intent, interaction, mapping, output,
-                   perception, pipeline, recording, replay, signals, tracking]
+        modules = [g, analysis, capture, derive, diagnostics, dictation, gestures, head, hotkey, identity, intent,
+                   interaction, mapping, output, perception, pipeline, recording, replay, signals, tracking]
         used = set()
         for module in modules:
             for name in TUNING:

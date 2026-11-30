@@ -33,7 +33,7 @@ from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
-from gesture_control.interaction import Drag, Move, Press
+from gesture_control.interaction import DictationShortcut, Drag, Move, Press
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
@@ -46,6 +46,7 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
+MOVEMENT_MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement"}
 # Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 PREVIEW_IDLE_S = 0.05  # with no new frame to show, how long the preview waits before it looks at the keys anyway
@@ -90,18 +91,28 @@ def _stop(signum, frame):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m gesture_control", description="Control the Mac cursor with hand gestures from the built-in camera.")
-    parser.add_argument("--record", metavar="NAME", help="save this run's signals to the folder recordings/NAME")
-    parser.add_argument("--label", help="with --record: the experiment this recording belongs to")
-    parser.add_argument("--notes", help="with --record: anything worth remembering about this take")
+    sessions = parser.add_mutually_exclusive_group()
+    sessions.add_argument("--record", metavar="NAME", help="save signals to recordings/NAME")
+    sessions.add_argument("--analyze", metavar="NAME", help="record signals and write a local report on exit")
+    parser.add_argument("--label", help="experiment label for a recording")
+    parser.add_argument("--notes", help="experiment notes for a recording")
+    parser.add_argument("--wispr-flow", action="store_true", help="enable the held-pose Fn+Space shortcut")
+    parser.add_argument("--control-on", action="store_true", help="start with system gestures enabled")
+    parser.add_argument("--observe", action="store_true", help="disable system actions for this run")
     args = parser.parse_args(argv)
-    record_path = RECORDINGS_DIR / args.record if args.record else None
+    if args.observe and (args.control_on or args.wispr_flow):
+        parser.error("--observe cannot be combined with --control-on or --wispr-flow")
+    session_name = args.analyze or args.record
+    if session_name is not None and (Path(session_name).name != session_name or session_name == ".."):
+        parser.error("use a session name without a folder path")
+    record_path = RECORDINGS_DIR / session_name if session_name else None
     if record_path and record_path.exists():
         raise SystemExit(f"{record_path} already exists. Pick another name or delete it first.")
 
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
-    events_allowed = ensure_event_access()
-    if not events_allowed:
+    events_allowed = not args.observe and ensure_event_access()
+    if not events_allowed and not args.observe:
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
               "  Grant it to your terminal app in System Settings > Privacy & Security > Accessibility,\n"
               "  then restart the terminal.")
@@ -124,9 +135,10 @@ def main(argv=None):
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
-    pipeline = Pipeline(output.display)
+    pipeline = Pipeline(output.display, wispr_flow=args.wispr_flow, control_on=args.control_on)
     metrics = Metrics()
     recorder = None
+    recorder_failed = False
 
     had_hand = False
     seq, last_frame_t = 0, time.perf_counter()
@@ -141,11 +153,15 @@ def main(argv=None):
     failure = []  # the exception that ended the processing thread, if one did
 
     def toggle(name):
+        if args.observe and name == "control":
+            return
         send(pipeline.toggle(name))
         if recorder:
             recorder.toggle(last_ns or 0, name)  # recording carries on whatever control does
 
     def shortcut():
+        if hotkey is None:
+            return
         for _ in range(hotkey.pressed()):
             toggle("control")
             print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
@@ -153,12 +169,17 @@ def main(argv=None):
     def send(commands):
         nonlocal sent
         for command in commands:
+            if isinstance(command, DictationShortcut) and not events_allowed:
+                print("Wispr Flow gesture recognized. macOS did not grant event posting.", flush=True)
+                continue
             output.send(command)
             if isinstance(command, (Move, Drag)):
                 sent = command.pos
             if isinstance(command, Press):
                 metrics.clicks += 1
                 metrics.double_clicks += command.clicks == 2
+            if isinstance(command, DictationShortcut):
+                print(f"Wispr Flow shortcut sent by {command.track_id}", flush=True)
 
     def key_pressed(key):
         if key in TOGGLE_KEYS:
@@ -167,11 +188,13 @@ def main(argv=None):
             metrics.reset()
         elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
             recorder.annotate(last_ns, ANNOTATION_LABELS[key - ord("1")])
+        elif recorder and key in MOVEMENT_MARKERS:
+            recorder.annotate(last_ns, MOVEMENT_MARKERS[key])
 
     def step(frame, stamp):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the camera has given up."""
-        nonlocal recorder, had_hand, last_frame_t, last_ns
+        nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns
         shortcut()
         if frame is None:
             now = time.perf_counter()
@@ -207,11 +230,18 @@ def main(argv=None):
         result = pipeline.step(raw)
         send(result.commands)
 
-        if record_path and recorder is None:
-            recorder = SessionRecorder(record_path, new_manifest(
-                args.record, camera, output.display, models, args.label, args.notes))
-            print("Recording. Keys that mark a moment:  "
-                  + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1)))
+        if record_path and recorder is None and not recorder_failed:
+            try:
+                recorder = SessionRecorder(record_path, new_manifest(
+                    session_name, camera, output.display, models, args.label, args.notes,
+                    wispr_flow=args.wispr_flow, control_on=pipeline.control))
+            except OSError as error:
+                recorder_failed = True
+                print(f"Recording could not start: {error}")
+            else:
+                print("Recording. Keys that mark a moment:  "
+                      + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1))
+                      + "  v voluntary movement  i involuntary movement")
         if recorder:
             recorder.frame(raw, result)
 
@@ -227,8 +257,10 @@ def main(argv=None):
 
         recording = None
         if recorder:
-            name = args.record if recorder.error is None else f"{args.record} FAILED ({recorder.error})"
+            name = session_name if recorder.error is None else f"{session_name} FAILED ({recorder.error})"
             recording = (name, recorder.frames, recorder.dropped)
+        elif recorder_failed:
+            recording = (f"{session_name} FAILED to start", 0, 0)
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
         owner = result.intent.pointer_owner_track_id
@@ -257,8 +289,11 @@ def main(argv=None):
             preview.close()
 
     print(__doc__)
-    hotkey = GlobalHotkey()
-    if not hotkey.available:
+    if args.wispr_flow:
+        print("Wispr Flow: hold index and little fingers up for about two-thirds of a second. "
+              "Relax and repeat to stop. Available when control is on.")
+    hotkey = None if args.observe else GlobalHotkey()
+    if hotkey is not None and not hotkey.available:
         print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
@@ -290,11 +325,16 @@ def main(argv=None):
         preview.close()
         worker.join(CAMERA_GIVE_UP_S)
         send(pipeline.shutdown())
-        hotkey.close()
+        if hotkey is not None:
+            hotkey.close()
         for s, handler in previous_handlers.items():
             signal.signal(s, handler)
         if recorder:
-            recorder.close()
+            try:
+                recorder.close()
+            except OSError as error:
+                recorder_failed = True
+                print(f"Could not finalize recording metadata: {error}")
             print(f"Saved {recorder.frames} frames to {record_path}"
                   + (f" ({recorder.dropped} records dropped)" if recorder.dropped else "")
                   + (f"\nRecording stopped early: {recorder.error}" if recorder.error else ""))
@@ -310,7 +350,21 @@ def main(argv=None):
         print(metrics.summary())
     if failure:
         raise failure[0]
+    if args.analyze and recorder:
+        from gesture_control.analysis import analyze
+
+        report_path = record_path / "analysis.md"
+        try:
+            report_path.write_text(analyze(record_path), encoding="utf-8")
+            print(f"Movement analysis saved to {report_path}")
+        except (OSError, ValueError) as error:
+            print(f"Movement analysis failed: {error}")
+            return 1
+    elif args.analyze:
+        print("Movement analysis requires a recording. No session was created.")
+        return 1
+    return int(recorder_failed)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

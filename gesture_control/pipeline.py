@@ -9,6 +9,7 @@ from typing import Optional
 
 from gesture_control.config import HAND_GONE_S
 from gesture_control.derive import SignalDeriver
+from gesture_control.dictation import DictationGesture
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
 from gesture_control.intent import Interpreter
@@ -100,14 +101,14 @@ class Pipeline:
     owner has it.
     """
 
-    def __init__(self, display):
+    def __init__(self, display, *, wispr_flow=False, control_on=False):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
         self.transfers = 0  # times the cursor passed from one hand to the other
         self.scroll_source = None  # the track whose scroll is being sent to macOS
         self.secondary_scrolls = 0  # times the hand without the cursor became the scroll source
-        self.control = False  # the user's switches; commands are only produced while control is on
+        self.control = control_on  # commands are only produced while control is on
         self.clicking = True
         self.drag = False  # pinch-hold drags instead of clicking at once
         self._owner_seen_t = 0.0
@@ -115,18 +116,19 @@ class Pipeline:
         self._scrolling = set()  # the tracks that were scrolling after the last frame
         self._deriver = SignalDeriver()
         self._interpreter = Interpreter()
+        self._dictation = DictationGesture() if wispr_flow else None
 
     def step(self, raw):
         """Advance one camera frame."""
         seen = {hand.track_id: hand for hand in raw.hands}
         return self._advance(raw.processed_timestamp_ns, seen, raw.camera.width, raw.camera.height,
-                             self._deriver.update(raw))
+                             self._deriver.update(raw), raw.camera.source_timestamp_ns)
 
     def stall(self, timestamp_ns):
         """Advance through a moment with no camera frame: every hand counts as not found."""
         return self._advance(timestamp_ns, {}, 0, 0, self._deriver.no_frame(timestamp_ns))
 
-    def _advance(self, timestamp_ns, seen, width, height, derived):
+    def _advance(self, timestamp_ns, seen, width, height, derived, source_timestamp_ns=None):
         now = to_seconds(timestamp_ns)
         states, commands, sent_by = [], self._arbitrate(seen, now), {}
         for track_id, hand in self.hands.items():
@@ -138,6 +140,13 @@ class Pipeline:
         self._choose_scroll_source()
         for track_id, sent in sent_by.items():
             commands += [c for c in sent if track_id == self.scroll_source or not isinstance(c, Scroll)]
+        if self._dictation is not None and self.control:
+            if source_timestamp_ns is None or any(hand.holding or hand.facts.scrolling for hand in states):
+                self._dictation.reset()
+            else:
+                dictation = self._dictation.step(to_seconds(source_timestamp_ns), seen, derived.hands)
+                if dictation is not None:
+                    commands.append(dictation)
         intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived, self.scroll_source)
         return StepResult(timestamp_ns, states, derived, intent, tuple(commands))
 
@@ -179,6 +188,8 @@ class Pipeline:
         """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""
         setattr(self, name, not getattr(self, name))
         if name == "control":
+            if self._dictation is not None:
+                self._dictation.reset()
             return self._grant()
         return [command for hand in self.hands.values() for command in getattr(hand.controller, f"toggle_{name}")()]
 

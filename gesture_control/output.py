@@ -2,8 +2,26 @@
 
 import Quartz
 
-from gesture_control.interaction import Drag, Move, Press, Release, Scroll
+from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release, Scroll
 from gesture_control.mapping import Display
+
+# Carbon virtual key codes used by Core Graphics keyboard events.
+_FUNCTION_KEY = 0x3F
+_SPACE_KEY = 0x31
+
+
+def _dictation_events():
+    """Build a complete Fn+Space chord before posting any keys."""
+    fn = Quartz.kCGEventFlagMaskSecondaryFn
+    for key, down, flags in ((_FUNCTION_KEY, True, fn), (_SPACE_KEY, True, fn),
+                             (_SPACE_KEY, False, fn), (_FUNCTION_KEY, False, 0)):
+        event = Quartz.CGEventCreateKeyboardEvent(None, key, down)
+        if event is None:
+            raise RuntimeError("macOS could not create the Wispr Flow shortcut")
+        if key == _FUNCTION_KEY:
+            Quartz.CGEventSetType(event, Quartz.kCGEventFlagsChanged)
+        Quartz.CGEventSetFlags(event, flags)
+        yield event
 
 
 def ensure_event_access():
@@ -29,6 +47,10 @@ class QuartzMouseOutput:
         self._remainder = (0.0, 0.0)  # movement smaller than a whole point, not yet reported
 
     def send(self, command):
+        if isinstance(command, DictationShortcut):
+            for event in tuple(_dictation_events()):
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+            return
         if isinstance(command, Scroll):
             event = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 1, command.pixels)
         elif isinstance(command, Move):

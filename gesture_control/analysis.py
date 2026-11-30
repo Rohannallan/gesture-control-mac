@@ -1,0 +1,272 @@
+"""Read a local recording and explain the observed signals, timed events and limits."""
+
+import argparse
+import gzip
+import json
+from collections import Counter
+from pathlib import Path
+
+from gesture_control.config import ANALYSIS_DIRECTION_COSINE, HEAD_MAX_AGE_S, SELECTION_SPEED, TRACK_FRESH_S
+from gesture_control.recording import ANNOTATIONS, FORMAT, MANIFEST, SIGNALS, VERSION
+from gesture_control.signals import to_seconds
+
+# Small, bounded evidence samples keep long sessions readable and memory use constant.
+EXAMPLES_PER_EVENT = 5
+
+_ACTIONS = {
+    "move": "pointer move",
+    "press": "mouse press",
+    "release": "mouse release",
+    "drag": "drag update",
+    "scroll": "scroll update",
+    "dictation_shortcut": "Wispr Flow shortcut",
+}
+
+
+class SessionAnalysis:
+    def __init__(self, manifest):
+        self.manifest = manifest
+        self.samples = Counter()
+        self.actions = Counter()
+        self.evidence = {}
+        self.previous = set()
+        self.track_labels = {}
+        self.origin = None
+        self.last_time = None
+        self.last_frame = None
+        self.last_camera_stamp = None
+        self.last_head_stamp = None
+        self.measurements = {}
+        self.truncated = False
+
+    def _event(self, name, timestamp_ns, description):
+        self.samples[name] += 1
+        examples = self.evidence.setdefault(name, [])
+        if len(examples) < EXAMPLES_PER_EVENT:
+            examples.append((timestamp_ns, description))
+
+    def _measure(self, name, value):
+        if value is None:
+            return
+        low, high = self.measurements.get(name, (value, value))
+        self.measurements[name] = (min(low, value), max(high, value))
+
+    def add(self, row):
+        kind = row["record_type"]
+        if kind == "toggle":
+            return
+        stamp = row["timestamp_ns"]
+        if self.origin is None:
+            self.origin = stamp
+        self.last_time = stamp
+        commands = row["commands"]
+        self.actions.update(command[0] for command in commands)
+        if kind == "camera_stall":
+            self._event("camera stalls", stamp, "Camera stopped delivering frames.")
+            self.previous.clear()
+            return
+        if kind != "signal_frame":
+            raise ValueError(f"Unknown record type {kind!r}")
+        raw, derived, intent = row["raw"], row["derived"], row["intent"]
+        self.samples["frames"] += 1
+        self.samples[f"{len(raw['hands'])} hands"] += 1
+        camera = raw["camera"]
+        frame_id = camera["frame_id"]
+        if self.last_frame is not None and frame_id > self.last_frame + 1:
+            self.samples["sequence gaps"] += frame_id - self.last_frame - 1
+        if self.last_camera_stamp is not None and to_seconds(camera["source_timestamp_ns"] - self.last_camera_stamp) > TRACK_FRESH_S:
+            self.previous.clear()
+        self.last_frame = frame_id
+        self.last_camera_stamp = camera["source_timestamp_ns"]
+
+        self._head(raw.get("head"), derived, commands)
+        owner, scroller = intent.get("pointer_owner_track_id"), intent.get("active_scroll_source_track_id")
+        command_tracks = set()
+        for command in commands:
+            if command[0] == "dictation_shortcut":
+                command_tracks.add(command[1])
+            elif command[0] == "scroll":
+                command_tracks.add(scroller)
+                self.samples["secondary scroll updates"] += owner is not None and scroller not in (None, owner)
+            else:
+                command_tracks.add(owner)
+        active = self._hands(raw["hands"], derived["hands"], row["control"], command_tracks)
+        pair = derived.get("two_hand")
+        if pair:
+            self._pair(pair, active)
+        for name, description in sorted(active - self.previous):
+            self._event(name, stamp, description)
+        self.previous = active
+        for command in commands:
+            if command[0] == "dictation_shortcut":
+                self._event("dictation gestures", stamp, f"`{command[1]}` triggered Fn+Space.")
+            elif command[0] == "press":
+                owner = intent.get("pointer_owner_track_id") or "unknown track"
+                self._event("click or drag starts", stamp, f"`{owner}` produced a mouse press.")
+
+    def _head(self, head, derived, commands):
+        age_ms = derived.get("head_age_ms")
+        if not head or not head["valid"]:
+            return
+        self.samples["valid head"] += 1
+        stamp = head["source_timestamp_ns"]
+        if stamp != self.last_head_stamp:
+            self.samples["head observations"] += 1
+            self.last_head_stamp = stamp
+            pose = derived.get("head") or {}
+            self._measure("head yaw", pose.get("yaw_deg"))
+            self._measure("head pitch", pose.get("pitch_deg"))
+            self._measure("head roll", pose.get("roll_deg"))
+        if age_ms is not None and 0 <= age_ms <= HEAD_MAX_AGE_S * 1000:
+            self.samples["fresh head"] += 1
+            if commands:
+                self.samples["fresh head with commands"] += 1
+
+    def _hands(self, raw_hands, hands, controls, command_tracks):
+        for hand in raw_hands:
+            track = hand["track_id"]
+            label = hand.get("handedness_label")
+            if label:
+                self.track_labels.setdefault(track, Counter())[label] += 1
+            self.samples["image landmark sets"] += bool(hand.get("image_landmarks"))
+            self.samples["hand-relative 3D sets"] += bool(hand.get("world_landmarks"))
+        gestures = {hand["track_id"]: hand for hand in controls}
+        active = set()
+        for hand in hands:
+            track = hand["track_id"]
+            state = gestures[track]
+            if state["pinched"]:
+                active.add(("index pinch episodes", f"`{track}` entered the recognized index-pinch state."))
+            if state["scrolling"]:
+                active.add(("scroll gesture episodes", f"`{track}` entered the recognized scroll state."))
+            speed = hand.get("speed")
+            if (speed is not None and speed >= SELECTION_SPEED and track not in command_tracks
+                    and not (state["pinched"] or state["scrolling"] or state["holding"])):
+                active.add(("unlinked movement episodes",
+                            f"`{track}` moved without a recognized pinch or a command attributed to that hand."))
+            if hand.get("dominant_micro_motion_hz") is not None:
+                self.samples["oscillation estimates"] += 1
+                self._measure("visible oscillation frequency", hand["dominant_micro_motion_hz"])
+        return active
+
+    def _pair(self, pair, active):
+        self._measure("hand separation", pair.get("inter_hand_distance"))
+        direction = pair.get("motion_synchrony")
+        if direction is not None:
+            self.samples["paired directions"] += 1
+            self.samples["same direction"] += direction >= ANALYSIS_DIRECTION_COSINE
+            self.samples["opposite direction"] += direction <= -ANALYSIS_DIRECTION_COSINE
+        if pair.get("simultaneous_index_pinch"):
+            active.add(("paired index-pinch episodes", "Both index pinch distances were below their geometric thresholds."))
+        if pair.get("simultaneous_middle_pinch"):
+            active.add(("paired middle-pinch episodes", "Both middle pinch distances were below their geometric thresholds."))
+
+    def _time(self, stamp):
+        if self.origin is None or stamp is None:
+            return "time unavailable"
+        seconds = to_seconds(stamp - self.origin)
+        return f"{seconds:+.2f} s"
+
+    def report(self, annotations):
+        samples, manifest = self.samples, self.manifest
+        frames = samples["frames"]
+        duration = to_seconds(self.last_time - self.origin) if self.origin is not None else 0
+        dropped = manifest.get("dropped_records")
+        lines = [
+            "# Movement analysis", "",
+            f"Analyzed {frames:,} processed camera frames over {duration:.1f} seconds.",
+            "Times below are relative to the first frame or camera stall.",
+            "", "## What the camera captured", "",
+            f"- **Hands** — {samples['0 hands']:,} frames with neither hand, {samples['1 hands']:,} with one, "
+            f"and {samples['2 hands']:,} with both. The session contains {samples['image landmark sets']:,} image landmark "
+            f"sets and {samples['hand-relative 3D sets']:,} model-estimated, hand-relative 3D sets.",
+            "- **Hand measurements** — per-hand landmarks, handedness and track quality, pinch and extension, position, "
+            "speed, acceleration, direction, apparent scale, and small movement estimates. Pair measurements cover "
+            "separation, its change over time, directional agreement and simultaneous pinch geometry.",
+            f"- **Head** — {samples['head observations']:,} distinct valid head observations; "
+            f"{samples['fresh head']:,} frames had a valid reading at most {HEAD_MAX_AGE_S:g} seconds old. "
+            "The head channel carries five face points, pose, camera-facing score, and the age of the observation.",
+            f"- **Data gaps** — {samples['camera stalls']:,} recorded camera stalls, {samples['sequence gaps']:,} "
+            f"missing frame IDs, and {dropped if dropped is not None else 'an unknown number of'} recorder drops. "
+            "Frame-ID gaps can include frames skipped during processing or lost during recording.",
+        ]
+        if self.truncated or manifest.get("error"):
+            lines.append("- The recording ended early. The report covers the readable records.")
+        if not frames:
+            lines.append("- No processed frames were available to interpret.")
+        for track, counts in sorted(self.track_labels.items()):
+            labels = ", ".join(f"{label}: {count:,}" for label, count in counts.most_common())
+            lines.append(f"- **Hand labels for `{track}`** — {labels}. These are model assignments across frames.")
+        for name, unit in (("head yaw", "degrees"), ("head pitch", "degrees"), ("head roll", "degrees"),
+                           ("hand separation", "camera-frame heights"), ("visible oscillation frequency", "Hz")):
+            if name in self.measurements:
+                low, high = self.measurements[name]
+                lines.append(f"- **Observed {name} range** — {low:.2f} to {high:.2f} {unit}.")
+
+        counts = ", ".join(f"{_ACTIONS.get(kind, kind)} {n:,}" for kind, n in self.actions.most_common())
+        lines.extend([
+            "", "## How the signals relate", "",
+            f"- **Hands together** — Of {samples['paired directions']:,} frames with comparable recent movement, "
+            f"{samples['same direction']:,} showed similar travel direction and {samples['opposite direction']:,} "
+            "showed opposing directions. These counts describe overlapping windows of movement.",
+            f"- **Shared control** — {samples['secondary scroll updates']:,} scroll updates came from a different hand "
+            "than the one holding the pointer.",
+            f"- **Head and hands** — {samples['fresh head with commands']:,} frames paired a fresh head reading with "
+            "a control command. Head pose supplies context to the intent scores. The action logic uses hand gestures.",
+            f"- **Control output** — {counts or 'The pipeline produced no commands in this session'}. "
+            "This is the command log. It cannot confirm how another app responded.",
+            "", "## What you can infer", "",
+            f"- **Recognized gestures** — {samples['index pinch episodes']:,} index-pinch and "
+            f"{samples['scroll gesture episodes']:,} scroll episodes. A recognized gesture can occur with controls paused.",
+            f"- **Motion without a linked action** — {samples['unlinked movement episodes']:,} visible movement episodes "
+            "met the speed threshold without a command or recognized pinch for that hand on the same frame. "
+            "Ordinary repositioning and unintentional movement can both appear here.",
+            f"- **Small movements** — {samples['oscillation estimates']:,} hand samples had a frequency estimate. "
+            "These are measurements of visible motion and can include camera or landmark noise.",
+            "- **Voluntary or involuntary** — the camera measures motion. Intent comes from your annotations or the task "
+            "you were doing. The report preserves your labels and leaves unlabeled movement open to interpretation.",
+        ])
+        if annotations:
+            lines.extend(["", "### Session annotations", ""])
+            lines.extend(f"- {self._time(row['timestamp_ns'])} · {row['label']}" for row in annotations)
+        if self.evidence:
+            lines.extend(["", "### Moments to review", ""])
+            for name, examples in sorted(self.evidence.items()):
+                lines.append(f"- **{name.capitalize()}** ({samples[name]:,} total)")
+                lines.extend(f"  - {self._time(stamp)} · {description}" for stamp, description in examples)
+        return "\n".join(lines) + "\n"
+
+
+def analyze(folder):
+    """Analyze the saved stream in order, without opening the camera or replaying input."""
+    folder = Path(folder)
+    manifest = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))
+    if manifest.get("format") != FORMAT or manifest.get("version") != VERSION:
+        raise ValueError("Analysis requires a version 2 session folder.")
+    session = SessionAnalysis(manifest)
+    with gzip.open(folder / SIGNALS, "rt", encoding="utf-8") as stream:
+        try:
+            for line in stream:
+                if not line.endswith("\n"):
+                    session.truncated = True
+                    break
+                session.add(json.loads(line))
+        except EOFError:
+            session.truncated = True
+    notes = folder / ANNOTATIONS
+    annotations = [json.loads(line) for line in notes.read_text(encoding="utf-8").splitlines()] if notes.exists() else []
+    return session.report(annotations)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Explain an existing local movement session.")
+    parser.add_argument("recording", type=Path, help="path to a session folder")
+    args = parser.parse_args(argv)
+    try:
+        print(analyze(args.recording), end="")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Analysis failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

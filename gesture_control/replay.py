@@ -17,7 +17,7 @@ import argparse
 from dataclasses import dataclass
 from typing import Optional
 
-from gesture_control.interaction import Drag, Press, Release, Scroll
+from gesture_control.interaction import DictationShortcut, Drag, Press, Release, Scroll
 from gesture_control.mapping import Display
 from gesture_control.pipeline import Pipeline, StepResult
 from gesture_control.intent import Interpreter
@@ -45,7 +45,10 @@ class Step:
 
 def replay(recording, display=None):
     """Every step the pipeline takes for this recording, with the commands it produced."""
-    pipeline, steps, t = Pipeline(display or recording.display or REPLAY_DISPLAY), [], 0.0
+    profile = (recording.manifest or {}).get("control_profile", {})
+    pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
+                        wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False))
+    steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):
             t = to_seconds(event.timestamp_ns)
@@ -144,7 +147,7 @@ def main(argv=None):
     if args.events:
         for step in steps:
             for command in step.commands:
-                if isinstance(command, (Press, Release, Scroll)):
+                if isinstance(command, (Press, Release, Scroll, DictationShortcut)):
                     print(f"{step.t:8.2f}s  {command}")
     if args.verify:
         if recording.manifest is None:

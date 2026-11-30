@@ -221,6 +221,44 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
+### V3 dictation and movement analysis
+
+To enable the gesture and record a session for analysis, run:
+
+```sh
+.venv/bin/python -m gesture_control --control-on --wispr-flow --analyze first_v3_take
+```
+
+With Wispr Flow running and a text field focused, show a relaxed hand, then hold your
+**index and little fingers up**, curl your middle and ring fingers, and keep your thumb
+away from the fingertips. Either hand can do it. Hold for about two-thirds of a second.
+The Mac posts **Fn+Space**, Wispr Flow's default hands-free shortcut. Relax and repeat to
+stop and paste. The gesture is available while system control is enabled. The global
+Control+Option+Command+M shortcut pauses or resumes system control, including dictation.
+Gesture Control needs macOS Accessibility permission to post the shortcut.
+
+See [Wispr Flow's hands-free instructions](https://docs.wisprflow.ai/articles/6391241694-use-flow-hands-free)
+for its shortcut and active text field behavior.
+
+For a session with all system actions disabled, run:
+
+```sh
+.venv/bin/python -m gesture_control --observe --analyze motion_take
+```
+
+While recording, the focused preview accepts **v** for a voluntary movement marker and
+**i** for an involuntary movement marker. Both are your own annotations. On exit,
+`--analyze` saves `analysis.md` beside the session's signal files. The report explains
+what was measured, how the hands and head readings relate, which commands were generated,
+where movement occurred without a linked command, and which moments to review. An older
+version-2 session folder can also be analyzed offline:
+
+```sh
+.venv/bin/python -m gesture_control.analysis recordings/two_hand_scroll
+```
+
+### Session files and replay commands
+
 Record a run's measurements (never camera images) to the folder `recordings/NAME/`:
 
 ```sh
