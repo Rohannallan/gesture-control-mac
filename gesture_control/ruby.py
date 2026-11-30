@@ -1,7 +1,9 @@
 """Ruby, GestureLayer's local microphone command listener."""
 
 import json
+import os
 import re
+import tempfile
 import threading
 import time
 from collections import deque
@@ -12,6 +14,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
+LEARNED_PHRASES_PATH = MODEL_PATH.parent / "ruby" / "learned-phrases.json"
 
 
 class Command(Enum):
@@ -51,12 +54,16 @@ def _phrases():
 
 def _grammar(phrases):
     # These examples give Vosk the relevant word orders before we match an intent.
-    examples = ["[unk]", "ruby", "hey ruby", "okay ruby", "ruby please", "please"]
+    examples = ["[unk]", "ruby", "hey ruby", "okay ruby", "ruby please", "please",
+                "ruby [unk]", "[unk] ruby", "ruby cancel lesson", "cancel lesson ruby"]
     for command in phrases:
         examples.extend((command, f"ruby {command}", f"{command} ruby",
                          f"ruby can you {command}", f"could you {command} ruby",
                          f"ruby would you {command} for me", f"{command} for me ruby",
                          f"ruby do not {command}", f"don't {command} ruby"))
+    for action in Command:
+        command = action.value.replace("-", " ")
+        examples.extend((f"ruby teach {command}", f"teach {command} ruby"))
     return json.dumps(examples)
 
 
@@ -68,9 +75,94 @@ _COURTESY_WORDS = {"hey", "okay", "can", "could", "would", "please"}
 _WAKE_WINDOW_S = 3.0
 _MIN_WORD_CONFIDENCE = 0.65
 _SPEECH_ECHO_S = 0.2
+_LESSON_WINDOW_S = 45.0
+_LESSON_AUDIO_SECONDS = 10
+_TRANSCRIPTION_TAIL_S = 3.0
+_NEGATION = re.compile(r"\b(?:not|never|don t|dont|can t|cannot|cant|won t|wont)\b")
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
                          for phrase in _DEACTIVATIONS}
+
+
+def _request(text):
+    wording = " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+    if wording.startswith(("hey ruby", "okay ruby")):
+        wording = wording.split(" ", 1)[1]
+    wording = wording.removesuffix(" please")
+    addressed = wording == "ruby" or wording.startswith("ruby ") or wording.endswith(" ruby")
+    phrase = "" if wording == "ruby" else wording.removeprefix("ruby ").removesuffix(" ruby")
+    phrase = _COURTESY.sub("", phrase, count=1).removesuffix(" please").removesuffix(" for me")
+    return addressed, phrase.replace("gesturelayer", "gesture layer").replace("2 hand", "two hand")
+
+
+def _teaching_command(phrase):
+    if phrase.startswith("teach "):
+        target = phrase.removeprefix("teach ")
+        return _PHRASES.get(_SPLIT_DEACTIVATIONS.get(target, target))
+    return None
+
+
+def _learnable_phrase(phrase):
+    return (bool(phrase) and len(phrase) <= 160 and not _NEGATION.search(phrase)
+            and phrase not in _PHRASES and phrase not in _SPLIT_DEACTIVATIONS
+            and phrase != "cancel lesson" and not phrase.startswith("teach "))
+
+
+class PhraseLesson:
+    """Learn a new phrase only after an explicit assignment to an existing action."""
+
+    def __init__(self, path):
+        self._path = path
+        self._pending = None
+        self.aliases = {}
+        try:
+            saved = json.loads(path.read_text())
+        except FileNotFoundError:
+            return
+        if not isinstance(saved, dict):
+            raise ValueError("expected a map of learned phrases")
+        self.aliases = {phrase: Command[name] for phrase, name in saved.items()
+                        if _learnable_phrase(phrase) and isinstance(name, str) and name in Command.__members__}
+
+    def accept(self, phrase, now):
+        if self._pending is not None and now >= self._pending[1]:
+            self._pending = None
+        if phrase == "cancel lesson":
+            self._pending = None
+            return "Lesson canceled."
+        if phrase.startswith("teach "):
+            action = _teaching_command(phrase)
+            if self._pending is None:
+                return "Say the new phrase first, with my name."
+            if action is None:
+                return "Choose a GestureLayer command, for example, Ruby, teach start gesture control."
+            learned, _ = self._pending
+            self._save(learned, action)
+            self._pending = None
+            return f"Learned. That phrase means {action.value}."
+        if _learnable_phrase(phrase):
+            self._pending = (phrase, now + _LESSON_WINDOW_S)
+            return (f'I heard "{phrase}". What should that do? '
+                    "Say Ruby, teach, followed by a GestureLayer command.")
+        return None
+
+    def clear(self):
+        self._pending = None
+
+    def _save(self, phrase, action):
+        aliases = self.aliases | {phrase: action}
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self._path.parent, delete=False, encoding="utf-8") as output:
+                temporary = Path(output.name)
+                json.dump({words: command.name for words, command in aliases.items()}, output, indent=2, sort_keys=True)
+                output.write("\n")
+            os.replace(temporary, self._path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+        self.aliases = aliases
 
 
 class CommandInterpreter:
@@ -80,20 +172,13 @@ class CommandInterpreter:
         self._awake_until = 0.0
 
     def accept(self, result, now):
-        text = (result.get("text") or "").casefold()
+        text = result.get("text") or ""
         if "[unk]" in text:
             self._awake_until = 0.0
             return None
-        wording = " ".join(re.findall(r"[a-z0-9]+", text))
-        if not wording:
+        addressed, phrase = _request(text)
+        if not addressed and not phrase:
             return None
-        if wording.startswith(("hey ruby", "okay ruby")):
-            wording = wording.split(" ", 1)[1]
-        wording = wording.removesuffix(" please")
-        addressed = wording == "ruby" or wording.startswith("ruby ") or wording.endswith(" ruby")
-        phrase = "" if wording == "ruby" else wording.removeprefix("ruby ").removesuffix(" ruby")
-        phrase = _COURTESY.sub("", phrase, count=1).removesuffix(" please").removesuffix(" for me")
-        phrase = phrase.replace("gesturelayer", "gesture layer").replace("2 hand", "two hand")
 
         # Vosk sometimes splits the word "deactivate". Only relax its verb
         # confidence when the target itself matches a known deactivation.
@@ -248,6 +333,8 @@ class RubyListener:
             model = Model(model_path=str(self._model_path))
             decoder = KaldiRecognizer(model, rate, _GRAMMAR)
             decoder.SetWords(True)
+            transcription = KaldiRecognizer(model, rate)
+            transcription.SetWords(True)
         except Exception as error:  # Vosk raises plain Exception for a model or decoder failure.
             self._fail(f"Could not load the local speech model ({error}).")
             return
@@ -256,9 +343,14 @@ class RubyListener:
         except Exception as error:  # An unavailable output voice must not stop command recognition.
             print(f"Ruby's Kokoro voice is unavailable: {error}", flush=True)
         try:
+            lesson = PhraseLesson(LEARNED_PHRASES_PATH)
+        except (OSError, ValueError) as error:
+            print(f"Ruby could not load learned phrases: {error}", flush=True)
+            lesson = None
+        try:
             with sounddevice.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
                 self._ready.set()
-                self._decode(stream, rate, decoder)
+                self._decode(stream, rate, decoder, transcription=transcription, lesson=lesson)
         except (sounddevice.PortAudioError, ValueError) as error:
             self._fail(f"Microphone unavailable ({error}). Check the input device and Terminal's Microphone permission.")
 
@@ -268,9 +360,11 @@ class RubyListener:
             self._condition.notify_all()
         self._ready.set()
 
-    def _decode(self, stream, rate, decoder):
+    def _decode(self, stream, rate, decoder, *, transcription=None, lesson=None):
         parser = CommandInterpreter()
         frames = rate // 12
+        audio = deque(maxlen=_LESSON_AUDIO_SECONDS * 12)
+        transcription_until = 0.0
         first_audio = time.monotonic()
         heard_audio = False
         playback = None
@@ -294,15 +388,79 @@ class RubyListener:
                 if self._muted.is_set() or playback is not None or now < listen_after or overflowed:
                     decoder.Reset()
                     parser = CommandInterpreter()
+                    audio.clear()
+                    transcription_until = 0.0
                     continue
-                if decoder.AcceptWaveform(data):
-                    command = parser.accept(json.loads(decoder.Result()), time.monotonic())
-                    if command:
-                        with self._condition:
-                            if not self._muted.is_set():
-                                self._commands.append(command)
-                                self._condition.notify_all()
+                if transcription_until:
+                    if not transcription.AcceptWaveform(data):
+                        if now < transcription_until:
+                            continue
+                        transcription_until = 0.0
+                        decoder.Reset()
+                        continue
+                    result = json.loads(transcription.Result())
+                    transcription_until = 0.0
+                    decoder.Reset()
+                    command = self._lesson_request(result, now, lesson)
+                else:
+                    if lesson is not None:
+                        audio.append(data)
+                    if not decoder.AcceptWaveform(data):
+                        continue
+                    result = json.loads(decoder.Result())
+                    command = parser.accept(result, now)
+                    if lesson is not None and command is None:
+                        text = result.get("text", "")
+                        addressed, phrase = _request(text)
+                        if (addressed and "[unk]" not in text
+                                and (phrase.startswith("teach ") or phrase == "cancel lesson")
+                                and _confident_request(result)):
+                            command = self._lesson_request(result, now, lesson)
+                        elif "[unk]" in text or ("ruby" in text.split() and (phrase or not addressed)):
+                            # The command decoder may end early on unknown words. Let the
+                            # unrestricted decoder reach the end, including a trailing address.
+                            transcription.Reset()
+                            if transcription.AcceptWaveform(b"".join(audio)):
+                                command = self._lesson_request(json.loads(transcription.Result()), now, lesson)
+                            else:
+                                transcription_until = now + _TRANSCRIPTION_TAIL_S
+                    audio.clear()
+                if command:
+                    if lesson is not None:
+                        lesson.clear()
+                    with self._condition:
+                        if not self._muted.is_set():
+                            self._commands.append(command)
+                            self._condition.notify_all()
         finally:
             if playback is not None:
                 self._stop.set()
                 playback.join(timeout=2)
+
+    def _lesson_request(self, result, now, lesson):
+        text = result.get("text", "")
+        if "[unk]" in text:
+            return None
+        addressed, phrase = _request(text)
+        if not addressed or not phrase or not _confident_request(result):
+            return None
+        action = lesson.aliases.get(phrase)
+        if action is not None:
+            return action
+        try:
+            reply = lesson.accept(phrase, now)
+        except OSError as error:
+            print(f"Ruby could not save the learned phrase: {error}", flush=True)
+            reply = "I couldn't save that phrase."
+        if reply:
+            print(f"Ruby: {reply}", flush=True)
+            self.speak(reply)
+        return None
+
+
+def _confident_request(result):
+    words = result.get("result", ())
+    if not any(word.get("word") == "ruby" and word["conf"] >= _MIN_WORD_CONFIDENCE for word in words):
+        return False
+    # Require a reliable teaching verb or phrase before saving it or dispatching a learned action.
+    return all(word["conf"] >= 0.5 for word in words if word.get("word") not in _COURTESY_WORDS)

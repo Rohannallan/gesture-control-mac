@@ -3,6 +3,7 @@ __pycache__/
 models/*.task
 models/vosk-model-*/
 models/kokoro/
+models/ruby/
 .DS_Store
 pinch_samples.csv
 recordings/*.jsonl

@@ -1,5 +1,6 @@
 """Ruby command intent and its connection to the camera and gesture modes."""
 
+import json
 import os
 import shlex
 import tempfile
@@ -12,7 +13,7 @@ import numpy as np
 
 from gesture_control import app, desktop_transform, edits, recording, terminal_session
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
-from gesture_control.ruby import Command, CommandInterpreter, RubyListener
+from gesture_control.ruby import Command, CommandInterpreter, PhraseLesson, RubyListener
 from test_dual_pinch import _EditsOutput
 from v0_harness import CLICK, OPEN, hand, run_v0, script
 from gesture_control.terminal_session import SessionCommands
@@ -115,6 +116,70 @@ class SpokenIntent(unittest.TestCase):
         self.assertIsNone(parser.accept({"text": "cut off two hands access"}, 11.1))
         self.assertIsNone(parser.accept({"text": "ruby"}, 12))
         self.assertIsNone(parser.accept({"text": "cut off two hands access"}, 16))
+
+
+class RubyLearning(unittest.TestCase):
+    @staticmethod
+    def _result(text, confidence=0.95):
+        return {"text": text, "result": [{"word": word, "conf": confidence} for word in text.split()]}
+
+    def test_unknown_addressed_phrase_learns_only_on_confirmation_and_survives_restart(self):
+        listener = RubyListener()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(listener, "speak") as speak:
+            path = Path(folder) / "learned.json"
+            lesson = PhraseLesson(path)
+            miss = self._result("fire up hand tracking ruby")
+            self.assertIsNone(listener._lesson_request(miss, 1, lesson))
+            speak.assert_called_once()
+            self.assertIn("fire up hand tracking", speak.call_args.args[0])
+            self.assertFalse(path.exists())
+
+            teach = self._result("ruby teach start gesture control")
+            self.assertIsNone(listener._lesson_request(teach, 2, lesson))
+            self.assertEqual(json.loads(path.read_text()), {"fire up hand tracking": "START"})
+            lesson = PhraseLesson(path)
+            self.assertIs(listener._lesson_request(miss, 3, lesson), Command.START)
+
+    def test_cancellation_expiration_and_negation_prevent_learning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "learned.json"
+            lesson = PhraseLesson(path)
+            self.assertIsNone(lesson.accept("do not fire up hand tracking", 1))
+            self.assertIn("phrase first", lesson.accept("teach start gesture control", 2))
+            lesson.accept("fire up hand tracking", 3)
+            lesson.accept("cancel lesson", 4)
+            self.assertIn("phrase first", lesson.accept("teach start gesture control", 5))
+            lesson.accept("fire up hand tracking", 10)
+            self.assertIn("phrase first", lesson.accept("teach start gesture control", 55))
+            self.assertFalse(path.exists())
+
+    def test_transcription_requires_clear_address(self):
+        listener = RubyListener()
+        lesson = mock.Mock(aliases={})
+        for result in (self._result("fire up hand tracking"), self._result("ruby fire up hand tracking", 0.4)):
+            self.assertIsNone(listener._lesson_request(result, 1, lesson))
+        lesson.accept.assert_not_called()
+
+    def test_open_transcription_waits_for_its_own_endpoint(self):
+        listener = RubyListener()
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.side_effect = [True]
+        decoder.Result.return_value = json.dumps(self._result("ruby [unk]"))
+        transcription = mock.Mock()
+        transcription.AcceptWaveform.side_effect = [False, False, True]
+        transcription.Result.return_value = json.dumps(self._result("ruby fire up hand tracking"))
+        lesson = mock.Mock(aliases={})
+
+        def accept(phrase, now):
+            listener._stop.set()
+            return None
+
+        lesson.accept.side_effect = accept
+        stream = mock.Mock()
+        stream.read.side_effect = [(b"ruby", False), (b"fire up", False), (b"hand tracking", False)]
+        listener._decode(stream, 48000, decoder, transcription=transcription, lesson=lesson)
+        lesson.accept.assert_called_once_with("fire up hand tracking", mock.ANY)
+        self.assertEqual(transcription.AcceptWaveform.call_count, 3)
 
 
 class RubyLaunch(unittest.TestCase):

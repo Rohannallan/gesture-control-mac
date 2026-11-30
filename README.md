@@ -232,7 +232,7 @@ camera still off.
 
 Allow microphone access for your terminal when macOS asks. Once Ruby says it is listening,
 say **Ruby** at the beginning or end of a command. Ruby uses the system's selected microphone
-and keeps speech processing on the Mac. The app saves no audio or transcript. GestureLayer opens
+and keeps speech processing on the Mac. GestureLayer opens
 a separate Terminal window for its session output. Allow Ruby to control Terminal if macOS
 asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal quits Ruby.
 
@@ -247,6 +247,15 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 Phrases such as “Could you open GestureLayer, Ruby?”, “Turn both hands on, Ruby” and
 “Ruby, go back to single-hand mode” map to the same actions as their equivalents above.
 You can add “please” or “for me” to a request.
+
+When Ruby hears a new phrase addressed to her, she repeats what she heard and asks what it
+should do. For example, if she hears “Ruby, fire up hand tracking,” reply **“Ruby, teach start
+gesture control.”** You can teach any of the five actions above by using its command after
+“Ruby, teach.” Ruby saves the phrase without running the action, and you can use it on the next
+request. Say **“Ruby, cancel lesson”** to discard a pending phrase, or let the lesson expire
+after 45 seconds. Ruby keeps confirmed phrases between restarts in
+`models/ruby/learned-phrases.json`. She saves only confirmed phrases and their actions. She
+does not save audio or transcripts of conversations.
 
 A voice stop releases held controls, closes the camera and closes the GestureLayer Terminal.
 Ruby stays in its original Terminal and listens for the next start command. Ruby sessions
