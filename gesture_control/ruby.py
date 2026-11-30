@@ -2,12 +2,13 @@
 
 import json
 import re
-import subprocess
 import threading
 import time
 from collections import deque
 from enum import Enum
 from pathlib import Path
+
+from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
@@ -106,8 +107,10 @@ class RubyUnavailable(RuntimeError):
 class RubyListener:
     """Decode on a dedicated thread and pass only accepted commands to the gesture loop."""
 
-    def __init__(self, model_path=MODEL_PATH):
+    def __init__(self, model_path=MODEL_PATH, *, voice=DEFAULT_VOICE):
         self._model_path = model_path
+        self._voice = voice
+        self._speaker = None
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._muted = threading.Event()
@@ -168,15 +171,18 @@ class RubyListener:
 
     def _play_reply(self):
         with self._condition:
-            if self._muted.is_set() or not self._replies:
+            if self._speaker is None or self._muted.is_set() or not self._replies:
                 return None
             text = self._replies.popleft()
+        playback = threading.Thread(target=self._speak, args=(text,), name="ruby-playback", daemon=True)
+        playback.start()
+        return playback
+
+    def _speak(self, text):
         try:
-            return subprocess.Popen(["/usr/bin/say", "-v", "Samantha", text],
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as error:
+            self._speaker.speak(text, self._stop, self._muted)
+        except Exception as error:  # Report backend failures from the playback thread.
             print(f"Ruby could not speak: {error}", flush=True)
-            return None
 
     def _listen(self):
         try:
@@ -203,6 +209,10 @@ class RubyListener:
             self._fail(f"Could not load the local speech model ({error}).")
             return
         try:
+            self._speaker = KokoroSpeaker(self._voice)
+        except Exception as error:  # An unavailable output voice must not stop command recognition.
+            print(f"Ruby's Kokoro voice is unavailable: {error}", flush=True)
+        try:
             with sounddevice.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
                 self._ready.set()
                 self._decode(stream, rate, decoder)
@@ -225,9 +235,7 @@ class RubyListener:
         try:
             while not self._stop.is_set():
                 now = time.monotonic()
-                if playback is not None and playback.poll() is not None:
-                    if playback.returncode:
-                        print("Ruby's speech playback failed.", flush=True)
+                if playback is not None and not playback.is_alive():
                     playback = None
                     listen_after = now + _SPEECH_ECHO_S
                 if playback is None and now >= listen_after:
@@ -252,10 +260,6 @@ class RubyListener:
                                 self._commands.append(command)
                                 self._condition.notify_all()
         finally:
-            if playback is not None and playback.poll() is None:
-                playback.terminate()
-                try:
-                    playback.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    playback.kill()
-                    playback.wait()
+            if playback is not None:
+                self._stop.set()
+                playback.join(timeout=2)

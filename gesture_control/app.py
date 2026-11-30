@@ -36,6 +36,7 @@ from gesture_control.dual_pinch import ClipTransform
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press
+from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
@@ -117,6 +118,8 @@ def main(argv=None):
                         help="start V2 and Wispr Flow with system-wide V3 gestures")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
+    parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
+    parser.add_argument("--list-ruby-voices", action="store_true", help="list the installed Kokoro voice profiles")
     parser.add_argument("--ruby-session", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.ruby_session is not None and (args.ruby or not args.unified):
@@ -124,6 +127,18 @@ def main(argv=None):
     args.unified |= args.ruby
     if args.voice_model and not args.ruby:
         parser.error("--voice-model requires --ruby.")
+    if args.ruby_voice and not args.ruby:
+        parser.error("--ruby-voice requires --ruby.")
+    if args.list_ruby_voices or args.ruby_voice:
+        try:
+            voices = available_voices()
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Ruby could not read the local Kokoro voice catalog: {error}\n")
+        if args.list_ruby_voices:
+            print("\n".join(voices))
+            return 0
+        if args.ruby_voice not in voices:
+            parser.error(f"unknown Ruby voice {args.ruby_voice!r}. See --list-ruby-voices.")
     if args.unified and (args.observe or args.two_hand_lab or args.two_hand_transform):
         parser.error("--unified already includes desktop gestures and needs its own run.")
     if args.observe and (args.control_on or args.wispr_flow):
@@ -152,7 +167,7 @@ def main(argv=None):
 def run_ruby(args, base_name):
     previous_handlers = {sig: signal.signal(sig, _stop) for sig in STOP_SIGNALS}
     try:
-        with RubyListener(args.voice_model or VOICE_MODEL_PATH) as ruby:
+        with RubyListener(args.voice_model or VOICE_MODEL_PATH, voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
             number = 1
             while True:
                 two_hand = ruby.wait_for_start()

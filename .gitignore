@@ -2,6 +2,7 @@
 __pycache__/
 models/*.task
 models/vosk-model-*/
+models/kokoro/
 .DS_Store
 pinch_samples.csv
 recordings/*.jsonl

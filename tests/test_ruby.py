@@ -5,9 +5,13 @@ import shlex
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Event
 from unittest import mock
 
+import numpy as np
+
 from gesture_control import app, desktop_transform, edits, recording, terminal_session
+from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.ruby import Command, CommandInterpreter, RubyListener
 from test_dual_pinch import _EditsOutput
 from v0_harness import CLICK, OPEN, hand, run_v0, script
@@ -80,13 +84,14 @@ class RubyLaunch(unittest.TestCase):
         voice.__enter__.return_value = voice
         voice.wait_for_start.side_effect = [True, False, KeyboardInterrupt()]
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(app, "RubyListener", return_value=voice), \
+                mock.patch.object(app, "RubyListener", return_value=voice) as listener, \
                 mock.patch.object(app, "run_terminal_session", return_value=0) as terminal, \
                 mock.patch.object(app, "RECORDINGS_DIR", Path(folder)), \
                 mock.patch.object(app, "MODEL_PATH", Path(__file__)), \
                 mock.patch.object(app, "open_camera") as camera:
             self.assertEqual(app.main(["--ruby"]), 0)
         camera.assert_not_called()
+        self.assertEqual(listener.call_args.kwargs["voice"], "af_bella")
         self.assertEqual(terminal.call_count, 2)
         paths = []
         for call, two_hand in zip(terminal.call_args_list, (True, False)):
@@ -194,24 +199,26 @@ class RubyLaunch(unittest.TestCase):
             self.assertFalse(voice.wait_for_start())
         self.assertEqual(voice.take_commands(), ())
 
-    def test_ruby_queues_playback_without_speaking_during_dictation(self):
+    def test_ruby_queues_kokoro_playback_without_speaking_during_dictation(self):
         listener = RubyListener()
+        listener._speaker = mock.Mock()
         listener.mute_for_dictation(True)
-        listener.speak("Yes, sir. Starting gesture control.")
-        with mock.patch("gesture_control.ruby.subprocess.Popen") as player:
+        text = "Yes, sir. Starting gesture control."
+        listener.speak(text)
+        with mock.patch("gesture_control.ruby.threading.Thread") as thread:
             self.assertIsNone(listener._play_reply())
-            player.assert_not_called()
+            thread.assert_not_called()
             listener.mute_for_dictation(False)
-            self.assertIs(listener._play_reply(), player.return_value)
-            self.assertEqual(player.call_args.args[0],
-                             ["/usr/bin/say", "-v", "Samantha", "Yes, sir. Starting gesture control."])
+            self.assertIs(listener._play_reply(), thread.return_value)
+            thread.return_value.start.assert_called_once()
+            thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+        listener._speaker.speak.assert_called_once_with(text, listener._stop, listener._muted)
 
     def test_ruby_does_not_recognize_audio_while_playback_is_active(self):
         listener = RubyListener()
-        listener.speak("You have access to both hands now, sir.")
         stream = mock.Mock()
         playback = mock.Mock()
-        playback.poll.return_value = None
+        playback.is_alive.return_value = True
 
         def read(_frames):
             if stream.read.call_count == 3:
@@ -220,11 +227,37 @@ class RubyLaunch(unittest.TestCase):
 
         stream.read.side_effect = read
         decoder = mock.Mock()
-        with mock.patch("gesture_control.ruby.subprocess.Popen", return_value=playback):
+        with mock.patch.object(listener, "_play_reply", return_value=playback):
             listener._decode(stream, 48000, decoder)
         decoder.AcceptWaveform.assert_not_called()
         self.assertEqual(decoder.Reset.call_count, 3)
-        playback.terminate.assert_called_once()
+        playback.join.assert_called_once_with(timeout=2)
+
+    def test_kokoro_playback_stops_when_wispr_takes_the_microphone(self):
+        speaker = object.__new__(KokoroSpeaker)
+        speaker._audio = mock.MagicMock()
+        speaker.render = mock.Mock(return_value=(np.ones(3600, dtype=np.float32), 24000))
+        muted = Event()
+        stream = speaker._audio.OutputStream.return_value.__enter__.return_value
+        stream.write.side_effect = lambda _chunk: muted.set()
+
+        speaker.speak("Both hands are ready.", Event(), muted)
+
+        speaker.render.assert_called_once_with("Both hands are ready.")
+        stream.write.assert_called_once()
+        self.assertEqual(stream.write.call_args.args[0].shape, (1200, 1))
+        stream.abort.assert_called_once()
+
+    def test_voice_catalog_lists_locally_and_selection_reaches_ruby(self):
+        with mock.patch.object(app, "available_voices", return_value=[DEFAULT_VOICE, "bf_emma"]), \
+                mock.patch.object(app, "MODEL_PATH", Path(__file__)), \
+                mock.patch.object(app, "RubyListener") as listener, \
+                mock.patch("builtins.print") as output:
+            self.assertEqual(app.main(["--list-ruby-voices"]), 0)
+            output.assert_called_once_with(f"{DEFAULT_VOICE}\nbf_emma")
+            listener.return_value.__enter__.return_value.wait_for_start.side_effect = KeyboardInterrupt()
+            self.assertEqual(app.main(["--ruby", "--ruby-voice", "bf_emma"]), 0)
+            self.assertEqual(listener.call_args.kwargs["voice"], "bf_emma")
 
     def test_wispr_mutes_and_clears_queued_voice_commands(self):
         voice = RubyListener()

@@ -251,8 +251,18 @@ and the log. Named restarts use the next available name, such as `NAME-2`.
 
 Turning on both hands while the camera is off can also start GestureLayer directly in V3.
 Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It speaks
-a confirmation through the Mac’s audio output. Voice recognition pauses while Ruby speaks or
-while the Wispr Flow gesture holds Fn.
+a confirmation through the Mac’s audio output. Bella (`af_bella`) is Ruby’s default Kokoro
+voice. Replies are synthesized on this Mac as needed. Voice recognition pauses while Ruby
+speaks or while the Wispr Flow gesture holds Fn.
+
+```sh
+.venv/bin/python -m gesture_control --list-ruby-voices
+.venv/bin/python -m gesture_control --ruby --ruby-voice af_heart
+```
+
+The offline Kokoro pack contains all 54 voice profiles. From the [Kokoro ONNX release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0),
+place `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` in `models/kokoro/` when setting up a
+fresh checkout. Ruby speaks its English replies using the selected voice.
 
 For a fresh checkout, install the pinned requirements using the setup above. Download and
 extract the [small English Vosk model](https://alphacephei.com/vosk/models) into
