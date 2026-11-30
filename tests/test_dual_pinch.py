@@ -130,22 +130,22 @@ class DesktopTransformTests(unittest.TestCase):
         self.assertEqual(result, (60, 20))
         self.assertEqual(ax.write.call_args_list, [mock.call(1, 60), mock.call(2, 20)])
 
-    def test_clip_tool_and_hover_choose_body_or_the_correct_trim_end(self):
+    def test_clip_edges_are_the_only_trim_targets(self):
         rect = (100, 150, 200, 30)
-        self.assertEqual(edits._clip_area((150, 160), rect, False, True)[0], "move")
-        self.assertIsNone(edits._clip_area((102, 160), rect, False, True)[0])
-        self.assertEqual(edits._clip_area((102, 160), rect, True, False)[0], "trim_start")
-        self.assertEqual(edits._clip_area((298, 160), rect, True, False)[0], "trim_end")
+        self.assertIsNone(edits._trim_area((150, 160), rect)[0])
+        self.assertIsNone(edits._trim_area((98, 160), rect)[0])
+        self.assertEqual(edits._trim_area((102, 160), rect)[0], "trim_start")
+        self.assertEqual(edits._trim_area((298, 160), rect)[0], "trim_end")
 
     def test_edits_timeline_zoom_and_clip_drag_geometry(self):
         self.assertAlmostEqual(edits._zoom_value(0.5, 2), 0.75)
         self.assertAlmostEqual(edits._zoom_value(0.5, 0.5), 0.25)
         window = (0, 0, 600, 400)
         clip = (100, 150, 200, 30)
-        command = ClipTransform("update", 0.75, offset_x=0.10)
-        for mode, start, end in (("move", 150, 210), ("trim_start", 102, 152), ("trim_end", 298, 248)):
+        command = ClipTransform("update", 0.75)
+        for mode, start, end in (("trim_start", 102, 152), ("trim_end", 298, 248)):
             target = SimpleNamespace(mode=mode, clip_rect=clip)
-            self.assertEqual(edits._drag_points(target, (150, 160), command, window, 600),
+            self.assertEqual(edits._drag_points(target, (150, 160), command, window),
                              ((start, 160), (end, 160)))
 
     def test_native_drag_releases_the_button_and_skips_a_shifted_clip(self):
@@ -167,7 +167,7 @@ class DesktopTransformTests(unittest.TestCase):
             edits._commit_drag(ax, target, (298, 160), command)
             mouse.send.assert_not_called()
 
-    def test_audio_only_timeline_resolves_zoom_move_and_trim(self):
+    def test_timeline_body_zooms_for_audio_and_video(self):
         nodes = {
             "ruler": {"AXIdentifier": "editor.timeline.ruler"},
             "zoom": {"AXIdentifier": "editor.tool.zoomSlider", "AXRole": "AXSlider"},
@@ -175,17 +175,37 @@ class DesktopTransformTests(unittest.TestCase):
             "trim": {"AXIdentifier": "editor.tool.toolMode.trim", "AXSelected": False},
             "audio": {"AXIdentifier": "12345678-abcd-efab-0123-456789abcdef",
                       "AXRole": "AXButton", "AXSelected": True},
+            "video": {"AXIdentifier": "98765432-abcd-efab-0123-456789abcdef", "AXDescription": "Video",
+                      "AXRole": "AXButton", "AXSelected": False},
+            "preview": {"AXIdentifier": "editor.preview"},
+            "preview selection": {"AXIdentifier": "editor.preview.selection"},
+            "scale": {"AXRole": "AXSlider", "AXDescription": "Scale value"},
+            "rotate": {"AXRole": "AXIncrementor", "AXDescription": "Rotate"},
         }
-        bounds = {"ruler": (0, 100, 500, 24), "zoom": (450, 80, 50, 19), "audio": (100, 160, 200, 24)}
+        bounds = {"ruler": (0, 100, 500, 24), "zoom": (450, 80, 50, 19), "audio": (100, 160, 200, 24),
+                  "video": (100, 130, 200, 24), "preview": (0, 0, 400, 76)}
         ax = mock.Mock()
         ax.read.return_value = "window"
         ax.retain.side_effect = lambda node: node
         ax.children.side_effect = lambda node: tuple(nodes) if node == "window" else ()
         ax.scalar.side_effect = lambda node, key: nodes.get(node, {}).get(key)
         ax.rect.side_effect = bounds.get
-        ax.can_set_value.side_effect = lambda node: node == "zoom"
-        for point, mode in (((250, 112), "zoom"), ((180, 171), "move")):
-            self.assertEqual(edits._find_target(ax, 1, point).mode, mode)
+        ax.can_set_value.side_effect = lambda node: node in ("zoom", "scale", "rotate")
+        for point in ((250, 112), (180, 171)):
+            target = edits._find_target(ax, 1, point)
+            self.assertEqual((target.mode, target.scale), ("zoom", "zoom"))
+        nodes["audio"]["AXSelected"] = False
+        nodes["video"]["AXSelected"] = True
+        target = edits._find_target(ax, 1, (180, 141))
+        self.assertEqual((target.mode, target.scale), ("zoom", "zoom"))
+        self.assertEqual(edits._find_target(ax, 1, (150, 30)).mode, "preview")
         nodes["select"]["AXSelected"] = False
         nodes["trim"]["AXSelected"] = True
-        self.assertEqual(edits._find_target(ax, 1, (296, 171)).mode, "trim_end")
+        self.assertEqual(edits._find_target(ax, 1, (296, 141)).mode, "trim_end")
+
+        nodes["trim"]["AXSelected"] = False
+        nodes["select"]["AXSelected"] = True
+        nodes["video"]["AXSelected"] = False
+        nodes["tracks"] = {"AXIdentifier": "editor.timeline.trackArea"}
+        bounds["tracks"] = (0, 125, 400, 100)
+        self.assertEqual(edits._find_target(ax, 1, (180, 141)).mode, "zoom")

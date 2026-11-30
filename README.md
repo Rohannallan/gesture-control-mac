@@ -239,11 +239,12 @@ together. Open either hand to finish.
 | Hover target in Edits | What both hands do |
 |---|---|
 | Video preview with a video clip selected | Spread or close to resize and turn to rotate, live. |
-| Timeline ruler or zoom slider | Spread to zoom in and close to zoom out, live. Put the playhead where you want to work first. |
-| Body of a selected timeline clip in Select mode | Move both hands sideways. The clip moves on release. |
+| Timeline tracks and clips in Select mode, or the ruler and zoom slider | Spread to zoom the timeline in, or bring your hands together to zoom out. |
 | Start or end of a selected timeline clip in Slip, Trim, Roll mode | Bring your hands together to shorten that edge. Spread to extend it where source media permits. The edit applies on release. |
 
-If tracking is lost during a move or trim, the pending edit is cancelled.
+`--two-hand-transform` uses two pinches over the tracks to change the timeline view.
+To move a clip on the timeline, enable V2 drag mode and drag it with the pointer hand.
+If tracking is lost during a trim, the pending edit is cancelled.
 `--analyze NAME` optionally saves the detected gesture events locally.
 
 Show the hand you want to use for the pointer first. To hand over, lower that hand for

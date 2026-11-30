@@ -174,20 +174,17 @@ def _inside(point, rect):
     return x <= point[0] < x + width and y <= point[1] < y + height
 
 
-def _clip_area(point, rect, trim_selected, select_selected):
+def _trim_area(point, rect):
     if not _inside(point, rect):
         return None, None
     x, y, width, height = rect
     if width < 8:
         return None, None
     edge = min(_EDGE, width / 3)
-    if trim_selected and point[0] < x + edge:
+    if point[0] < x + edge:
         return "trim_start", (x, y, edge, height)
-    if trim_selected and point[0] >= x + width - edge:
+    if point[0] >= x + width - edge:
         return "trim_end", (x + width - edge, y, edge, height)
-    body = (x + edge, y, width - 2 * edge, height)
-    if select_selected and _inside(point, body):
-        return "move", body
     return None, None
 
 
@@ -201,8 +198,8 @@ def _find_target(ax, pid, pointer=None):
     queue = deque([ax.retain(window)])
     found = {}
     selected = []
-    ids = {"editor.preview", "editor.preview.selection", "editor.timeline.ruler", "editor.tool.zoomSlider",
-           "editor.tool.toolMode.trim", "editor.tool.toolMode.select"}
+    ids = {"editor.preview", "editor.preview.selection", "editor.timeline", "editor.timeline.trackArea",
+           "editor.timeline.ruler", "editor.tool.zoomSlider", "editor.tool.toolMode.select", "editor.tool.toolMode.trim"}
     try:
         for _ in range(350):
             if not queue:
@@ -228,21 +225,26 @@ def _find_target(ax, pid, pointer=None):
                 and (pointer is None or _inside(pointer, preview))):
             return _Target(ax.retain(app), ax.retain(window), ax.retain(clip),
                            ax.retain(found["Scale value"]), ax.retain(found["Rotate"]), area=preview)
-        zoom = found.get("editor.tool.zoomSlider")
-        if zoom is not None and ax.can_set_value(zoom):
-            for node in (found.get("editor.timeline.ruler"), zoom):
-                area = ax.rect(node)
-                if _inside(pointer, area):
-                    return _Target(ax.retain(app), ax.retain(window), None, ax.retain(zoom), None, "zoom", area)
-        if clip is not None and pointer is not None:
-            trim = found.get("editor.tool.toolMode.trim")
-            select = found.get("editor.tool.toolMode.select")
-            rect = ax.rect(clip)
-            mode, area = _clip_area(pointer, rect, trim is not None and ax.scalar(trim, "AXSelected"),
-                                    select is not None and ax.scalar(select, "AXSelected"))
+        clip_rect = ax.rect(clip)
+        trim = found.get("editor.tool.toolMode.trim")
+        trimming = trim is not None and ax.scalar(trim, "AXSelected")
+        if clip is not None and trimming:
+            mode, area = _trim_area(pointer, clip_rect)
             if mode is not None:
                 return _Target(ax.retain(app), ax.retain(window), ax.retain(clip), None, None, mode, area,
-                               ax.retain(select if mode == "move" else trim), rect)
+                               ax.retain(trim), clip_rect)
+        zoom = found.get("editor.tool.zoomSlider")
+        if zoom is not None and ax.can_set_value(zoom):
+            areas = [ax.rect(found.get("editor.timeline.ruler")), ax.rect(zoom)]
+            select = found.get("editor.tool.toolMode.select")
+            select = select if select is not None and ax.scalar(select, "AXSelected") else None
+            if not trimming:
+                areas.extend((ax.rect(found.get("editor.timeline.trackArea")), ax.rect(found.get("editor.timeline")),
+                              clip_rect))
+            for area in areas:
+                if _inside(pointer, area):
+                    tool = ax.retain(select) if select is not None else None
+                    return _Target(ax.retain(app), ax.retain(window), None, ax.retain(zoom), None, "zoom", area, tool)
         return None
     finally:
         for node in (*queue, *found.values(), *selected, window, app):
@@ -281,16 +283,13 @@ def _pointer():
     return point.x, screens[0].frame().size.height - point.y
 
 
-def _drag_points(target, start, command, window, display_width):
-    x, y = start
-    if target.mode == "move":
-        offset = command.offset_x * display_width
+def _drag_points(target, start, command, window):
+    _, y = start
+    clip_x, _, width, _ = target.clip_rect
+    if target.mode == "trim_start":
+        x, offset = clip_x + 2, (1 - command.scale) * width
     else:
-        clip_x, _, width, _ = target.clip_rect
-        if target.mode == "trim_start":
-            x, offset = clip_x + 2, (1 - command.scale) * width
-        else:
-            x, offset = clip_x + width - 2, (command.scale - 1) * width
+        x, offset = clip_x + width - 2, (command.scale - 1) * width
     if abs(offset) < 4 or window is None:
         return None
     left, _, width, _ = window
@@ -303,10 +302,10 @@ def _drag_points(target, start, command, window, display_width):
 def _commit_drag(ax, target, start, command):
     if ax.rect(target.clip) != target.clip_rect:
         return
-    mouse = QuartzMouseOutput()
-    points = _drag_points(target, start, command, ax.rect(target.window), mouse.display.width)
+    points = _drag_points(target, start, command, ax.rect(target.window))
     if points is None:
         return
+    mouse = QuartzMouseOutput()
     begin, finish = points
     mouse.send(Press(begin, 1))
     try:

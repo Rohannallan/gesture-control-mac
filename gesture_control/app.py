@@ -50,7 +50,7 @@ FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 EDITS_TARGET_STATUS = {
-    "preview": "resize or rotate video", "zoom": "zoom timeline", "move": "move clip on release",
+    "preview": "resize or rotate video", "zoom": "zoom timeline",
     "trim_start": "trim clip start on release", "trim_end": "trim clip end on release",
 }
 MOVEMENT_MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement"}
@@ -292,7 +292,7 @@ def main(argv=None):
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
         if args.two_hand_transform:
             transform_status = EDITS_TARGET_STATUS.get(
-                edits.mode if edits else None, "aim at the Edits preview, ruler, or selected clip")
+                edits.mode if edits else None, "aim at the Edits preview or timeline tracks")
             lines = [*lines, f"Two-hand transform: {transform_status}"]
             if not args.wispr_flow:
                 lines.append("Wispr Flow off. Add --wispr-flow to enable fist dictation.")
