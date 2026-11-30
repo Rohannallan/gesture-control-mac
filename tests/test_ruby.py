@@ -42,6 +42,42 @@ class SpokenIntent(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
 
+    def test_paraphrases_with_ruby_at_either_end(self):
+        parser = CommandInterpreter()
+        for text, expected in (
+            ("Could you open GestureLayer, Ruby?", Command.START),
+            ("Hey Ruby, would you launch gesture control for me?", Command.START),
+            ("Shut down gesture control, Ruby.", Command.STOP),
+            ("Ruby, could you please turn the gesture control off?", Command.STOP),
+            ("Turn both hands on, Ruby.", Command.TWO_HAND_ON),
+            ("Ruby, can you enable the two-hand mode for me?", Command.TWO_HAND_ON),
+            ("Ruby, go back to single-hand mode.", Command.TWO_HAND_OFF),
+            ("Turn both hands off, Ruby.", Command.TWO_HAND_OFF),
+            ("How did my last session go, Ruby?", Command.REPORT),
+            ("Ruby, could you give me a recap of my last session?", Command.REPORT),
+        ):
+            with self.subTest(text=text):
+                self.assertIs(parser.accept({"text": text}, 10), expected)
+
+    def test_low_confidence_courtesy_words_do_not_mask_a_clear_command(self):
+        parser = CommandInterpreter()
+        result = {"text": "could you open gesture layer ruby",
+                  "result": [{"word": "could", "conf": 0.4}, {"word": "ruby", "conf": 0.95}]}
+        self.assertIs(parser.accept(result, 10), Command.START)
+        result["result"].append({"word": "open", "conf": 0.4})
+        self.assertIsNone(parser.accept(result, 10))
+
+    def test_a_trailing_wake_word_still_requires_a_clear_positive_request(self):
+        parser = CommandInterpreter()
+        for text in ("could you turn both hands on", "do not turn both hands on, Ruby",
+                     "tell me about Ruby and gesture control", "I think Ruby can start gesture control"):
+            with self.subTest(text=text):
+                self.assertIsNone(parser.accept({"text": text}, 10))
+        self.assertIsNone(parser.accept({
+            "text": "turn both hands on ruby",
+            "result": [{"word": "ruby", "conf": 0.49}],
+        }, 10))
+
     def test_requires_wake_and_rejects_unrecognized_negated_or_weak_speech(self):
         for text in ("Activate two-hand mode", "Ruby, don't activate two-hand mode",
                      "Ruby, [unk] activate two-hand mode", "Was Ruby asked to activate two-hand mode?"):
@@ -55,7 +91,7 @@ class SpokenIntent(unittest.TestCase):
         self.assertIsNone(parser.accept({
             "text": "ruby start gesture control", "result": [{"word": "control", "conf": 0.5}],
         }, 10))
-        self.assertIsNone(parser.accept({"text": "ruby start gesture layer"}, 10))
+        self.assertIsNone(parser.accept({"text": "ruby start video editor"}, 10))
 
     def test_full_stop_allows_a_majority_vote_on_deactivate_only(self):
         parser = CommandInterpreter()

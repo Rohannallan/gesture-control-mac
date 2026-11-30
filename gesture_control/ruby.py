@@ -23,36 +23,48 @@ class Command(Enum):
 
 
 def _phrases():
-    targets = ("two hand mode", "two hands mode", "both hands", "two hands")
-    phrases = {
-        Command.START.value: Command.START,
-        "activate gesture control": Command.START,
-        "activate the gesture control": Command.START,
-        "start the gesture control": Command.START,
-        Command.STOP.value: Command.STOP,
-        "kill gesture control": Command.STOP,
-        "kill off gesture control": Command.STOP,
-        "kill off the gesture control": Command.STOP,
-    }
-    for target in targets:
+    phrases = {}
+    for target in ("gesture control", "the gesture control", "gesture layer"):
+        for verb in ("start", "activate", "open", "launch", "turn on"):
+            phrases[f"{verb} {target}"] = Command.START
+        for verb in ("stop", "close", "kill", "kill off", "deactivate", "turn off", "shut down"):
+            phrases[f"{verb} {target}"] = Command.STOP
+        phrases[f"turn {target} on"] = Command.START
+        phrases[f"turn {target} off"] = Command.STOP
+    for target in ("two hand mode", "the two hand mode", "two hands mode", "both hands", "two hands"):
         for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
             phrases[f"{verb} {target}"] = Command.TWO_HAND_ON
         for verb in ("deactivate", "disable", "turn off", "exit", "cut off", "revoke access to"):
             phrases[f"{verb} {target}"] = Command.TWO_HAND_OFF
-    phrases["cut off two hands access"] = Command.TWO_HAND_OFF
-    phrases["cut off two hand access"] = Command.TWO_HAND_OFF
-    phrases["cut off both hands access"] = Command.TWO_HAND_OFF
-    phrases["switch to single hand mode"] = Command.TWO_HAND_OFF
-    for wording in (Command.REPORT.value, "give me my session analysis", "tell me what happened",
-                    "review my last session", "analyze my last session", "what did i do in my last session",
-                    "tell me about my last session", "read my last session report"):
-        phrases[wording] = Command.REPORT
+        phrases[f"turn {target} on"] = Command.TWO_HAND_ON
+        phrases[f"turn {target} off"] = Command.TWO_HAND_OFF
+    for phrase in ("cut off two hands access", "cut off two hand access", "cut off both hands access",
+                   "switch to single hand mode", "go back to single hand mode"):
+        phrases[phrase] = Command.TWO_HAND_OFF
+    for phrase in (Command.REPORT.value, "give me my session analysis", "tell me what happened",
+                   "review my last session", "analyze my last session", "what did i do in my last session",
+                   "tell me about my last session", "read my last session report", "how did my last session go",
+                   "what happened in my last session", "give me a recap of my last session"):
+        phrases[phrase] = Command.REPORT
     return phrases
 
 
+def _grammar(phrases):
+    # These examples give Vosk the relevant word orders before we match an intent.
+    examples = ["[unk]", "ruby", "hey ruby", "okay ruby", "ruby please", "please"]
+    for command in phrases:
+        examples.extend((command, f"ruby {command}", f"{command} ruby",
+                         f"ruby can you {command}", f"could you {command} ruby",
+                         f"ruby would you {command} for me", f"{command} for me ruby",
+                         f"ruby do not {command}", f"don't {command} ruby"))
+    return json.dumps(examples)
+
+
 _PHRASES = _phrases()
-_GRAMMAR = json.dumps(["[unk]", "ruby", "ruby please", "please", *_PHRASES,
-                       *(f"ruby {phrase}" for phrase in _PHRASES)])
+_GRAMMAR = _grammar(_PHRASES)
+_COURTESY = re.compile(r"^(?:please )?(?:(?:can|could|would) you )?(?:please )?")
+_COURTESY_WORDS = {"hey", "okay", "can", "could", "would", "please"}
+
 _WAKE_WINDOW_S = 3.0
 _MIN_WORD_CONFIDENCE = 0.65
 _SPEECH_ECHO_S = 0.2
@@ -62,47 +74,46 @@ _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phras
 
 
 class CommandInterpreter:
-    """Accept an addressed command or a command shortly after a separate 'Ruby'."""
+    """Map paraphrases to actions when Ruby is addressed at either end of the utterance."""
 
     def __init__(self):
         self._awake_until = 0.0
 
     def accept(self, result, now):
         text = (result.get("text") or "").casefold()
-        words = result.get("result", ())
-        # Vosk sometimes hears "deactivate" as "the activate". With a known
-        # target, accept a majority vote on that verb. Other words keep the
-        # regular confidence threshold.
-        phrase = text.removeprefix("ruby ")
+        if "[unk]" in text:
+            self._awake_until = 0.0
+            return None
+        wording = " ".join(re.findall(r"[a-z0-9]+", text))
+        if not wording:
+            return None
+        if wording.startswith(("hey ruby", "okay ruby")):
+            wording = wording.split(" ", 1)[1]
+        wording = wording.removesuffix(" please")
+        addressed = wording == "ruby" or wording.startswith("ruby ") or wording.endswith(" ruby")
+        phrase = "" if wording == "ruby" else wording.removeprefix("ruby ").removesuffix(" ruby")
+        phrase = _COURTESY.sub("", phrase, count=1).removesuffix(" please").removesuffix(" for me")
+        phrase = phrase.replace("gesturelayer", "gesture layer").replace("2 hand", "two hand")
+
+        # Vosk sometimes splits the word "deactivate". Only relax its verb
+        # confidence when the target itself matches a known deactivation.
         deactivation_words = ()
         if phrase in _DEACTIVATIONS:
             deactivation_words = ("deactivate",)
         elif phrase in _SPLIT_DEACTIVATIONS:
             deactivation_words = ("the", "activate")
-        weak = any(word["conf"] < (0.5 if word.get("word") in deactivation_words
-                                  else _MIN_WORD_CONFIDENCE) for word in words)
-        if "[unk]" in text or weak:
+        if any(word["conf"] < (0.5 if word.get("word") in deactivation_words else _MIN_WORD_CONFIDENCE)
+               for word in result.get("result", ()) if word.get("word") not in _COURTESY_WORDS):
             self._awake_until = 0.0
             return None
-        tokens = re.findall(r"[a-z0-9]+", text)
-        if not tokens:
-            return None
-        addressed = tokens[0] == "ruby"
-        if addressed:
-            tokens = tokens[1:]
-        if tokens and tokens[0] == "please":
-            tokens = tokens[1:]
-        if tokens and tokens[-1] == "please":
-            tokens = tokens[:-1]
-        if addressed and not tokens:
+        if addressed and not phrase:
             self._awake_until = now + _WAKE_WINDOW_S
             return None
         awake = addressed or now < self._awake_until
         self._awake_until = 0.0
         if not awake:
             return None
-        wording = " ".join(tokens).replace("2 hand", "two hand")
-        return _PHRASES.get(_SPLIT_DEACTIVATIONS.get(wording, wording))
+        return _PHRASES.get(_SPLIT_DEACTIVATIONS.get(phrase, phrase))
 
 
 class RubyUnavailable(RuntimeError):
