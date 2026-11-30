@@ -9,7 +9,7 @@ from typing import Optional
 
 from gesture_control.config import HAND_GONE_S
 from gesture_control.derive import SignalDeriver
-from gesture_control.dictation import DictationGesture
+from gesture_control.dictation import DictationGesture, LegacyDictationGesture
 from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
 from gesture_control.intent import Interpreter
@@ -101,7 +101,7 @@ class Pipeline:
     owner has it.
     """
 
-    def __init__(self, display, *, wispr_flow=False, control_on=False):
+    def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
@@ -116,7 +116,8 @@ class Pipeline:
         self._scrolling = set()  # the tracks that were scrolling after the last frame
         self._deriver = SignalDeriver()
         self._interpreter = Interpreter()
-        self._dictation = DictationGesture() if wispr_flow else None
+        self._dictation = DictationGesture() if wispr_flow and not legacy_wispr_flow else None
+        self._legacy_dictation = LegacyDictationGesture() if wispr_flow and legacy_wispr_flow else None
 
     def step(self, raw):
         """Advance one camera frame."""
@@ -131,8 +132,13 @@ class Pipeline:
     def _advance(self, timestamp_ns, seen, width, height, derived, source_timestamp_ns=None):
         now = to_seconds(timestamp_ns)
         states, commands, sent_by = [], self._arbitrate(seen, now), {}
+        dictation, blocked = None, ()
+        if self._dictation is not None and self.control:
+            frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
+            dictation, blocked = self._dictation.step(frame_time, seen, width, height)
         for track_id, hand in self.hands.items():
-            facts, sent_by[track_id] = hand.step(seen.get(track_id), width, height, now)
+            observation = None if track_id in blocked else seen.get(track_id)
+            facts, sent_by[track_id] = hand.step(observation, width, height, now)
             states.append(HandState(track_id, track_id in seen, facts, hand.controller.holding, hand.controller.dragging,
                                     _point(hand.pointer.raw), _point(hand.pointer.filtered)))
         states = tuple(states)
@@ -140,13 +146,13 @@ class Pipeline:
         self._choose_scroll_source()
         for track_id, sent in sent_by.items():
             commands += [c for c in sent if track_id == self.scroll_source or not isinstance(c, Scroll)]
-        if self._dictation is not None and self.control:
+        if self._legacy_dictation is not None and self.control:
             if source_timestamp_ns is None or any(hand.holding or hand.facts.scrolling for hand in states):
-                self._dictation.reset()
+                self._legacy_dictation.reset()
             else:
-                dictation = self._dictation.step(to_seconds(source_timestamp_ns), seen, derived.hands)
-                if dictation is not None:
-                    commands.append(dictation)
+                dictation = self._legacy_dictation.step(to_seconds(source_timestamp_ns), seen, derived.hands)
+        if dictation is not None:
+            commands.append(dictation)
         intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived, self.scroll_source)
         return StepResult(timestamp_ns, states, derived, intent, tuple(commands))
 
@@ -188,14 +194,18 @@ class Pipeline:
         """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""
         setattr(self, name, not getattr(self, name))
         if name == "control":
-            if self._dictation is not None:
-                self._dictation.reset()
-            return self._grant()
+            if self._legacy_dictation is not None:
+                self._legacy_dictation.reset()
+            return self._grant() + self._release_dictation()
         return [command for hand in self.hands.values() for command in getattr(hand.controller, f"toggle_{name}")()]
 
     def shutdown(self):
         """Leave no button held, whichever hand held it. Safe to call any number of times."""
-        return [command for hand in self.hands.values() for command in hand.controller.shutdown()]
+        return [command for hand in self.hands.values() for command in hand.controller.shutdown()] + self._release_dictation()
+
+    def _release_dictation(self):
+        command = self._dictation.release() if self._dictation is not None else None
+        return [] if command is None else [command]
 
 
 def _point(position):

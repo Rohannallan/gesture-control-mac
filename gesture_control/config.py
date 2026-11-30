@@ -193,6 +193,14 @@ HOTKEY_KEYCODE = 46
 DICTATION_HOLD_S = 0.65
 DICTATION_NEUTRAL_S = 0.20
 DICTATION_MIN_TRACK_CONFIDENCE = 0.5
+# Require a sustained fist so closing a hand during ordinary navigation does not press Fn.
+# Compare with the saved screen-reach and two-hand scroll sessions when tuning.
+DICTATION_FIST_S = 0.65
+DICTATION_PALM_S = 0.12
+DICTATION_LOSS_S = 0.50
+# Compare a finger's knuckle-to-tip chord with the length along its joints.
+DICTATION_CURLED_RATIO = 0.74
+DICTATION_STRAIGHT_RATIO = 0.90
 
 # Report direction agreement when the cosine between the hands' movement directions
 # is at least this close to 1 (same) or -1 (opposite).

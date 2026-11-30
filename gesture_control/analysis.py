@@ -20,6 +20,13 @@ _ACTIONS = {
     "drag": "drag update",
     "scroll": "scroll update",
     "dictation_shortcut": "Wispr Flow shortcut",
+    "dictation_start": "Wispr Flow Fn press",
+    "dictation_stop": "Wispr Flow Fn release",
+}
+_DICTATION_EVENTS = {
+    "dictation_shortcut": "triggered Fn+Space",
+    "dictation_start": "pressed Fn",
+    "dictation_stop": "released Fn",
 }
 
 
@@ -61,6 +68,9 @@ class SessionAnalysis:
         self.last_time = stamp
         commands = row["commands"]
         self.actions.update(command[0] for command in commands)
+        for name, *details in commands:
+            if name in _DICTATION_EVENTS:
+                self._event("dictation gestures", stamp, f"`{details[0]}` {_DICTATION_EVENTS[name]}.")
         if kind == "camera_stall":
             self._event("camera stalls", stamp, "Camera stopped delivering frames.")
             self.previous.clear()
@@ -83,7 +93,7 @@ class SessionAnalysis:
         owner, scroller = intent.get("pointer_owner_track_id"), intent.get("active_scroll_source_track_id")
         command_tracks = set()
         for command in commands:
-            if command[0] == "dictation_shortcut":
+            if command[0] in _DICTATION_EVENTS:
                 command_tracks.add(command[1])
             elif command[0] == "scroll":
                 command_tracks.add(scroller)
@@ -98,9 +108,7 @@ class SessionAnalysis:
             self._event(name, stamp, description)
         self.previous = active
         for command in commands:
-            if command[0] == "dictation_shortcut":
-                self._event("dictation gestures", stamp, f"`{command[1]}` triggered Fn+Space.")
-            elif command[0] == "press":
+            if command[0] == "press":
                 owner = intent.get("pointer_owner_track_id") or "unknown track"
                 self._event("click or drag starts", stamp, f"`{owner}` produced a mouse press.")
 

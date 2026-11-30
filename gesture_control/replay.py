@@ -47,7 +47,8 @@ def replay(recording, display=None):
     """Every step the pipeline takes for this recording, with the commands it produced."""
     profile = (recording.manifest or {}).get("control_profile", {})
     pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
-                        wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False))
+                        wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
+                        legacy_wispr_flow="dictation_gesture" not in profile)
     steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):

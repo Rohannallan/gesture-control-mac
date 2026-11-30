@@ -96,7 +96,7 @@ def main(argv=None):
     sessions.add_argument("--analyze", metavar="NAME", help="record signals and write a local report on exit")
     parser.add_argument("--label", help="experiment label for a recording")
     parser.add_argument("--notes", help="experiment notes for a recording")
-    parser.add_argument("--wispr-flow", action="store_true", help="enable the held-pose Fn+Space shortcut")
+    parser.add_argument("--wispr-flow", action="store_true", help="hold Fn with a fist and release it with an open palm")
     parser.add_argument("--control-on", action="store_true", help="start with system gestures enabled")
     parser.add_argument("--observe", action="store_true", help="disable system actions for this run")
     args = parser.parse_args(argv)
@@ -169,6 +169,8 @@ def main(argv=None):
     def send(commands):
         nonlocal sent
         for command in commands:
+            if isinstance(command, DictationShortcut) and command.key_down and stop.is_set():
+                continue
             if isinstance(command, DictationShortcut) and not events_allowed:
                 print("Wispr Flow gesture recognized. macOS did not grant event posting.", flush=True)
                 continue
@@ -179,7 +181,8 @@ def main(argv=None):
                 metrics.clicks += 1
                 metrics.double_clicks += command.clicks == 2
             if isinstance(command, DictationShortcut):
-                print(f"Wispr Flow shortcut sent by {command.track_id}", flush=True)
+                action = "pressed" if command.key_down else "released"
+                print(f"Wispr Flow: Fn {action} by {command.track_id}", flush=True)
 
     def key_pressed(key):
         if key in TOGGLE_KEYS:
@@ -290,8 +293,8 @@ def main(argv=None):
 
     print(__doc__)
     if args.wispr_flow:
-        print("Wispr Flow: hold index and little fingers up for about two-thirds of a second. "
-              "Relax and repeat to stop. Available when control is on.")
+        print("Wispr Flow: show an open palm, then hold a closed fist to dictate. "
+              "Open the same hand to finish. Available when control is on.")
     hotkey = None if args.observe else GlobalHotkey()
     if hotkey is not None and not hotkey.available:
         print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"

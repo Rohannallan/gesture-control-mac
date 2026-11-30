@@ -4,71 +4,90 @@ from pathlib import Path
 from unittest import mock
 
 import Quartz
-from v0_harness import Hands, OPEN, hand, run_v0, script
+from v0_harness import Hands, hand, run_v0, script
 
 from gesture_control import output, recording, replay
 from gesture_control.analysis import analyze
 from gesture_control.interaction import DictationShortcut
 
 
-def dictation_pose(at):
+def dictation_pose(at=(0.5, 0.5), *, fist=False):
     points = hand(at=at)
     x, y, z = points[5]
-    points[12] = points[0]  # middle finger curled
-    points[20] = (x - 0.05, y - 0.12, z)  # little finger extended
+    joints = ((0, 0), (0, -0.055), (0.015, -0.015), (0.01, 0.02)) if fist else (
+        (0, 0), (0, -0.05), (0, -0.10), (0, -0.15))
+    for finger, base in enumerate((5, 9, 13, 17)):
+        for index, (dx, dy) in enumerate(joints):
+            points[base + index] = (x + finger * 0.025 + dx, y + dy, z)
+    if fist:
+        points[4] = points[12]  # an apparent scroll pinch must be suppressed on the fist
     return points
 
 
-def dictation_commands(run):
-    return [command for result in run.results for command in result.commands
+def dictation_commands(results):
+    return [command for result in results for command in result.commands
             if isinstance(command, DictationShortcut)]
 
 
 class DictationAndRecording(unittest.TestCase):
-    def test_either_hand_can_toggle_and_the_session_replays_exactly(self):
+    def test_either_hand_can_start_and_its_open_palm_stops(self):
         left, right = (0.25, 0.5), (0.75, 0.5)
-        calm = Hands([("Left", hand(at=left, **OPEN)), ("Right", hand(at=right, **OPEN))])
-        left_pose = Hands([("Left", dictation_pose(left)), calm[1]])
-        right_pose = Hands([calm[0], ("Right", dictation_pose(right))])
-        frames = script((25, calm), (35, left_pose), (15, calm), (35, right_pose))
+        palms = Hands([("Left", dictation_pose(left)), ("Right", dictation_pose(right))])
+        left_fist = Hands([("Left", dictation_pose(left, fist=True)), palms[1]])
+        right_fist = Hands([palms[0], ("Right", dictation_pose(right, fist=True))])
+        frames = script((15, palms), (30, left_fist), (15, palms), (30, right_fist), (15, palms))
         with tempfile.TemporaryDirectory() as directory:
             run = run_v0(frames, argv=["--control-on", "--wispr-flow", "--analyze", "take"],
                          recordings_dir=directory)
             folder = Path(directory) / "take"
-            self.assertEqual(dictation_commands(run), [DictationShortcut("hand_0"), DictationShortcut("hand_1")])
+            self.assertEqual(dictation_commands(run.results), [DictationShortcut("hand_0", True), DictationShortcut("hand_0", False),
+                                                       DictationShortcut("hand_1", True), DictationShortcut("hand_1", False)])
             self.assertEqual(run.buttons, [])
+            self.assertEqual(run.scroll_total, 0)
             self.assertEqual(replay.differences(replay.replay(recording.load(folder))), [])
             report = (folder / "analysis.md").read_text()
-            self.assertIn("Dictation gestures** (2 total)", report)
-            self.assertIn("Analyzed 110 processed camera frames", report)
+            self.assertIn("Dictation gestures** (4 total)", report)
+            self.assertIn("`hand_1` released Fn.", report)
 
-    def test_short_hold_and_reappearing_in_pose_do_not_fire(self):
-        neutral = hand()
-        pose = dictation_pose((0.5, 0.5))
-        frames = script((25, neutral), (12, pose), (3, None), (40, pose),
-                        (15, neutral), (40, pose))
+    def test_short_hold_and_reappearing_in_fist_do_not_press_fn(self):
+        palm, fist = dictation_pose(), dictation_pose(fist=True)
+        frames = script((15, palm), (6, fist), (3, None), (25, fist),
+                        (12, palm), (25, fist), (12, palm))
         result = run_v0(frames, argv=["--control-on", "--wispr-flow"])
-        self.assertEqual(dictation_commands(result), [DictationShortcut("hand_0")])
-        self.assertEqual(dictation_commands(run_v0(frames, argv=["--control-on"])), [])
+        self.assertEqual(dictation_commands(result.results), [DictationShortcut("hand_0", True), DictationShortcut("hand_0", False)])
+        self.assertEqual(dictation_commands(run_v0(frames, argv=["--control-on"]).results), [])
 
-    def test_both_hands_holding_the_pose_still_send_only_one_shortcut(self):
+    def test_both_fists_hold_only_one_key_and_the_other_palm_cannot_release_it(self):
         left, right = (0.25, 0.5), (0.75, 0.5)
-        calm = Hands([("Left", hand(at=left)), ("Right", hand(at=right))])
-        both = Hands([("Left", dictation_pose(left)), ("Right", dictation_pose(right))])
-        result = run_v0(script((25, calm), (65, both)), argv=["--control-on", "--wispr-flow"])
-        self.assertEqual(dictation_commands(result), [DictationShortcut("hand_0")])
+        palms = Hands([("Left", dictation_pose(left)), ("Right", dictation_pose(right))])
+        both = Hands([("Left", dictation_pose(left, fist=True)), ("Right", dictation_pose(right, fist=True))])
+        left_only = Hands([both[0], palms[1]])
+        result = run_v0(script((15, palms), (25, both), (30, left_only), (10, palms)),
+                        argv=["--control-on", "--wispr-flow"])
+        self.assertEqual(dictation_commands(result.results), [DictationShortcut("hand_0", True), DictationShortcut("hand_0", False)])
+        self.assertEqual(dictation_commands(result.results[:70]), [DictationShortcut("hand_0", True)])
 
-    def test_pausing_control_during_a_hold_requires_a_fresh_gesture(self):
-        neutral, pose = hand(), dictation_pose((0.5, 0.5))
-        frames = script((25, neutral), (60, pose), (15, neutral), (35, pose))
-        result = run_v0(frames, argv=["--control-on", "--wispr-flow"], shortcut={35, 55})
-        self.assertEqual(dictation_commands(result), [DictationShortcut("hand_0")])
-        firing_times = [frame.timestamp_ns for frame in result.results
-                        if any(isinstance(command, DictationShortcut) for command in frame.commands)]
-        self.assertGreater(firing_times[0], 103_000_000_000)
+    def test_tracking_loss_debounces_and_releases_only_once(self):
+        palm, fist = dictation_pose(), dictation_pose(fist=True)
+        for lost in (None, hand()):
+            with self.subTest(hand_still_visible=lost is not None):
+                frames = script((15, palm), (25, fist), (5, None), (20, fist), (30, lost), (25, fist))
+                result = run_v0(frames, argv=["--control-on", "--wispr-flow"])
+                self.assertEqual(dictation_commands(result.results),
+                                 [DictationShortcut("hand_0", True), DictationShortcut("hand_0", False)])
+                self.assertEqual(dictation_commands(result.results[65:95]), [DictationShortcut("hand_0", False)])
+
+    def test_pause_and_shutdown_release_fn_once(self):
+        palm, fist = dictation_pose(), dictation_pose(fist=True)
+        frames = script((15, palm), (40, fist))
+        for shortcut in ((), (41, 47)):
+            with self.subTest(shortcut=shortcut):
+                with mock.patch.object(output, "_dictation_events", wraps=output._dictation_events) as sent:
+                    run_v0(frames, argv=["--control-on", "--wispr-flow"], shortcut=shortcut)
+                self.assertEqual(sent.call_args_list, [mock.call(True), mock.call(False)])
 
     def test_observation_mode_blocks_actions_and_keeps_annotations(self):
-        frames = script((16, hand()), (30, dictation_pose((0.5, 0.5))))
+        frames = script((16, dictation_pose()), (30, dictation_pose(fist=True)))
         with tempfile.TemporaryDirectory() as directory:
             run = run_v0(frames, keys={1: "m", 3: "v", 5: "i"}, shortcut={2},
                          argv=["--observe", "--analyze", "take"], recordings_dir=directory)
@@ -91,4 +110,15 @@ class DictationAndRecording(unittest.TestCase):
         self.assertEqual(posted, [(Quartz.kCGEventFlagsChanged, 0x3F, fn),
                                   (Quartz.kCGEventKeyDown, 0x31, fn),
                                   (Quartz.kCGEventKeyUp, 0x31, fn),
+                                  (Quartz.kCGEventFlagsChanged, 0x3F, 0)])
+
+    def test_fist_and_palm_post_only_fn_down_and_up(self):
+        events = []
+        with mock.patch.object(Quartz, "CGEventPost", lambda tap, event: events.append(event)):
+            output.QuartzMouseOutput.send(None, DictationShortcut("hand_0", True))
+            output.QuartzMouseOutput.send(None, DictationShortcut("hand_0", False))
+        posted = [(Quartz.CGEventGetType(e),
+                   Quartz.CGEventGetIntegerValueField(e, Quartz.kCGKeyboardEventKeycode),
+                   Quartz.CGEventGetFlags(e)) for e in events]
+        self.assertEqual(posted, [(Quartz.kCGEventFlagsChanged, 0x3F, Quartz.kCGEventFlagMaskSecondaryFn),
                                   (Quartz.kCGEventFlagsChanged, 0x3F, 0)])

@@ -10,11 +10,15 @@ _FUNCTION_KEY = 0x3F
 _SPACE_KEY = 0x31
 
 
-def _dictation_events():
-    """Build a complete Fn+Space chord before posting any keys."""
+def _dictation_events(key_down):
+    """Build one Fn edge or a complete legacy Fn+Space chord."""
     fn = Quartz.kCGEventFlagMaskSecondaryFn
-    for key, down, flags in ((_FUNCTION_KEY, True, fn), (_SPACE_KEY, True, fn),
-                             (_SPACE_KEY, False, fn), (_FUNCTION_KEY, False, 0)):
+    if key_down is None:
+        keys = ((_FUNCTION_KEY, True, fn), (_SPACE_KEY, True, fn),
+                (_SPACE_KEY, False, fn), (_FUNCTION_KEY, False, 0))
+    else:
+        keys = ((_FUNCTION_KEY, key_down, fn if key_down else 0),)
+    for key, down, flags in keys:
         event = Quartz.CGEventCreateKeyboardEvent(None, key, down)
         if event is None:
             raise RuntimeError("macOS could not create the Wispr Flow shortcut")
@@ -48,7 +52,7 @@ class QuartzMouseOutput:
 
     def send(self, command):
         if isinstance(command, DictationShortcut):
-            for event in tuple(_dictation_events()):
+            for event in tuple(_dictation_events(command.key_down)):
                 Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
             return
         if isinstance(command, Scroll):

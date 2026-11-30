@@ -226,19 +226,18 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 To enable the gesture and record a session for analysis, run:
 
 ```sh
-.venv/bin/python -m gesture_control --control-on --wispr-flow --analyze first_v3_take
+.venv/bin/python -m gesture_control --control-on --wispr-flow --analyze fist_dictation_take
 ```
 
-With Wispr Flow running and a text field focused, show a relaxed hand, then hold your
-**index and little fingers up**, curl your middle and ring fingers, and keep your thumb
-away from the fingertips. Either hand can do it. Hold for about two-thirds of a second.
-The Mac posts **Fn+Space**, Wispr Flow's default hands-free shortcut. Relax and repeat to
-stop and paste. The gesture is available while system control is enabled. The global
-Control+Option+Command+M shortcut pauses or resumes system control, including dictation.
-Gesture Control needs macOS Accessibility permission to post the shortcut.
+With Wispr Flow running and a text field focused, briefly show an **open palm**, then
+hold a **closed fist** with either hand. After about two-thirds of a second the Mac holds
+**Fn**, Wispr Flow's default push-to-talk shortcut. Wait for Wispr Flow to start, speak
+while holding the fist, then open the same hand to release Fn and paste. Gesture Control
+also releases Fn if it loses track of that hand or its pose for half a second, you pause system control with
+Control+Option+Command+M, or you quit the app.
 
-See [Wispr Flow's hands-free instructions](https://docs.wisprflow.ai/articles/6391241694-use-flow-hands-free)
-for its shortcut and active text field behavior.
+Gesture Control needs macOS Accessibility permission to post the shortcut. See
+[Wispr Flow's dictation instructions](https://docs.wisprflow.ai/articles/6409258247-starting-your-first-dictation).
 
 For a session with all system actions disabled, run:
 

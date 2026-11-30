@@ -54,6 +54,7 @@ class Scroll:
 @dataclass(frozen=True)
 class DictationShortcut:
     track_id: str
+    key_down: bool | None = None  # None encodes the legacy Fn+Space toggle
 
 
 @dataclass(frozen=True)

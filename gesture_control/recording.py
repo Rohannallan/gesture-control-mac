@@ -37,6 +37,7 @@ from typing import Optional
 
 from gesture_control import config
 from gesture_control.config import RECORDER_FLUSH_EVERY, RECORDER_QUEUE_SIZE
+from gesture_control.dictation import FIST_PROFILE
 from gesture_control.gestures import GestureFacts
 from gesture_control.identity import TRACK_IDS
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release, Scroll
@@ -103,7 +104,10 @@ def encode_commands(commands):
     rows = []
     for command in commands:
         if isinstance(command, DictationShortcut):
-            rows.append(["dictation_shortcut", command.track_id])
+            if command.key_down is None:
+                rows.append(["dictation_shortcut", command.track_id])
+            else:
+                rows.append(["dictation_start" if command.key_down else "dictation_stop", command.track_id])
             continue
         if isinstance(command, Scroll):
             rows.append(["scroll", command.pixels])
@@ -170,7 +174,7 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
         "tuning": {name: value for name, value in vars(config).items() if name.isupper()},
         "models": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in models.items()},
         "experiment_label": label, "notes": notes,
-        "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on},
+        "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on, "dictation_gesture": FIST_PROFILE},
     }
 
 
