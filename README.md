@@ -221,16 +221,46 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
-### V3 two-hand controls in Edits
+### V3 system-wide gesture control
+
+Run from the Gesture Control checkout with the built-in camera.
+
+```sh
+.venv/bin/python -m gesture_control --unified
+```
+
+Each launch starts in V2 single-hand mode with both hands tracked. The first tracked hand
+owns the cursor, click, double-click and drag. Either hand can scroll with a thumb-to-middle
+pinch. Press **d** in the preview to toggle V2 drag mode. To transfer the cursor, lower the
+pointer hand for about half a second while the other stays visible and finishes any scroll.
+
+Set up the two phrases once in **System Settings → Accessibility → Voice Control → Commands**.
+Turn on Voice Control, add each command with scope **Any Application**, and select
+**Press Keyboard Shortcut**. [Apple's Voice Control instructions](https://support.apple.com/en-gb/guide/mac-help/mchl9899c8a5/mac)
+
+| When I say | Keyboard shortcut |
+|---|---|
+| Activate two-hand mode | Control+Option+Command+U |
+| Deactivate two-hand mode | Control+Option+Command+J |
+
+The preview and terminal show the selected mode. The keyboard shortcuts also work directly.
+In V3, hover over a target, then close both thumb-to-index pinches together. Separate your hands
+to zoom in, bring them together to zoom out, or twist both hands to rotate. Open either pinch
+to finish. macOS sends trackpad-style gestures to the foreground app. Zoom, content resizing
+and rotation depend on the app and the view under the pointer. Edits uses the preview and
+timeline actions below. Loss of tracking, an app switch, deactivation or pausing cancels the gesture.
+
+In both modes, show an open palm then hold a fist to start Wispr Flow. Open that same hand to
+stop. Use **Control+Option+Command+M** to pause or resume Mac control. Add **--analyze NAME** to
+record motion signals and write a local analysis report when you quit.
+
+### Edits preview and timeline
 
 ```sh
 .venv/bin/python -m gesture_control --control-on --two-hand-transform --wispr-flow
 ```
 
-The pointer hand is the first hand detected. Bring it in first, then add the supporting
-hand. With both visible, use the pointer hand alone to click or double-pinch to open
-files. Press **d** in the Gesture Control preview to toggle V2 drag mode, then hold
-the pointer pinch to drag. The supporting hand retains its thumb-to-middle scroll.
+This command starts the standalone Edits profile with two-hand transforms already enabled.
 
 For a two-hand action, hover with the pointer hand until the preview displays the
 action you want. Start with both pinches open, then close both thumb-to-index pinches
@@ -246,12 +276,6 @@ together. Open either hand to finish.
 To move a clip on the timeline, enable V2 drag mode and drag it with the pointer hand.
 If tracking is lost during a trim, the pending edit is cancelled.
 `--analyze NAME` optionally saves the detected gesture events locally.
-
-Show the hand you want to use for the pointer first. To hand over, lower that hand for
-about half a second while the other stays visible and finishes any active scroll.
-Either hand can start Wispr Flow with a fist after briefly showing an open palm.
-Open the same hand to stop dictation. Active V2 scrolling and dragging have priority
-over a fist read on the hand performing them.
 
 ### V3 two-hand lab
 

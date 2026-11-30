@@ -50,7 +50,7 @@ def replay(recording, display=None):
     pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
                         wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
                         legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"),
-                        desktop_transform=profile.get("desktop_transform", False))
+                        desktop_transform=profile.get("desktop_transform", False), two_hand=profile.get("two_hand", True))
     steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):

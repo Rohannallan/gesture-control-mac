@@ -33,7 +33,7 @@ from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.head import LatestHead
-from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
+from gesture_control.hotkey import ACTIVATE_TWO_HAND, DEACTIVATE_TWO_HAND, SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
@@ -110,7 +110,11 @@ def main(argv=None):
                         help="open an opt-in two-hand workspace (default: transform)")
     parser.add_argument("--two-hand-transform", action="store_true",
                         help="use both hands on Edits' preview and timeline")
+    parser.add_argument("--unified", action="store_true",
+                        help="start V2 and Wispr Flow with system-wide, voice-activated V3 gestures")
     args = parser.parse_args(argv)
+    if args.unified and (args.observe or args.two_hand_lab or args.two_hand_transform):
+        parser.error("--unified already includes desktop gestures and needs its own run.")
     if args.observe and (args.control_on or args.wispr_flow):
         parser.error("--observe cannot be combined with --control-on or --wispr-flow")
     if args.observe and args.two_hand_lab == "aim":
@@ -126,7 +130,9 @@ def main(argv=None):
 
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
-    system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or args.wispr_flow)
+    wispr_flow = args.wispr_flow or args.unified
+    desktop_transform = args.two_hand_transform or args.unified
+    system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or wispr_flow)
     events_allowed = system_mode and ensure_event_access()
     if system_mode and not events_allowed:
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
@@ -151,9 +157,9 @@ def main(argv=None):
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
-    pipeline = Pipeline(output.display, wispr_flow=args.wispr_flow, control_on=args.control_on,
-                        lab_mode=args.two_hand_lab, desktop_transform=args.two_hand_transform)
-    edits = None
+    pipeline = Pipeline(output.display, wispr_flow=wispr_flow, control_on=args.control_on or args.unified,
+                        lab_mode=args.two_hand_lab, desktop_transform=desktop_transform, two_hand=not args.unified)
+    edits = transforms = None
     metrics = Metrics()
     recorder = None
     recorder_failed = False
@@ -183,13 +189,21 @@ def main(argv=None):
         for _ in range(hotkey.pressed()):
             toggle("control")
             print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
+        if args.unified:
+            requested = hotkey.requested_mode()
+            if requested is not None and requested != pipeline.two_hand:
+                toggle("two_hand")
+                print("V3 two-hand mode" if requested else "V2 single-hand mode", flush=True)
 
     def send(commands, transform_token=None):
         nonlocal sent
         for command in commands:
             if isinstance(command, ClipTransform):
-                if edits is not None and (not stop.is_set() or command.phase in ("end", "cancel")):
-                    edits.send(command, transform_token)
+                if not stop.is_set() or command.phase in ("end", "cancel"):
+                    if transforms is not None:
+                        transforms.send(command, transform_token)
+                    elif edits is not None:
+                        edits.send(command, transform_token)
                 continue
             if isinstance(command, DictationShortcut) and command.key_down and stop.is_set():
                 continue
@@ -252,16 +266,21 @@ def main(argv=None):
         head_seen, head_ms = head.latest() if head else (None, None)
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
                              metrics.infer_ms[-1], head_ms)
-        transform_token = edits.token if edits is not None else None
-        result = pipeline.step(raw, transform_ready=transform_token is not None)
+        if transforms is not None:
+            transform_token = transforms.target() if pipeline.two_hand and pipeline.control else None
+            transform_ready = transforms.ready(transform_token)
+        else:
+            transform_token = edits.token if edits is not None else None
+            transform_ready = transform_token is not None
+        result = pipeline.step(raw, transform_ready=transform_ready)
         send(result.commands, transform_token)
 
         if record_path and recorder is None and not recorder_failed:
             try:
                 recorder = SessionRecorder(record_path, new_manifest(
                     session_name, camera, output.display, models, args.label, args.notes,
-                    wispr_flow=args.wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab,
-                    desktop_transform=args.two_hand_transform))
+                    wispr_flow=wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab,
+                    desktop_transform=desktop_transform, two_hand=pipeline.two_hand))
             except OSError as error:
                 recorder_failed = True
                 print(f"Recording could not start: {error}")
@@ -290,7 +309,14 @@ def main(argv=None):
             recording = (f"{session_name} FAILED to start", 0, 0)
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
-        if args.two_hand_transform:
+        if args.unified:
+            mode = "V3 two-hand" if pipeline.two_hand else "V2 single-hand"
+            phrase = DEACTIVATE_TWO_HAND if pipeline.two_hand else ACTIVATE_TWO_HAND
+            lines = [*lines, f'{mode} mode. Say "{phrase}".']
+            if pipeline.two_hand and transform_token:
+                status = EDITS_TARGET_STATUS.get(edits.mode) if transform_token[1] is not None else None
+                lines.append(f"Two-hand gesture: {status or 'spread to zoom or twist to rotate'}")
+        elif args.two_hand_transform:
             transform_status = EDITS_TARGET_STATUS.get(
                 edits.mode if edits else None, "aim at the Edits preview or timeline tracks")
             lines = [*lines, f"Two-hand transform: {transform_status}"]
@@ -323,20 +349,27 @@ def main(argv=None):
             preview.close()
 
     print(__doc__)
-    if args.wispr_flow:
+    if args.unified:
+        print(f'Starting in V2 single-hand mode. Say "{ACTIVATE_TWO_HAND}" or "{DEACTIVATE_TWO_HAND}".\n'
+              'Set up both phrases in macOS Voice Control once. See README.md.', flush=True)
+    if wispr_flow:
         print("Wispr Flow: show an open palm, then hold a closed fist to dictate. "
               "Open the same hand to finish. Available when control is on.")
-    hotkey = GlobalHotkey() if system_mode else None
+    hotkey = (GlobalHotkey(voice_control=True) if args.unified else GlobalHotkey()) if system_mode else None
     if hotkey is not None and not hotkey.available:
         print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     worker = threading.Thread(target=process, name="processing", daemon=True)
     try:
-        if args.two_hand_transform and events_allowed:
+        if desktop_transform and events_allowed:
             from gesture_control.edits import EditsTransformOutput
 
             edits = EditsTransformOutput()
+            if args.unified:
+                from gesture_control.desktop_transform import DesktopTransforms
+
+                transforms = DesktopTransforms(edits)
         worker.start()
         while True:
             shown = preview.take(PREVIEW_IDLE_S)

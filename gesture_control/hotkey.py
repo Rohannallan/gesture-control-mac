@@ -1,4 +1,4 @@
-"""A keyboard shortcut that works while any app is in front: Control+Option+Command+M.
+"""System-wide mouse control and Voice Control shortcuts.
 
 The preview window's keys only work while the preview is focused, which it is not while
 the cursor is being used on something else. This listens for one shortcut system-wide, so
@@ -6,7 +6,7 @@ mouse control can always be switched off (or on) from the keyboard.
 
 It listens only: it cannot change or block a key, and it posts nothing. macOS shows every
 key press to a listener like this, so the callback looks at the key code and the modifier
-keys of each press, compares them with the shortcut, and keeps nothing else. It needs the
+keys of each press and keeps only the resulting control request. It needs the
 same Accessibility permission the program already needs to move the cursor.
 """
 
@@ -20,21 +20,31 @@ MODIFIERS = Quartz.kCGEventFlagMaskControl | Quartz.kCGEventFlagMaskAlternate | 
 # Shift is the only other modifier that must be up; Caps Lock and the like do not matter.
 MODIFIERS_CHECKED = MODIFIERS | Quartz.kCGEventFlagMaskShift
 SHORTCUT_NAME = "Control+Option+Command+M"
+ACTIVATE_TWO_HAND = "Activate two-hand mode"
+DEACTIVATE_TWO_HAND = "Deactivate two-hand mode"
+_MODE_KEYS = {0x20: True, 0x26: False}  # Carbon virtual keys U and J
+
+
+def _shortcut_key(event):
+    if (Quartz.CGEventGetFlags(event) & MODIFIERS_CHECKED == MODIFIERS
+            and not Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat)):
+        return Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode)
+    return None
 
 
 def is_shortcut(event):
-    """Whether a key-down event is the shortcut, pressed afresh and not held to repeat."""
-    return (Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventKeycode) == HOTKEY_KEYCODE
-            and Quartz.CGEventGetFlags(event) & MODIFIERS_CHECKED == MODIFIERS
-            and not Quartz.CGEventGetIntegerValueField(event, Quartz.kCGKeyboardEventAutorepeat))
+    """Whether this is an initial press of the mouse control shortcut."""
+    return _shortcut_key(event) == HOTKEY_KEYCODE
 
 
 class GlobalHotkey:
-    """Counts presses of the shortcut. The control loop asks for the count; nothing is done here."""
+    """Pass mouse toggles and the latest explicit mode request to the control loop."""
 
-    def __init__(self):
+    def __init__(self, *, voice_control=False):
         self.available = False  # False if macOS refused the listener (no permission)
         self._presses = 0
+        self.voice_control = voice_control
+        self._mode_request = None
         self._lock = threading.Lock()
         self._loop = self._tap = None
         ready = threading.Event()
@@ -48,6 +58,12 @@ class GlobalHotkey:
             presses, self._presses = self._presses, 0
         return presses
 
+    def requested_mode(self):
+        """True/False when Voice Control requested a mode, or None when idle."""
+        with self._lock:
+            requested, self._mode_request = self._mode_request, None
+        return requested
+
     def close(self):
         if self._loop is not None:
             Quartz.CFRunLoopStop(self._loop)
@@ -56,9 +72,14 @@ class GlobalHotkey:
     def _on_event(self, proxy, kind, event, refcon):
         if kind in (Quartz.kCGEventTapDisabledByTimeout, Quartz.kCGEventTapDisabledByUserInput):
             Quartz.CGEventTapEnable(self._tap, True)  # macOS switches a slow listener off; switch it back on
-        elif kind == Quartz.kCGEventKeyDown and is_shortcut(event):
-            with self._lock:
-                self._presses += 1
+        elif kind == Quartz.kCGEventKeyDown:
+            key = _shortcut_key(event)
+            if key == HOTKEY_KEYCODE:
+                with self._lock:
+                    self._presses += 1
+            elif key in _MODE_KEYS and self.voice_control:
+                with self._lock:
+                    self._mode_request = _MODE_KEYS[key]
         return event
 
     def _run(self, ready):

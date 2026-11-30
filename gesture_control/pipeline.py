@@ -69,14 +69,14 @@ class HandPipeline:
         self.pointer = PointerTracker()
         self.controller = InteractionController(display)
 
-    def step(self, hand, width, height, now):
+    def step(self, hand, width, height, now, *, reserved=False):
         """Advance one frame. `hand` is a HandObservation, or None when this hand was not found.
 
         Returns (facts, commands).
         """
         held = self.controller.dragging  # a drag gets tolerance for blur; a click does not
-        if hand is None:
-            facts = self.recognizer.hand_lost(now, held)
+        if hand is None or reserved:
+            facts = self.recognizer.hand_lost(now, held, visible=hand is not None)
             commands = self.controller.hand_lost(facts)
             if not (facts.scrolling or facts.pinched):  # otherwise a brief dropout mid-scroll or mid-drag
                 self.pointer.reset()
@@ -110,7 +110,7 @@ class Pipeline:
     """
 
     def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False, lab_mode=None,
-                 desktop_transform=False):
+                 desktop_transform=False, two_hand=True):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
@@ -129,6 +129,7 @@ class Pipeline:
         self._legacy_dictation = LegacyDictationGesture() if wispr_flow and legacy_wispr_flow else None
         self._lab = TwoHandLab(lab_mode) if lab_mode else None
         self._transform = DualPinch() if desktop_transform else None
+        self.two_hand = desktop_transform and two_hand
 
     def step(self, raw, *, transform_ready=False):
         """Advance one camera frame."""
@@ -143,7 +144,7 @@ class Pipeline:
     def _advance(self, timestamp_ns, seen, width, height, derived, source_timestamp_ns=None, transform_ready=False):
         now = to_seconds(timestamp_ns)
         states, commands, sent_by = [], self._arbitrate(seen, now), {}
-        dictation, blocked = None, ()
+        dictation, blocked, consumed = None, (), ()
         if self._dictation is not None and self.control:
             frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
             protected = self._scrolling | {key for key, hand in self.hands.items() if hand.controller.holding}
@@ -151,15 +152,14 @@ class Pipeline:
         if self._transform is not None:
             frame_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
             candidates = {key: hand for key, hand in seen.items() if key not in blocked}
-            eligible = (self.control and transform_ready and not self._scrolling
+            eligible = (self.two_hand and self.control and transform_ready and not self._scrolling
                         and not any(hand.controller.holding for hand in self.hands.values()))
             transform, consumed = self._transform.step(frame_time, candidates, width, height, eligible, self.owner)
-            blocked = set(blocked) | set(consumed)
             if transform is not None:
                 commands.append(transform)
         for track_id, hand in self.hands.items():
             observation = None if track_id in blocked else seen.get(track_id)
-            facts, sent_by[track_id] = hand.step(observation, width, height, now)
+            facts, sent_by[track_id] = hand.step(observation, width, height, now, reserved=track_id in consumed)
             states.append(HandState(track_id, track_id in seen, facts, hand.controller.holding, hand.controller.dragging,
                                     _point(hand.pointer.raw), _point(hand.pointer.filtered)))
         states = tuple(states)
@@ -176,7 +176,7 @@ class Pipeline:
             commands.append(dictation)
         lab = None
         if self._lab is not None:
-            lab_seen = {key: value for key, value in seen.items() if key not in blocked}
+            lab_seen = {key: value for key, value in seen.items() if key not in blocked and key not in consumed}
             lab_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
             lab = self._lab.step(lab_time, states, lab_seen, derived.hands, self.owner,
                                  self._lab.mode != "aim" or (self.control and self.clicking))
@@ -228,8 +228,10 @@ class Pipeline:
         return commands
 
     def toggle(self, name):
-        """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""
+        """Flip a control setting and return any releases required by the change."""
         setattr(self, name, not getattr(self, name))
+        if name == "two_hand":
+            return self._end_transform()
         if name == "control":
             if self._lab is not None:
                 self._lab.interrupt()

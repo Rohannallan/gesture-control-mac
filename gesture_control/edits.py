@@ -15,7 +15,7 @@ from gesture_control.config import TRANSFORM_RATE_S
 from gesture_control.interaction import Drag, Press, Release
 from gesture_control.output import QuartzMouseOutput
 
-_BUNDLE = "com.burbn.basel.mac"
+EDITS_BUNDLE_ID = "com.burbn.basel.mac"
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 _UTF8 = 0x08000100
 _DOUBLE = 13  # kCFNumberDoubleType
@@ -317,7 +317,7 @@ def _commit_drag(ax, target, start, command):
 
 def _frontmost_edits():
     app = NSWorkspace.sharedWorkspace().frontmostApplication()
-    return app.processIdentifier() if app and app.bundleIdentifier() == _BUNDLE else None
+    return app.processIdentifier() if app and app.bundleIdentifier() == EDITS_BUNDLE_ID else None
 
 
 class EditsTransformOutput:

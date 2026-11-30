@@ -102,7 +102,7 @@ def _handed(label="Right", score=0.99):
 
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
-           shortcut=(), shortcut_available=True, stuck_preview_s=None):
+           shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -121,6 +121,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             Shows what the cursor does while the preview is slow, as behind a full-screen game.
     """
     keys = dict(keys or {})
+    mode_requests = dict(mode_requests or {})
     if "q" not in keys.values():
         keys[len(frames) - 1] = "q"
     image = camera_frame if camera_frame is not None else np.zeros((FRAME_H, FRAME_W, 3), np.uint8)
@@ -165,13 +166,17 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     class FakeHotkey:
         available = shortcut_available
 
-        def __init__(self):
+        def __init__(self, *, voice_control=False):
             self.noticed = set()
+            self.voice_control = voice_control
 
         def pressed(self):
             due = {i for i in shortcut if i < cursor[1]} - self.noticed  # pressed during an earlier frame
             self.noticed |= due
             return len(due)
+
+        def requested_mode(self):
+            return mode_requests.pop(cursor[1] - 1, None) if self.voice_control else None
 
         def close(self):
             run.hotkey_closed = True

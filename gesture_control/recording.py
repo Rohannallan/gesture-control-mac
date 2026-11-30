@@ -57,7 +57,7 @@ from gesture_control.signals import (
 
 FORMAT, VERSION = "gesture-control-recording", 2
 MANIFEST, SIGNALS, ANNOTATIONS = "manifest.json", "signals.jsonl.gz", "annotations.jsonl"
-TOGGLES = ("control", "clicking", "drag")
+TOGGLES = ("control", "clicking", "drag", "two_hand")
 ANNOTATION_LABELS = (
     "expected_click", "expected_scroll_start", "expected_scroll_end", "expected_drag", "expected_no_action",
     "pointer_target", "hand_stationary", "hand_intentional_move", "head_turned_away",
@@ -163,7 +163,7 @@ def encode_result(result):
 
 # --- Writing ----------------------------------------------------------------------------
 def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
-                 wispr_flow=False, control_on=False, lab_mode=None, desktop_transform=False):
+                 wispr_flow=False, control_on=False, lab_mode=None, desktop_transform=False, two_hand=True):
     """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
     root = Path(__file__).resolve().parent.parent
 
@@ -186,7 +186,7 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
         "experiment_label": label, "notes": notes,
         "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on,
                             "dictation_gesture": FIST_PROFILE, "lab_mode": lab_mode,
-                            "desktop_transform": desktop_transform},
+                            "desktop_transform": desktop_transform, "two_hand": two_hand},
     }
 
 

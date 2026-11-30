@@ -119,13 +119,12 @@ class GestureRecognizer:
         return self._facts(now, fingertip_steers=min(ratio, mratio) > POINTER_FREEZE and not self._pinched,
                            settling=not settled)
 
-    def hand_lost(self, now, held=False):
-        """Advance with no hand in view.
-
-        Everything ends, except a scroll or a held drag still inside its grace period.
-        """
+    def hand_lost(self, now, held=False, *, visible=False):
+        """End a gesture on loss or when a visible hand is reserved for a transform."""
         self._open_run = 0  # "plainly apart" has to be seen on consecutive frames
-        if self._gone_t is None:
+        if visible:
+            self._gone_t = None
+        elif self._gone_t is None:
             self._gone_t = now
         keep_scroll = self._scrolling and now - self._scroll_ok_t <= SCROLL_GRACE_S
         keep_drag = held and self._pinched and now - self._pinch_ok_t <= DRAG_GRACE_S
