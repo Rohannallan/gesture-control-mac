@@ -70,6 +70,7 @@ class HandControlPermissions:
 NO_PERMISSIONS = HandControlPermissions(False, False, False, False)  # mouse control is off
 OWNER_PERMISSIONS = HandControlPermissions(True, True, True, True)  # the hand that drives the cursor
 SECONDARY_PERMISSIONS = HandControlPermissions(False, False, False, True)  # the other hand: scroll only
+AIM_PERMISSIONS = HandControlPermissions(True, False, False, False)
 
 
 class InteractionController:

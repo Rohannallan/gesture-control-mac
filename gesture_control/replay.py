@@ -48,7 +48,7 @@ def replay(recording, display=None):
     profile = (recording.manifest or {}).get("control_profile", {})
     pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
                         wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
-                        legacy_wispr_flow="dictation_gesture" not in profile)
+                        legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"))
     steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):
@@ -123,7 +123,7 @@ def summarise(steps):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Replay a recording through the live gesture pipeline.")
     parser.add_argument("recording", help="path to a session folder, or to a V1 .jsonl recording")
-    parser.add_argument("--events", action="store_true", help="also list every press, release and scroll")
+    parser.add_argument("--events", action="store_true", help="also list clicks, scrolls, dictation and lab events")
     parser.add_argument("--verify", action="store_true",
                         help="check that the replay reproduces what the live program recorded")
     parser.add_argument("--intent", action="store_true",
@@ -150,6 +150,11 @@ def main(argv=None):
             for command in step.commands:
                 if isinstance(command, (Press, Release, Scroll, DictationShortcut)):
                     print(f"{step.t:8.2f}s  {command}")
+            if step.result and step.result.lab:
+                for event in step.result.lab.events:
+                    tracks = ", ".join(event.tracks)
+                    lag = f" · {event.lag_ms:.0f} ms apart" if event.lag_ms is not None else ""
+                    print(f"{step.t:8.2f}s  Lab {event.name.replace('_', ' ')} ({tracks}){lag}")
     if args.verify:
         if recording.manifest is None:
             raise SystemExit("A V1 recording holds only raw frames, so there is nothing to verify against.")

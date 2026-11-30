@@ -34,6 +34,8 @@ from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, s
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press
+from gesture_control.lab import MODES
+from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
@@ -99,9 +101,13 @@ def main(argv=None):
     parser.add_argument("--wispr-flow", action="store_true", help="hold Fn with a fist and release it with an open palm")
     parser.add_argument("--control-on", action="store_true", help="start with system gestures enabled")
     parser.add_argument("--observe", action="store_true", help="disable system actions for this run")
+    parser.add_argument("--two-hand-lab", nargs="?", const="transform", choices=MODES,
+                        help="open an opt-in two-hand workspace (default: transform)")
     args = parser.parse_args(argv)
     if args.observe and (args.control_on or args.wispr_flow):
         parser.error("--observe cannot be combined with --control-on or --wispr-flow")
+    if args.observe and args.two_hand_lab == "aim":
+        parser.error("aim uses the system pointer. Choose a canvas or coordination mode with --observe.")
     session_name = args.analyze or args.record
     if session_name is not None and (Path(session_name).name != session_name or session_name == ".."):
         parser.error("use a session name without a folder path")
@@ -111,8 +117,9 @@ def main(argv=None):
 
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}\nSee README.md (Setup) for the download command.")
-    events_allowed = not args.observe and ensure_event_access()
-    if not events_allowed and not args.observe:
+    system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or args.wispr_flow)
+    events_allowed = system_mode and ensure_event_access()
+    if system_mode and not events_allowed:
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
               "  Grant it to your terminal app in System Settings > Privacy & Security > Accessibility,\n"
               "  then restart the terminal.")
@@ -135,7 +142,8 @@ def main(argv=None):
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
-    pipeline = Pipeline(output.display, wispr_flow=args.wispr_flow, control_on=args.control_on)
+    pipeline = Pipeline(output.display, wispr_flow=args.wispr_flow, control_on=args.control_on,
+                        lab_mode=args.two_hand_lab)
     metrics = Metrics()
     recorder = None
     recorder_failed = False
@@ -237,7 +245,7 @@ def main(argv=None):
             try:
                 recorder = SessionRecorder(record_path, new_manifest(
                     session_name, camera, output.display, models, args.label, args.notes,
-                    wispr_flow=args.wispr_flow, control_on=pipeline.control))
+                    wispr_flow=args.wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab))
             except OSError as error:
                 recorder_failed = True
                 print(f"Recording could not start: {error}")
@@ -269,7 +277,8 @@ def main(argv=None):
         owner = result.intent.pointer_owner_track_id
         states = {state.track_id: state for state in result.hands}
         hands = [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands]
-        return frame, hands, lines, control_banner(pipeline.control, events_allowed)
+        banner = control_banner(pipeline.control, events_allowed) if system_mode else None
+        return frame, hands, lines, banner, result.lab
 
     def process():
         """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""
@@ -295,7 +304,7 @@ def main(argv=None):
     if args.wispr_flow:
         print("Wispr Flow: show an open palm, then hold a closed fist to dictate. "
               "Open the same hand to finish. Available when control is on.")
-    hotkey = None if args.observe else GlobalHotkey()
+    hotkey = GlobalHotkey() if system_mode else None
     if hotkey is not None and not hotkey.available:
         print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener. Grant Accessibility\n"
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
@@ -308,8 +317,10 @@ def main(argv=None):
             if shown is None and preview.closed:
                 break
             if shown is not None:
-                frame, hands, lines, banner = shown
+                frame, hands, lines, banner, lab = shown
                 draw_overlay(frame, hands, lines, banner)
+                if lab is not None:
+                    frame = render_lab(frame, lab)
                 cv2.imshow("Gesture Control", frame)
 
             key = cv2.waitKey(1) & 0xFF

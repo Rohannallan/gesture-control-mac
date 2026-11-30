@@ -205,3 +205,12 @@ DICTATION_STRAIGHT_RATIO = 0.90
 # Report direction agreement when the cosine between the hands' movement directions
 # is at least this close to 1 (same) or -1 (opposite).
 ANALYSIS_DIRECTION_COSINE = 0.8
+
+# Two-hand lab geometry is normalized to the square drawing area.
+LAB_MIN_TRACK_CONFIDENCE = 0.5
+LAB_MIN_SPAN = 0.06
+LAB_OBJECT_SIDE = 0.40
+LAB_MIN_SCALE = 0.35
+LAB_MAX_SCALE = 2.0
+LAB_TAP_PAIR_S = 0.35
+LAB_STEADY_SPEED = 0.12

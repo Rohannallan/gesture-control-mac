@@ -221,6 +221,29 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ## Recording and replay
 
+### V3 two-hand lab
+
+```sh
+.venv/bin/python -m gesture_control --two-hand-lab transform --analyze two_hand_transform
+```
+
+The camera preview opens beside the lab. Show both hands with the index pinches
+open to arm the selected mode. Use thumb-to-index pinches to interact.
+
+| Mode | Interaction |
+|---|---|
+| `transform` | Pinch two points inside the square. Move, spread or rotate both hands to translate, resize or rotate it. |
+| `adjust` | Pinch inside the square to anchor it, and outside it with the other hand. Raise the outside pinch to grow the square and lower it to shrink it. |
+| `frame` | Pinch opposite corners of the area. Open both hands to confirm the last rectangle. |
+| `aim` | Start with `--control-on` to move the Mac pointer with its owner. Keep that hand open and pinch with the other hand to click. |
+| `coordination` | Tap thumb to index together and in alternation, or keep one hand still while moving the other. The lab records timing and independent-motion events. |
+
+Canvas actions stay inside the preview. A tracking interruption preserves completed
+work, discards an unfinished selection and requires both hands to open before a fresh
+grab. Each session has one mode. `--analyze` saves its events and summary locally.
+Use `--events --verify` with the replay command below to list and verify lab events.
+Tracking and timing use the built-in camera's image plane and frame cadence.
+
 ### V3 dictation and movement analysis
 
 To enable the gesture and record a session for analysis, run:

@@ -148,12 +148,16 @@ def decode_control(rows):
 
 def encode_result(result):
     """What the pipeline produced for one frame or stall, as it is written to a line."""
-    return {"derived": encode(result.derived), "intent": encode(result.intent),
-            "control": encode_control(result.hands), "commands": encode_commands(result.commands)}
+    payload = {"derived": encode(result.derived), "intent": encode(result.intent),
+               "control": encode_control(result.hands), "commands": encode_commands(result.commands)}
+    if result.lab is not None:
+        payload["lab"] = encode(result.lab)
+    return payload
 
 
 # --- Writing ----------------------------------------------------------------------------
-def new_manifest(session_id, camera, display, models, label=None, notes=None, *, wispr_flow=False, control_on=False):
+def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
+                 wispr_flow=False, control_on=False, lab_mode=None):
     """camera: the CameraFrameMeta of the first frame. models: {name: path of the model file}."""
     root = Path(__file__).resolve().parent.parent
 
@@ -174,7 +178,8 @@ def new_manifest(session_id, camera, display, models, label=None, notes=None, *,
         "tuning": {name: value for name, value in vars(config).items() if name.isupper()},
         "models": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest() for name, path in models.items()},
         "experiment_label": label, "notes": notes,
-        "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on, "dictation_gesture": FIST_PROFILE},
+        "control_profile": {"wispr_flow": wispr_flow, "control_on": control_on,
+                            "dictation_gesture": FIST_PROFILE, "lab_mode": lab_mode},
     }
 
 
@@ -285,6 +290,8 @@ def _load_session(folder):
                     events.append(Toggle(timestamp_ns, row["name"]))
                     continue
                 recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
+                if "lab" in row:
+                    recorded["lab"] = row["lab"]
                 if kind == "signal_frame":
                     events.append(Frame(decode(RawSignalFrame, row["raw"]), recorded))
                 elif kind == "camera_stall":

@@ -14,12 +14,17 @@ from gesture_control.gestures import GestureFacts, GestureRecognizer
 from gesture_control.identity import TRACK_IDS
 from gesture_control.intent import Interpreter
 from gesture_control.interaction import (
+    AIM_PERMISSIONS,
     NO_PERMISSIONS,
     OWNER_PERMISSIONS,
     SECONDARY_PERMISSIONS,
     InteractionController,
+    Press,
+    Release,
     Scroll,
 )
+from gesture_control.lab import LabSnapshot, TwoHandLab
+from gesture_control.mapping import to_screen
 from gesture_control.signals import DerivedSignalFrame, IntentFrame, to_seconds
 from gesture_control.tracking import PointerTracker
 
@@ -44,6 +49,7 @@ class StepResult:
     derived: DerivedSignalFrame
     intent: IntentFrame
     commands: tuple
+    lab: LabSnapshot | None = None
 
     @property
     def primary(self):
@@ -101,7 +107,7 @@ class Pipeline:
     owner has it.
     """
 
-    def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False):
+    def __init__(self, display, *, wispr_flow=False, control_on=False, legacy_wispr_flow=False, lab_mode=None):
         self.display = display
         self.hands = {track_id: HandPipeline(display) for track_id in TRACK_IDS}
         self.owner = None  # the track whose controller may send commands
@@ -118,6 +124,7 @@ class Pipeline:
         self._interpreter = Interpreter()
         self._dictation = DictationGesture() if wispr_flow and not legacy_wispr_flow else None
         self._legacy_dictation = LegacyDictationGesture() if wispr_flow and legacy_wispr_flow else None
+        self._lab = TwoHandLab(lab_mode) if lab_mode else None
 
     def step(self, raw):
         """Advance one camera frame."""
@@ -153,8 +160,18 @@ class Pipeline:
                 dictation = self._legacy_dictation.step(to_seconds(source_timestamp_ns), seen, derived.hands)
         if dictation is not None:
             commands.append(dictation)
+        lab = None
+        if self._lab is not None:
+            lab_seen = {key: value for key, value in seen.items() if key not in blocked}
+            lab_time = to_seconds(source_timestamp_ns) if source_timestamp_ns is not None else now
+            lab = self._lab.step(lab_time, states, lab_seen, derived.hands, self.owner,
+                                 self._lab.mode != "aim" or (self.control and self.clicking))
+            if any(event.name == "aim_confirmed" for event in lab.events):
+                aim = next(hand.point for hand in lab.hands if hand.track == self.owner)
+                point = to_screen(aim, self.display)
+                commands.extend((Press(point, 1), Release(point, 1)))
         intent = self._interpreter.interpret(timestamp_ns, self.owner, states, derived, self.scroll_source)
-        return StepResult(timestamp_ns, states, derived, intent, tuple(commands))
+        return StepResult(timestamp_ns, states, derived, intent, tuple(commands), lab)
 
     def _choose_scroll_source(self):
         """Keep the hand that is scrolling as the source until it stops; then the owner first, the other second."""
@@ -186,7 +203,12 @@ class Pipeline:
         """Give every hand the permissions of its present role. Returns the releases that needs."""
         commands = []
         for track_id, hand in self.hands.items():
-            role = NO_PERMISSIONS if not self.control else OWNER_PERMISSIONS if track_id == self.owner else SECONDARY_PERMISSIONS
+            role = NO_PERMISSIONS
+            if self.control:
+                if self._lab is None:
+                    role = OWNER_PERMISSIONS if track_id == self.owner else SECONDARY_PERMISSIONS
+                elif self._lab.mode == "aim" and track_id == self.owner:
+                    role = AIM_PERMISSIONS
             commands += hand.controller.set_permissions(role)
         return commands
 
@@ -194,6 +216,8 @@ class Pipeline:
         """Flip "control", "clicking" or "drag". Returns the commands that makes necessary."""
         setattr(self, name, not getattr(self, name))
         if name == "control":
+            if self._lab is not None:
+                self._lab.interrupt()
             if self._legacy_dictation is not None:
                 self._legacy_dictation.reset()
             return self._grant() + self._release_dictation()

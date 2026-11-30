@@ -1,6 +1,7 @@
 """Read a local recording and explain the observed signals, timed events and limits."""
 
 import argparse
+import math
 import gzip
 import json
 from collections import Counter
@@ -45,6 +46,7 @@ class SessionAnalysis:
         self.last_head_stamp = None
         self.measurements = {}
         self.truncated = False
+        self.lab = None
 
     def _event(self, name, timestamp_ns, description):
         self.samples[name] += 1
@@ -68,6 +70,8 @@ class SessionAnalysis:
         self.last_time = stamp
         commands = row["commands"]
         self.actions.update(command[0] for command in commands)
+        if "lab" in row:
+            self._lab(row["lab"], stamp)
         for name, *details in commands:
             if name in _DICTATION_EVENTS:
                 self._event("dictation gestures", stamp, f"`{details[0]}` {_DICTATION_EVENTS[name]}.")
@@ -111,6 +115,24 @@ class SessionAnalysis:
             if command[0] == "press":
                 owner = intent.get("pointer_owner_track_id") or "unknown track"
                 self._event("click or drag starts", stamp, f"`{owner}` produced a mouse press.")
+
+    def _lab(self, snapshot, stamp):
+        self.lab = snapshot
+        for event in snapshot["events"]:
+            name = event["name"]
+            tracks = event["tracks"]
+            if name == "tap_pair":
+                lag = event["lag_ms"]
+                self._measure("tap lag", lag)
+                timing = "Both taps registered on the same camera frame." if lag == 0 else (
+                    f"`{tracks[0]}` led `{tracks[1]}` by {lag:.0f} ms.")
+                self._event("lab tap pairs", stamp, timing)
+            elif name == "independent_motion":
+                self._event("lab independent motion", stamp,
+                            f"`{tracks[0]}` moved while `{tracks[1]}` remained within the steady-speed threshold.")
+            else:
+                tracks_text = ", ".join(f"`{track}`" for track in tracks)
+                self._event(f"lab {name.replace('_', ' ')}", stamp, tracks_text or "No hand assignment.")
 
     def _head(self, head, derived, commands):
         age_ms = derived.get("head_age_ms")
@@ -234,6 +256,27 @@ class SessionAnalysis:
             "- **Voluntary or involuntary** — the camera measures motion. Intent comes from your annotations or the task "
             "you were doing. The report preserves your labels and leaves unlabeled movement open to interpretation.",
         ])
+        if self.lab:
+            mode = self.lab["mode"]
+            lines.extend(["", "## Two-hand lab", "", f"- **Mode** — {mode}."])
+            if mode in ("transform", "adjust"):
+                pose = self.lab["object_pose"]
+                x, y = pose["center"]
+                lines.append(f"- **Final square** — {pose['scale']:.2f}× size, {math.degrees(pose['angle']):.0f}° "
+                             f"rotation, center at {x:.0%} across and {y:.0%} down the canvas.")
+            if mode == "frame" and self.lab["selected"]:
+                left, top, right, bottom = self.lab["selected"]
+                lines.append(f"- **Selected region** — {right-left:.0%} of the canvas width by {bottom-top:.0%} "
+                             f"of its height, starting at {left:.0%} across and {top:.0%} down.")
+            if mode == "coordination":
+                pairs = self.samples["lab tap pairs"]
+                unpaired = max(0, self.samples["lab tap"] - 2 * pairs)
+                lines.append(f"- **Tap timing** — {pairs:,} paired tap events and {unpaired:,} unpaired taps. "
+                             "Timing uses camera frames and the existing pinch confirmation.")
+                lines.append(f"- **Independent motion** — {samples['lab independent motion']:,} detected episodes.")
+                if pairs:
+                    low, high = self.measurements["tap lag"]
+                    lines.append(f"- **Lag range** — {low:.0f} to {high:.0f} ms. The timeline lists which track led.")
         if annotations:
             lines.extend(["", "### Session annotations", ""])
             lines.extend(f"- {self._time(row['timestamp_ns'])} · {row['label']}" for row in annotations)
