@@ -238,8 +238,13 @@ preview or **Ctrl+C** in the terminal.
 | Action | Example commands |
 |---|---|
 | Start GestureLayer in V2 | “Ruby, start gesture control” or “Ruby, activate gesture control” |
+| Stop GestureLayer | “Ruby, kill gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
+
+A voice stop closes the camera and preview and releases any held controls. Ruby keeps
+listening for the next start command. If you launched with `--record NAME` or `--analyze NAME`,
+each restart after saving a session uses the next available name, such as `NAME-2`.
 
 Turning on both hands while the camera is off can also start GestureLayer directly in V3.
 Ruby accepts equivalents such as “turn on both hands” and “disable two-hand mode.” It pauses

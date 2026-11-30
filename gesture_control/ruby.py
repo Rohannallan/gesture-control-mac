@@ -14,13 +14,19 @@ MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
 
 class Command(Enum):
     START = "start gesture control"
+    STOP = "deactivate gesture control"
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
 
 
 def _phrases():
     targets = ("two hand mode", "two hands mode", "both hands", "two hands")
-    phrases = {Command.START.value: Command.START, "activate gesture control": Command.START}
+    phrases = {
+        Command.START.value: Command.START,
+        "activate gesture control": Command.START,
+        Command.STOP.value: Command.STOP,
+        "kill gesture control": Command.STOP,
+    }
     for target in targets:
         for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
             phrases[f"{verb} {target}"] = Command.TWO_HAND_ON
@@ -118,10 +124,15 @@ class RubyListener:
                 return command == Command.TWO_HAND_ON
 
     def take_commands(self):
+        """Drain commands for the current session, leaving anything after a stop queued."""
         with self._condition:
-            commands = tuple(self._commands)
-            self._commands.clear()
-            return commands
+            commands = []
+            while self._commands:
+                command = self._commands.popleft()
+                commands.append(command)
+                if command == Command.STOP:
+                    break
+            return tuple(commands)
 
     def mute_for_dictation(self, active):
         with self._condition:

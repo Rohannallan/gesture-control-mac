@@ -139,8 +139,17 @@ def main(argv=None):
     if args.ruby:
         try:
             with RubyListener(args.voice_model or VOICE_MODEL_PATH) as ruby:
-                two_hand = ruby.wait_for_start()
-                return run_app(args, session_name, record_path, ruby=ruby, two_hand=two_hand)
+                base_name, number = session_name, 1
+                while True:
+                    two_hand = ruby.wait_for_start()
+                    while record_path is not None and record_path.exists():
+                        number += 1
+                        session_name = f"{base_name}-{number}"
+                        record_path = RECORDINGS_DIR / session_name
+                    status = run_app(args, session_name, record_path, ruby=ruby, two_hand=two_hand)
+                    if status is not None:
+                        return status
+                    print("GestureLayer stopped.", flush=True)
         except RubyUnavailable as error:
             raise SystemExit(f"Ruby: {error}") from error
         except KeyboardInterrupt:
@@ -149,6 +158,7 @@ def main(argv=None):
 
 
 def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
+    """Run one camera session. A voice stop returns None to keep Ruby listening."""
     wispr_flow = args.wispr_flow or args.unified
     desktop_transform = args.two_hand_transform or args.unified
     system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or wispr_flow)
@@ -183,6 +193,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     metrics = Metrics()
     recorder = None
     recorder_failed = False
+    stopped_by_voice = False
 
     had_hand = False
     seq, last_frame_t = 0, time.perf_counter()
@@ -209,6 +220,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             print("V3 two-hand mode" if requested else "V2 single-hand mode", flush=True)
 
     def shortcuts():
+        """Apply pending controls and return True if Ruby asked to stop the session."""
         if hotkey is not None:
             for _ in range(hotkey.pressed()):
                 toggle("control")
@@ -217,12 +229,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 set_two_hand(hotkey.requested_mode())
         if ruby is not None:
             for command in ruby.take_commands():
+                if command == Command.STOP:
+                    return True
                 if command == Command.START:
                     if not pipeline.control:
                         toggle("control")
                         print("GestureLayer resumed.", flush=True)
                 else:
                     set_two_hand(command == Command.TWO_HAND_ON)
+        return False
 
     def send(commands, transform_token=None):
         nonlocal sent
@@ -263,9 +278,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def step(frame, stamp):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
-        None when there is nothing new to show, or False when the camera has given up."""
-        nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns
-        shortcuts()
+        None when there is nothing new to show, or False when the session has ended."""
+        nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
+        if shortcuts():
+            stopped_by_voice = True
+            return False
         if frame is None:
             now = time.perf_counter()
             if now - last_frame_t >= CAMERA_GIVE_UP_S:
@@ -396,6 +413,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
               "  (and Input Monitoring, if asked) to your terminal app and restart it. The preview keys still work.")
     previous_handlers = {s: signal.signal(s, _stop) for s in STOP_SIGNALS}
     worker = threading.Thread(target=process, name="processing", daemon=True)
+    rearm_ruby = False
     try:
         if desktop_transform and events_allowed:
             from gesture_control.edits import EditsTransformOutput
@@ -409,6 +427,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
             if shown is None and preview.closed:
+                rearm_ruby = stopped_by_voice
                 break
             if shown is not None:
                 frame, hands, lines, banner, lab = shown
@@ -424,10 +443,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 with in_use:
                     key_pressed(key)
     except KeyboardInterrupt:
-        pass
+        rearm_ruby = False
     finally:
-        # The one way out, whatever ended the loop: q, Ctrl-C, a stop signal, a dead camera
-        # or an error. The processing thread is stopped first, so the pipeline has one user
+        # The one way out, whatever ended the loop: q, a voice stop, Ctrl-C, a stop signal,
+        # a dead camera or an error. The processing thread is stopped first, so the pipeline has one user
         # again; then releasing comes first so nothing below can leave a button held.
         stop.set()
         preview.close()
@@ -461,6 +480,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         print(metrics.summary())
     if failure:
         raise failure[0]
+    status = int(recorder_failed)
     if args.analyze and recorder:
         from gesture_control.analysis import analyze
 
@@ -470,11 +490,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             print(f"Movement analysis saved to {report_path}")
         except (OSError, ValueError) as error:
             print(f"Movement analysis failed: {error}")
-            return 1
-    elif args.analyze:
+            status = 1
+    elif args.analyze and not rearm_ruby:
         print("Movement analysis requires a recording. No session was created.")
-        return 1
-    return int(recorder_failed)
+        status = 1
+    return None if rearm_ruby else status
 
 
 if __name__ == "__main__":
