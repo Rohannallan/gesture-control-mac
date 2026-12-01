@@ -20,6 +20,7 @@ Keys (the preview window must be focused):
 """
 
 import argparse
+import json
 import signal
 import threading
 import time
@@ -55,6 +56,23 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
+def publish_gesture_status(folder, pipeline, hands_detected, camera_active):
+    """Write the facts Ruby may read. She does not invent this state."""
+    payload = {
+        "gesture_layer": "running",
+        "camera": "active" if camera_active else "stalled",
+        "hands_detected": hands_detected,
+        "interaction_mode": "two_hand" if pipeline.two_hand else "single_hand",
+        "mouse_control": "on" if pipeline.control else "off",
+        "clicking": "on" if pipeline.clicking else "off",
+        "drag": "on" if pipeline.drag else "off",
+    }
+    path = Path(folder) / "status.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload), encoding="utf-8")
+    temporary.replace(path)
+
+
 VOICE_MODES = {
     Command.MOUSE_ON: ("control", True, "Mouse control is on, sir.", "Mouse control is already on, sir."),
     Command.MOUSE_OFF: ("control", False, "Mouse control is off, sir.", "Mouse control is already off, sir."),
@@ -404,6 +422,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             transform_ready = transform_token is not None
         result = pipeline.step(raw, transform_ready=transform_ready)
         send(result.commands, transform_token)
+        if ruby is not None and getattr(ruby, "folder", None) is not None and seq % 10 == 0:
+            try:
+                publish_gesture_status(ruby.folder, pipeline, len(raw.hands), True)
+            except OSError as error:
+                print(f"Ruby status was not written: {error}", flush=True)
 
         if record_path and recorder is None and not recorder_failed:
             try:

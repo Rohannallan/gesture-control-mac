@@ -26,6 +26,7 @@ class Command(Enum):
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
     REPORT = "give me the analysis"
+    STATUS = "what is happening"
     MOUSE_ON = "turn on mouse control"
     MOUSE_OFF = "turn off mouse control"
     CLICK_ON = "turn on clicking"
@@ -59,6 +60,8 @@ def _phrases():
                    "tell me about my last session", "read my last session report", "how did my last session go",
                    "what happened in my last session", "give me a recap of my last session"):
         phrases[phrase] = Command.REPORT
+    for phrase in ("what is happening", "what is going on", "why is gesture control not working"):
+        phrases[phrase] = Command.STATUS
     for target, on, off in (
         ("mouse control", Command.MOUSE_ON, Command.MOUSE_OFF),
         ("clicking", Command.CLICK_ON, Command.CLICK_OFF),
@@ -117,6 +120,8 @@ _QWEN_CONTROL = {
     "CLICK_OFF": Command.CLICK_OFF,
     "DRAG_ON": Command.DRAG_ON,
     "DRAG_OFF": Command.DRAG_OFF,
+    "REPORT": Command.REPORT,
+    "SLEEP": Command.SLEEP,
 }
 _LESSON_WINDOW_S = 45.0
 _LESSON_AUDIO_SECONDS = 10
@@ -376,6 +381,19 @@ def greeting(when):
     return (timed, "Welcome back, how are you doing?", "Welcome back, sir.")[when.minute % 3]
 
 
+def describe_status(status):
+    """Say only what the running session reported. Missing data stays missing."""
+    if not status or status.get("gesture_layer") != "running":
+        return "Gesture control is not running."
+    hands = status.get("hands_detected")
+    mode = "both hands" if status.get("interaction_mode") == "two_hand" else "one hand"
+    visible = "no hand count" if hands is None else f"{hands} hand" if hands == 1 else f"{hands} hands"
+    camera = status.get("camera", "unknown")
+    mouse = status.get("mouse_control", "unknown")
+    return (f"Gesture control is running. The camera is {camera}. "
+            f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
+
+
 class RubyListener:
     """Decode on a dedicated thread and pass only accepted commands to the gesture loop."""
 
@@ -394,6 +412,8 @@ class RubyListener:
         self._session = True
         self._quiet = threading.Event()
         self._quiet.set()
+        self._history = deque(maxlen=8)
+        self.status_path = None
         self._worker = threading.Thread(target=self._listen, name="ruby-voice", daemon=True)
         self.error = None
 
@@ -432,6 +452,9 @@ class RubyListener:
                 raise RubyAsleep()
             if command in (Command.START, Command.TWO_HAND_ON):
                 return command == Command.TWO_HAND_ON
+            if command == Command.STATUS:
+                self.speak_status()
+                continue
             if command == Command.REPORT and recordings_dir is not None:
                 self.review(recordings_dir)
 
@@ -458,6 +481,21 @@ class RubyListener:
         with self._condition:
             self._replies.append(text)
             self._quiet.clear()
+
+    def gesture_status(self):
+        path = self.status_path
+        if path is not None and Path(path).is_file():
+            try:
+                loaded = json.loads(Path(path).read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, TypeError):
+                loaded = None
+            if isinstance(loaded, dict):
+                return loaded
+        return {"gesture_layer": "stopped", "camera": "off", "hands_detected": 0,
+                "interaction_mode": "single_hand", "mouse_control": "off"}
+
+    def speak_status(self):
+        self.speak(describe_status(self.gesture_status()))
 
     def dismiss(self):
         """Say goodbye and wait until that reply has been spoken."""
@@ -680,6 +718,19 @@ class RubyListener:
         if lesson is not None and phrase in lesson.aliases:
             parser._awake_until = now + parser._window()
             return lesson.aliases[phrase]
+        answer = None
+        if addressed:
+            answer = self._ask_model(text)
+            if answer is not None and answer["label"] == "STATUS":
+                spoken = describe_status(self.gesture_status())
+                self._note_turn(text, spoken)
+                self.speak(spoken)
+                return None
+            if answer is not None and answer["label"] == "NONE" and answer["say"]:
+                self._note_turn(text, answer["say"])
+                print(f"Ruby: {answer['say']}", flush=True)
+                self.speak(answer["say"])
+                return None
         if not addressed:
             command = _known_command(phrase)
             if lesson is not None and lesson.pending(now) and command is not None:
@@ -689,7 +740,9 @@ class RubyListener:
                 parser._awake_until = now + parser._window()
             return command
         known = _known_command(phrase)
-        label = None if known is not None or self._qwen is None else self._qwen.classify(text)
+        label = None if answer is None else answer.get("label")
+        if label in {None, "NONE", "STATUS"}:
+            label = None
         command = known or _QWEN_CONTROL.get(label)
         if lesson is not None and lesson.pending(now) and command is not None:
             self._remember(lesson, command)
@@ -706,6 +759,25 @@ class RubyListener:
                 print(f"Ruby: {reply}", flush=True)
                 self.speak(reply)
         return None
+
+    def _ask_model(self, text):
+        if self._qwen is None:
+            return None
+        try:
+            answer = self._qwen.reply(text, history=list(self._history), status=self.gesture_status())
+        except TypeError:
+            answer = None
+        if isinstance(answer, dict) and answer.get("label") in _QWEN_CONTROL or (
+                isinstance(answer, dict) and answer.get("label") in {"NONE", "STATUS", "REPORT", "SLEEP"}):
+            return answer
+        label = self._qwen.classify(text)
+        if not isinstance(label, str):
+            return None
+        return {"say": "", "label": label}
+
+    def _note_turn(self, user, assistant):
+        self._history.append({"role": "user", "content": user})
+        self._history.append({"role": "assistant", "content": assistant})
 
     def _lesson_request(self, result, now, lesson):
         text = result.get("text", "")

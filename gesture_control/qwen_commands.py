@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_ROOT = Path.home() / "Library" / "Application Support" / "GestureLayer" / "ruby-intent" / "qwen-1.5b"
 LABELS = {"START", "STOP", "TWO_HAND_ON", "TWO_HAND_OFF", "MOUSE_ON", "MOUSE_OFF",
-          "CLICK_ON", "CLICK_OFF", "DRAG_ON", "DRAG_OFF", "NONE"}
+          "CLICK_ON", "CLICK_OFF", "DRAG_ON", "DRAG_OFF", "REPORT", "STATUS", "SLEEP", "NONE"}
 
 
 class QwenCommands:
@@ -38,22 +38,31 @@ class QwenCommands:
         return True
 
     def classify(self, text):
+        answer = self.reply(text)
+        return None if answer is None else answer["label"]
+
+    def reply(self, text, history=(), status=None):
         process = self._process
         if process is None or process.poll() is not None or process.stdin is None:
             return None
         try:
-            process.stdin.write(json.dumps({"text": text}) + "\n")
+            process.stdin.write(json.dumps({
+                "text": text, "history": list(history)[-6:], "status": status or {},
+            }) + "\n")
             process.stdin.flush()
         except OSError:
             return None
-        line = self._read(15)
+        line = self._read(30)
         if not line:
             return None
         try:
-            label = json.loads(line)["label"]
-        except (json.JSONDecodeError, KeyError, TypeError):
+            body = json.loads(line)
+        except json.JSONDecodeError:
             return None
-        return label if label in LABELS else None
+        label = body.get("label")
+        if label not in LABELS:
+            label = "NONE"
+        return {"say": body.get("say") or "", "label": label}
 
     def close(self):
         process, self._process = self._process, None

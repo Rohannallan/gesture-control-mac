@@ -23,6 +23,18 @@ from gesture_control.terminal_session import SessionCommands
 
 
 class SpokenIntent(unittest.TestCase):
+    def test_reply_parses_a_sentence_and_a_label(self):
+        from experiments.ruby_qwen_serve import parse_reply
+        from gesture_control.ruby import describe_status
+        self.assertEqual(parse_reply("SAY: Mouse control is on, sir.\nDO: MOUSE_ON"),
+                         ("Mouse control is on, sir.", "MOUSE_ON"))
+        self.assertEqual(parse_reply("NONE"), ("", "NONE"))
+        self.assertIn("not running", describe_status({"gesture_layer": "stopped"}))
+        self.assertIn("1 hand", describe_status({
+            "gesture_layer": "running", "camera": "active", "hands_detected": 1,
+            "interaction_mode": "single_hand", "mouse_control": "on",
+        }))
+
     def test_greeting_follows_the_clock_and_sometimes_welcomes_her_back(self):
         self.assertEqual(greeting(datetime(2026, 12, 1, 9, 0)), "Good morning, sir.")
         self.assertEqual(greeting(datetime(2026, 12, 1, 9, 1)), "Welcome back, how are you doing?")

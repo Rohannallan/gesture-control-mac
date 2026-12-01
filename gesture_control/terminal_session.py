@@ -143,6 +143,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
         tty = _terminal(_OPEN, f"cd {shlex.quote(str(root))} && {script}", title)
         if not tty.startswith("/dev/"):
             raise TerminalError("Terminal did not report the new session's TTY.")
+        ruby.status_path = folder / "status.json"
         ruby.speak("Yes, sir. Starting gesture control.")
         status, pid = folder / "status", folder / "pid"
         deadline = time.monotonic() + 15
@@ -169,6 +170,9 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                                 break
                             if command == Command.REPORT:
                                 ruby.review(record_path.parent)
+                                continue
+                            if command == Command.STATUS:
+                                ruby.speak_status()
                                 continue
                             stream.write(f"{command.name}\n")
                             if command == Command.STOP:

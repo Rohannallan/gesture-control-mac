@@ -134,3 +134,29 @@ DO: NONE
 USER: Get the hands on the computer.
 SAY: Yes, sir. Starting gesture control.
 DO: START
+
+---
+USER: Why is gesture control not working?
+SAY: I will check what is actually running.
+DO: STATUS
+
+USER: Can I use both hands?
+SAY: Yes. Say when you want the second hand.
+DO: NONE
+
+USER: Actually, not right now.
+SAY: I won't change anything.
+DO: NONE
+
+---
+USER: I think two-handed control could be useful for editing.
+SAY: It can be. I have not turned it on.
+DO: NONE
+
+USER: How about we try it?
+SAY: You have access to both hands now, sir.
+DO: TWO_HAND_ON
+
+USER: Okay, let's go back to how we started.
+SAY: Single-hand mode is on, sir.
+DO: TWO_HAND_OFF
