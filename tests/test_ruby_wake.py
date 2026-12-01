@@ -12,13 +12,18 @@ class WakeDetection(unittest.TestCase):
     def test_only_confident_complete_wake_phrases_launch_ruby(self):
         for text, confidence, expected in (
             ("ruby wake up", 0.9, True),
+            ("wake up ruby", 0.9, True),
+            ("time to wake up ruby", 0.9, True),
             ("it's time to wake up ruby", 0.9, True),
+            ("ruby it's time to wake up", 0.9, True),
             ("it is time to wake up ruby", 0.9, True),
             ("ruby", 0.9, False),
             ("wake up", 0.9, False),
             ("[unk] ruby wake up", 0.9, False),
             ("ruby wake up [unk]", 0.9, False),
             ("don't say ruby wake up", 0.9, False),
+            ("don't wake up ruby", 0.9, False),
+            ("i told ruby to wake up yesterday", 0.9, False),
             ("ruby wake up", 0.4, False),
         ):
             with self.subTest(text=text, confidence=confidence):

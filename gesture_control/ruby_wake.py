@@ -18,17 +18,29 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = Path.home() / "Applications" / "Ruby Wake.app"
 STATE = Path.home() / "Library" / "Application Support" / "GestureLayer" / "ruby-wake"
 BUNDLE_ID = "local.gesturelayer.ruby-wake"
-PHRASES = ("ruby wake up", "it's time to wake up ruby", "it is time to wake up ruby")
+PHRASES = (
+    "ruby wake up", "wake up ruby",
+    "time to wake up ruby", "ruby time to wake up",
+    "it's time to wake up ruby", "ruby it's time to wake up",
+    "it is time to wake up ruby", "ruby it is time to wake up",
+)
 MIN_CONFIDENCE = 0.65
 MAX_LEADING_NOISE_S = 0.09
 # Include partial and negative phrases so the restricted decoder has ways to reject them.
-GRAMMAR = json.dumps([*PHRASES, "[unk]", "ruby", "wake up", "wake up ruby", "ruby [unk]",
-                      "[unk] ruby", "don't say ruby wake up", "don't wake up ruby",
+GRAMMAR = json.dumps([*PHRASES, "[unk]", "ruby", "wake up", "ruby [unk]", "[unk] ruby",
+                      "don't say ruby wake up", "don't wake up ruby", "ruby don't wake up",
+                      "time to wake up", "it's time to wake up", "it is time to wake up",
+                      "i told ruby to wake up yesterday", "if i say wake up ruby it should respond",
                       *(f"[unk] {phrase}" for phrase in PHRASES),
                       *(f"{phrase} [unk]" for phrase in PHRASES)])
 
 
 def is_wake(result):
+    return wake_rejection(result) is None
+
+
+def wake_rejection(result):
+    """Return the reason this completed Vosk utterance cannot launch Ruby."""
     text = result.get("text", "")
     words = result.get("result", ())
     # Vosk can mark the edge of an otherwise clean utterance as a brief unknown sound.
@@ -36,8 +48,13 @@ def is_wake(result):
         start, end = words[0].get("start"), words[0].get("end")
         if start is not None and end is not None and 0 <= end - start <= MAX_LEADING_NOISE_S:
             text, words = text.removeprefix("[unk] "), words[1:]
-    return (text in PHRASES and bool(words)
-            and all(word["conf"] >= MIN_CONFIDENCE for word in words))
+    if not text or not words:
+        return "no words decoded"
+    if text not in PHRASES:
+        return "not a complete recognized wake phrase"
+    if any(word["conf"] < MIN_CONFIDENCE for word in words):
+        return "low speech confidence"
+    return None
 
 
 def listen_once(model, audio):

@@ -238,7 +238,7 @@ class RubyListener:
             raise RubyUnavailable(self.error)
         print(f'Ruby is listening. Say "Ruby, {Command.START.value}". The camera is off.', flush=True)
         if announce:
-            self.speak("I'm here. Say Ruby, start gesture control when you're ready.")
+            self.speak("I'm here, Sir.")
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.1)
