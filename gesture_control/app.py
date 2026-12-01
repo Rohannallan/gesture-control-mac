@@ -117,11 +117,14 @@ def main(argv=None):
     parser.add_argument("--unified", action="store_true",
                         help="start V2 and Wispr Flow with system-wide V3 gestures")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
+    parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
     parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
     parser.add_argument("--list-ruby-voices", action="store_true", help="list the installed Kokoro voice profiles")
     parser.add_argument("--ruby-session", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.ruby_woken and not args.ruby:
+        parser.error("--ruby-woken requires --ruby.")
     if args.ruby_session is not None and (args.ruby or not args.unified):
         parser.error("--ruby-session is for Ruby's GestureLayer Terminal.")
     args.unified |= args.ruby
@@ -169,8 +172,10 @@ def run_ruby(args, base_name):
     try:
         with RubyListener(args.voice_model or VOICE_MODEL_PATH, voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
             number = 1
+            announce = args.ruby_woken
             while True:
-                two_hand = ruby.wait_for_start(RECORDINGS_DIR)
+                two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce)
+                announce = False
                 if base_name:
                     name = base_name if number == 1 else f"{base_name}-{number}"
                     while (RECORDINGS_DIR / name).exists():

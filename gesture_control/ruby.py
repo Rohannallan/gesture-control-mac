@@ -230,13 +230,15 @@ class RubyListener:
         self._stop.set()
         self._worker.join(2.0)
 
-    def wait_for_start(self, recordings_dir=None):
+    def wait_for_start(self, recordings_dir=None, *, announce=False):
         """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
         while not self._ready.wait(0.1):
             pass
         if self.error:
             raise RubyUnavailable(self.error)
         print(f'Ruby is listening. Say "Ruby, {Command.START.value}". The camera is off.', flush=True)
+        if announce:
+            self.speak("I'm here. Say Ruby, start gesture control when you're ready.")
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.1)

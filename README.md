@@ -223,8 +223,24 @@ with stored baselines, so a change in behaviour shows up as a failing test. See
 
 ### GestureLayer and Ruby
 
-Ruby is GestureLayer's offline voice listener. From the checkout, arm Ruby with the built-in
-camera still off.
+Ruby is GestureLayer's offline voice listener. To wake Ruby by voice with Terminal closed,
+install and start the local Ruby Wake helper from the checkout once.
+
+```sh
+.venv/bin/python -m gesture_control.ruby_wake install
+```
+
+Allow Microphone access for **Ruby Wake** if prompted. Say **“Ruby, wake up”** or
+**“It's time to wake up, Ruby.”** The helper opens a dedicated Ruby Terminal and pauses its
+microphone while Ruby runs. After Bella acknowledges you, say **“Ruby, start gesture control”**
+to open the separate GestureLayer Terminal and turn on the camera. Close Ruby's Terminal
+or press **Ctrl+C** there to return to wake listening. The helper operates offline and
+saves no audio. Use `.venv/bin/python -m gesture_control.ruby_wake stop` to stop the helper.
+Reopen **Ruby Wake** from your Applications folder to resume, or add the app to macOS Login
+Items if you want it to start automatically after signing in. Its status log is at
+`~/Library/Application Support/GestureLayer/ruby-wake/status.log`.
+
+You can also start Ruby directly from the checkout, with the built-in camera still off.
 
 ```sh
 .venv/bin/python -m gesture_control --ruby
