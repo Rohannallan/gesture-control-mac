@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from gesture_control.ruby import Command
+from gesture_control.ruby import Command, RubyAsleep
 
 _OPEN = """
 on run argv
@@ -126,8 +126,9 @@ def _shell_alive(path):
 
 def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
     """Forward Ruby commands until the dedicated Terminal job exits."""
-    with tempfile.TemporaryDirectory(prefix="gesturelayer-") as temp:
-        folder = Path(temp)
+    folder = Path(tempfile.mkdtemp(prefix="gesturelayer-"))
+    leave_running = False
+    try:
         wrapper = folder / "session.sh"
         wrapper.write_text(_WRAPPER, encoding="utf-8")
         script = shlex.join(["/bin/bash", str(wrapper), str(folder), sys.executable, "-u", "-m",
@@ -157,21 +158,26 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                             break
                     elif time.monotonic() >= deadline:
                         raise TerminalError("The GestureLayer Terminal did not start.")
-                    if not stop_requested:
+                    if not stop_requested and not leave_running:
                         dictating = (folder / "dictating").exists()
                         if dictating != muted:
                             ruby.mute_for_dictation(dictating)
                             muted = dictating
                         for command in ruby.take_commands():
+                            if command == Command.SLEEP:
+                                leave_running = True
+                                break
                             if command == Command.REPORT:
                                 ruby.review(record_path.parent)
                                 continue
                             stream.write(f"{command.name}\n")
                             if command == Command.STOP:
                                 stop_requested = True
+                    if leave_running:
+                        break
                     time.sleep(0.05)
         finally:
-            if not status.exists() and _shell_alive(pid):
+            if not leave_running and not status.exists() and _shell_alive(pid):
                 with commands.open("a", encoding="ascii") as stream:
                     stream.write(f"{Command.STOP.name}\n")
                 for _ in range(100):
@@ -181,7 +187,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
             if muted:
                 ruby.mute_for_dictation(False)
             log = folder / "terminal.log"
-            if log.exists():
+            if log.exists() and not leave_running:
                 try:
                     record_path.mkdir(parents=True, exist_ok=True)
                     with log.open("rb") as source, (record_path / "terminal.log").open("xb") as destination:
@@ -190,9 +196,15 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                     pass
                 except OSError as error:
                     print(f"Ruby could not archive the GestureLayer Terminal log: {error}", flush=True)
-            if stop_requested or (status.exists() and status.read_text().strip() == "0"):
+            if not leave_running and (stop_requested or (status.exists() and status.read_text().strip() == "0")):
                 _terminal(_CLOSE, tty, title)
+        if leave_running:
+            ruby.dismiss()
+            raise RubyAsleep()
         result = int(status.read_text()) if status.exists() else None
         if stop_requested and result == 0:
             ruby.speak("Gesture control is off, sir.")
         return result
+    finally:
+        if not leave_running:
+            shutil.rmtree(folder, ignore_errors=True)

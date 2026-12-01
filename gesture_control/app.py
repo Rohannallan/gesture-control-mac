@@ -43,7 +43,9 @@ from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
-from gesture_control.ruby import Command, MODEL_PATH as VOICE_MODEL_PATH, RubyListener, RubyUnavailable
+from gesture_control.ruby import (
+    Command, MODEL_PATH as VOICE_MODEL_PATH, RubyAsleep, RubyListener, RubyUnavailable,
+)
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
 from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session
 
@@ -53,6 +55,14 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
+VOICE_MODES = {
+    Command.MOUSE_ON: ("control", True, "Mouse control is on, sir.", "Mouse control is already on, sir."),
+    Command.MOUSE_OFF: ("control", False, "Mouse control is off, sir.", "Mouse control is already off, sir."),
+    Command.CLICK_ON: ("clicking", True, "Clicking is on, sir.", "Clicking is already on, sir."),
+    Command.CLICK_OFF: ("clicking", False, "Clicking is off, sir.", "Clicking is already off, sir."),
+    Command.DRAG_ON: ("drag", True, "Drag is on, sir.", "Drag is already on, sir."),
+    Command.DRAG_OFF: ("drag", False, "Drag is off, sir.", "Drag is already off, sir."),
+}
 EDITS_TARGET_STATUS = {
     "preview": "resize or rotate video", "zoom": "zoom timeline",
     "trim_start": "trim clip start on release", "trim_end": "trim clip end on release",
@@ -193,12 +203,16 @@ def run_ruby(args, base_name):
                     status = run_terminal_session(ruby, ROOT, record_path, arguments, two_hand=two_hand)
                 except TerminalError as error:
                     print(f"Ruby could not manage the GestureLayer Terminal: {error}", flush=True)
+                except RubyAsleep:
+                    return 0
                 else:
                     print("GestureLayer stopped." if status == 0 else "GestureLayer Terminal finished.", flush=True)
                 if record_path.exists():
                     print(f"Session files: {record_path}", flush=True)
     except RubyUnavailable as error:
         raise SystemExit(f"Ruby: {error}") from error
+    except RubyAsleep:
+        return 0
     except KeyboardInterrupt:
         return 0
     finally:
@@ -287,6 +301,19 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         ruby.reply("Gesture control is back on, sir.")
                     else:
                         ruby.reply("Gesture control is already running, sir.")
+                elif command in VOICE_MODES:
+                    name, requested, done, already = VOICE_MODES[command]
+                    if args.observe and name == "control":
+                        continue
+                    releases = pipeline.set_flag(name, requested)
+                    if releases is None:
+                        ruby.reply(already)
+                    else:
+                        send(releases)
+                        if recorder:
+                            recorder.toggle(last_ns or 0, name)
+                        print(f"{name} {'ON' if getattr(pipeline, name) else 'off'}", flush=True)
+                        ruby.reply(done)
                 else:
                     requested = command == Command.TWO_HAND_ON
                     set_two_hand(requested)

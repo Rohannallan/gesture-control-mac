@@ -3,6 +3,7 @@
 import json
 import os
 import shlex
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,13 +14,24 @@ import numpy as np
 
 from gesture_control import app, desktop_transform, edits, recording, terminal_session
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
-from gesture_control.ruby import Command, CommandInterpreter, PhraseLesson, RubyListener
+from datetime import datetime
+
+from gesture_control.ruby import Command, CommandInterpreter, PhraseLesson, RubyListener, greeting
 from test_dual_pinch import _EditsOutput
 from v0_harness import CLICK, OPEN, hand, run_v0, script
 from gesture_control.terminal_session import SessionCommands
 
 
 class SpokenIntent(unittest.TestCase):
+    def test_greeting_follows_the_clock_and_sometimes_welcomes_her_back(self):
+        self.assertEqual(greeting(datetime(2026, 12, 1, 9, 0)), "Good morning, sir.")
+        self.assertEqual(greeting(datetime(2026, 12, 1, 9, 1)), "Welcome back, how are you doing?")
+        self.assertEqual(greeting(datetime(2026, 12, 1, 15, 0)), "Good afternoon, sir.")
+        self.assertEqual(greeting(datetime(2026, 12, 1, 19, 2)), "Welcome back, sir.")
+        self.assertEqual(greeting(datetime(2026, 12, 1, 19, 0)), "Good evening, sir.")
+        self.assertEqual(greeting(datetime(2026, 12, 1, 23, 0)), "I'm here, sir.")
+
+
     def test_user_wordings_and_equivalents(self):
         parser = CommandInterpreter()
         for text, expected in (
@@ -31,6 +43,17 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, kill off the gesture control", Command.STOP),
             ("Ruby, deactivate gesture control", Command.STOP),
             ("Ruby, give me the analysis", Command.REPORT),
+            ("Ruby, turn on the drag", Command.DRAG_ON),
+            ("Ruby, start drag", Command.DRAG_ON),
+            ("Turn the drag off, Ruby", Command.DRAG_OFF),
+            ("Ruby, turn on clicking", Command.CLICK_ON),
+            ("Ruby, turn off click", Command.CLICK_OFF),
+            ("Ruby, turn on mouse control", Command.MOUSE_ON),
+            ("Ruby, turn on the mouse control", Command.MOUSE_ON),
+            ("Turn off the mouse control, Ruby", Command.MOUSE_OFF),
+            ("Mouse control off, Ruby", Command.MOUSE_OFF),
+            ("Ruby, bye bye", Command.SLEEP),
+            ("Bye-bye, Ruby", Command.SLEEP),
             ("Ruby, what did I do in my last session?", Command.REPORT),
             ("Ruby, tell me what happened", Command.REPORT),
             ("Ruby, activate two-hand mode", Command.TWO_HAND_ON),
@@ -169,17 +192,83 @@ class RubyLearning(unittest.TestCase):
         transcription.AcceptWaveform.side_effect = [False, False, True]
         transcription.Result.return_value = json.dumps(self._result("ruby fire up hand tracking"))
         lesson = mock.Mock(aliases={})
+        lesson.pending.return_value = None
 
-        def accept(phrase, now):
+        def note(phrase, now):
             listener._stop.set()
             return None
 
-        lesson.accept.side_effect = accept
+        lesson.note.side_effect = note
         stream = mock.Mock()
         stream.read.side_effect = [(b"ruby", False), (b"fire up", False), (b"hand tracking", False)]
         listener._decode(stream, 48000, decoder, transcription=transcription, lesson=lesson)
-        lesson.accept.assert_called_once_with("fire up hand tracking", mock.ANY)
+        lesson.note.assert_called_once_with("fire up hand tracking", mock.ANY)
         self.assertEqual(transcription.AcceptWaveform.call_count, 3)
+
+    def test_awake_ruby_accepts_a_command_without_her_name(self):
+        parser = CommandInterpreter(session=True)
+        self.assertIs(parser.accept(self._result("turn on the mouse control"), 1), Command.MOUSE_ON)
+        self.assertIsNone(CommandInterpreter().accept(self._result("turn on the mouse control"), 1))
+
+    def test_an_unknown_sentence_is_saved_when_the_next_line_names_the_action(self):
+        listener = RubyListener()
+        listener._qwen = mock.Mock()
+        listener._qwen.classify.return_value = "NONE"
+        with tempfile.TemporaryDirectory() as folder, mock.patch("gesture_control.ruby.remember_example") as remember:
+            lesson = PhraseLesson(Path(folder) / "learned.json")
+            heard = self._result("make the pointer follow")
+            self.assertIsNone(listener._command_from_transcript(heard, 1, lesson))
+            self.assertEqual(lesson.pending(1), "make the pointer follow")
+            self.assertFalse((Path(folder) / "learned.json").exists())
+            self.assertIsNone(listener._command_from_transcript(self._result("turn on mouse control"), 2, lesson))
+            self.assertEqual(json.loads((Path(folder) / "learned.json").read_text()),
+                             {"make the pointer follow": "MOUSE_ON"})
+            remember.assert_called_once()
+            listener._qwen.classify.return_value = "STOP"
+            self.assertIs(listener._command_from_transcript(heard, 3, lesson), Command.MOUSE_ON)
+            listener._qwen.classify.assert_called_once()
+
+    def test_trained_model_starts_gesture_control_without_a_lesson(self):
+        listener = RubyListener()
+        listener._qwen = mock.Mock()
+        listener._qwen.classify.return_value = "START"
+        lesson = mock.Mock(aliases={})
+        lesson.pending.return_value = None
+        result = self._result("ruby fire up gesture layer")
+        self.assertIs(listener._command_from_transcript(result, 1, lesson), Command.START)
+        lesson.accept.assert_not_called()
+
+    def test_model_none_asks_what_the_sentence_should_do(self):
+        listener = RubyListener()
+        listener._qwen = mock.Mock()
+        listener._qwen.classify.return_value = "NONE"
+        lesson = mock.Mock(aliases={})
+        lesson.pending.return_value = None
+        lesson.note.return_value = 'I heard "shut it down". What should that do?'
+        self.assertIsNone(listener._command_from_transcript(self._result("ruby shut it down"), 1, lesson))
+        lesson.note.assert_called_once()
+
+    def test_qwen_process_round_trip(self):
+        from gesture_control.qwen_commands import QwenCommands
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "serve.py"
+            script.write_text(
+                "import json,sys\n"
+                "print('ready', flush=True)\n"
+                "for line in sys.stdin:\n"
+                "    text = json.loads(line)['text']\n"
+                "    label = 'TWO_HAND_ON' if 'both' in text else 'NONE'\n"
+                "    print(json.dumps({'label': label}), flush=True)\n",
+                encoding="utf-8",
+            )
+            commands = QwenCommands(sys.executable, script, folder)
+            self.assertTrue(commands.start())
+            try:
+                self.assertEqual(commands.classify("give me both hands ruby"), "TWO_HAND_ON")
+                self.assertEqual(commands.classify("hello"), "NONE")
+            finally:
+                commands.close()
 
 
 class RubyLaunch(unittest.TestCase):

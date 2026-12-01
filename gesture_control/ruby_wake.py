@@ -23,6 +23,7 @@ PHRASES = (
     "time to wake up ruby", "ruby time to wake up",
     "it's time to wake up ruby", "ruby it's time to wake up",
     "it is time to wake up ruby", "ruby it is time to wake up",
+    "wakey wakey ruby", "ruby wakey wakey",
 )
 MIN_CONFIDENCE = 0.65
 MAX_LEADING_NOISE_S = 0.09

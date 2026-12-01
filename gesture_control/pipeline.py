@@ -227,6 +227,12 @@ class Pipeline:
             commands += hand.controller.set_permissions(role)
         return commands
 
+    def set_flag(self, name, on):
+        """Set mouse control, clicking, or drag. None means it was already in that state."""
+        if getattr(self, name) == on:
+            return None
+        return self.toggle(name)
+
     def toggle(self, name):
         """Flip a control setting and return any releases required by the change."""
         setattr(self, name, not getattr(self, name))

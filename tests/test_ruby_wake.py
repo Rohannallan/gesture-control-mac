@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from experiments.ruby_wake_intent import WAKE, read_examples
 from gesture_control import ruby_wake
 
 
@@ -17,6 +18,8 @@ class WakeDetection(unittest.TestCase):
             ("it's time to wake up ruby", 0.9, True),
             ("ruby it's time to wake up", 0.9, True),
             ("it is time to wake up ruby", 0.9, True),
+            ("wakey wakey ruby", 0.9, True),
+            ("ruby wakey wakey", 0.9, True),
             ("ruby", 0.9, False),
             ("wake up", 0.9, False),
             ("[unk] ruby wake up", 0.9, False),
@@ -39,6 +42,10 @@ class WakeDetection(unittest.TestCase):
         self.assertTrue(ruby_wake.is_wake(result))
         result["result"][0]["end"] = 0.18
         self.assertFalse(ruby_wake.is_wake(result))
+
+    def test_hinglish_wake_lines_are_wake_requests(self):
+        rows = read_examples("[hinglish]\nUth jao, Ruby.\n[no_wake]\nWake up, everyone.\n")
+        self.assertEqual([row["intent"] for row in rows], [WAKE, "RUBY_NO_WAKE"])
 
     def test_open_waits_for_the_terminal_process_before_returning(self):
         with tempfile.TemporaryDirectory(prefix="ruby wake ") as directory:

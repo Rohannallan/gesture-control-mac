@@ -140,6 +140,17 @@ class IntentFollowsTheV1Gestures(unittest.TestCase):
                 i += 1
         return results
 
+    def test_drag_turns_on_and_stays_on_when_asked_again(self):
+        pipeline = Pipeline(DISPLAY)
+        self.assertFalse(pipeline.drag)
+        self.assertEqual(pipeline.set_flag("drag", True), [])
+        self.assertTrue(pipeline.drag)
+        self.assertTrue(all(hand.controller.drag for hand in pipeline.hands.values()))
+        self.assertIsNone(pipeline.set_flag("drag", True))
+        self.assertTrue(pipeline.drag)
+        self.assertEqual(pipeline.set_flag("drag", False), [])
+        self.assertFalse(pipeline.drag)
+
     def test_an_open_hand_is_pointing(self):
         made = self.run_frames((3, OPEN))[-1].intent
         self.assertEqual((made.engaged, made.pointing_track_id, made.pointer_owner_track_id), (True, "hand_0", "hand_0"))

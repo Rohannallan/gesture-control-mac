@@ -18,7 +18,7 @@ WAKE = "RUBY_WAKE"
 NO_WAKE = "RUBY_NO_WAKE"
 COMPOUND = "wake_and_command"
 ACTIONS = {"START", "STOP", "TWO_HAND_ON", "TWO_HAND_OFF"}
-SECTIONS = {"direct", "natural", "jarvis", "casual", COMPOUND, "no_wake"}
+SECTIONS = {"direct", "natural", "jarvis", "casual", "hinglish", COMPOUND, "no_wake"}
 
 
 def read_examples(text):

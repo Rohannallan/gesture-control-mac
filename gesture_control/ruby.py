@@ -6,11 +6,13 @@ import re
 import tempfile
 import threading
 import time
+from datetime import datetime
 from collections import deque
 from enum import Enum
 from pathlib import Path
 
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
+from gesture_control.qwen_commands import open_qwen_commands
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
@@ -23,6 +25,13 @@ class Command(Enum):
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
     REPORT = "give me the analysis"
+    MOUSE_ON = "turn on mouse control"
+    MOUSE_OFF = "turn off mouse control"
+    CLICK_ON = "turn on clicking"
+    CLICK_OFF = "turn off clicking"
+    DRAG_ON = "turn on drag"
+    DRAG_OFF = "turn off drag"
+    SLEEP = "bye bye"
 
 
 def _phrases():
@@ -49,6 +58,26 @@ def _phrases():
                    "tell me about my last session", "read my last session report", "how did my last session go",
                    "what happened in my last session", "give me a recap of my last session"):
         phrases[phrase] = Command.REPORT
+    for target, on, off in (
+        ("mouse control", Command.MOUSE_ON, Command.MOUSE_OFF),
+        ("clicking", Command.CLICK_ON, Command.CLICK_OFF),
+        ("click", Command.CLICK_ON, Command.CLICK_OFF),
+        ("drag", Command.DRAG_ON, Command.DRAG_OFF),
+        ("the drag", Command.DRAG_ON, Command.DRAG_OFF),
+    ):
+        phrases[f"turn on {target}"] = on
+        phrases[f"turn {target} on"] = on
+        phrases[f"turn off {target}"] = off
+        phrases[f"turn {target} off"] = off
+        phrases[f"enable {target}"] = on
+        phrases[f"disable {target}"] = off
+        phrases[f"{target} on"] = on
+        phrases[f"{target} off"] = off
+    phrases["start drag"] = Command.DRAG_ON
+    phrases["start the drag"] = Command.DRAG_ON
+    phrases["stop drag"] = Command.DRAG_OFF
+    phrases["stop the drag"] = Command.DRAG_OFF
+    phrases["bye bye"] = Command.SLEEP
     return phrases
 
 
@@ -75,6 +104,18 @@ _COURTESY_WORDS = {"hey", "okay", "can", "could", "would", "please"}
 _WAKE_WINDOW_S = 3.0
 _MIN_WORD_CONFIDENCE = 0.65
 _SPEECH_ECHO_S = 0.2
+_QWEN_CONTROL = {
+    "START": Command.START,
+    "STOP": Command.STOP,
+    "TWO_HAND_ON": Command.TWO_HAND_ON,
+    "TWO_HAND_OFF": Command.TWO_HAND_OFF,
+    "MOUSE_ON": Command.MOUSE_ON,
+    "MOUSE_OFF": Command.MOUSE_OFF,
+    "CLICK_ON": Command.CLICK_ON,
+    "CLICK_OFF": Command.CLICK_OFF,
+    "DRAG_ON": Command.DRAG_ON,
+    "DRAG_OFF": Command.DRAG_OFF,
+}
 _LESSON_WINDOW_S = 45.0
 _LESSON_AUDIO_SECONDS = 10
 _TRANSCRIPTION_TAIL_S = 3.0
@@ -93,6 +134,16 @@ def _request(text):
     phrase = "" if wording == "ruby" else wording.removeprefix("ruby ").removesuffix(" ruby")
     phrase = _COURTESY.sub("", phrase, count=1).removesuffix(" please").removesuffix(" for me")
     return addressed, phrase.replace("gesturelayer", "gesture layer").replace("2 hand", "two hand")
+
+
+def _known_command(phrase):
+    phrase = _SPLIT_DEACTIVATIONS.get(phrase, phrase)
+    command = _PHRASES.get(phrase)
+    if command is not None:
+        return command
+    # "the" is optional: "turn on the mouse control" is the same request as without it.
+    without_the = " ".join(word for word in phrase.split() if word != "the")
+    return _PHRASES.get(without_the)
 
 
 def _teaching_command(phrase):
@@ -141,10 +192,32 @@ class PhraseLesson:
             self._pending = None
             return f"Learned. That phrase means {action.value}."
         if _learnable_phrase(phrase):
-            self._pending = (phrase, now + _LESSON_WINDOW_S)
-            return (f'I heard "{phrase}". What should that do? '
-                    "Say Ruby, teach, followed by a GestureLayer command.")
+            return self.note(phrase, now)
         return None
+
+    def pending(self, now):
+        if self._pending is not None and now >= self._pending[1]:
+            self._pending = None
+        return None if self._pending is None else self._pending[0]
+
+    def note(self, phrase, now):
+        """Hold an unrecognized sentence until the next utterance names its action."""
+        if self._pending is not None and now >= self._pending[1]:
+            self._pending = None
+        if not _learnable_phrase(phrase):
+            return None
+        self._pending = (phrase, now + _LESSON_WINDOW_S)
+        return f'I heard "{phrase}". What should that do?'
+
+    def assign(self, action):
+        """Remember the held sentence as this action, and keep it for the next training run."""
+        if self._pending is None:
+            return None
+        learned, _ = self._pending
+        self._save(learned, action)
+        self._pending = None
+        remember_example(learned, action)
+        return f'Learned. "{learned}" means {action.value}.'
 
     def clear(self):
         self._pending = None
@@ -165,10 +238,32 @@ class PhraseLesson:
         self.aliases = aliases
 
 
+def remember_example(phrase, action):
+    """Append one taught sentence to the command training set. Failure must not stop listening."""
+    root = Path.home() / "Library" / "Application Support" / "GestureLayer" / "ruby-intent" / "qwen-1.5b"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        with (root / "commands.jsonl").open("a", encoding="utf-8") as commands:
+            commands.write(json.dumps({"text": phrase, "label": action.name}, ensure_ascii=False) + "\n")
+        trained = root / "data" / "train.jsonl"
+        if trained.parent.is_dir():
+            from experiments.ruby_qwen_serve import INSTRUCTION
+            row = {"messages": [
+                {"role": "system", "content": INSTRUCTION},
+                {"role": "user", "content": phrase},
+                {"role": "assistant", "content": action.name},
+            ]}
+            with trained.open("a", encoding="utf-8") as output:
+                output.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except (OSError, ImportError) as error:
+        print(f"Ruby could not store that sentence for training: {error}", flush=True)
+
+
 class CommandInterpreter:
     """Map paraphrases to actions when Ruby is addressed at either end of the utterance."""
 
-    def __init__(self):
+    def __init__(self, session=False):
+        self.session = session  # the Ruby Terminal is already awake, so her name is optional
         self._awake_until = 0.0
 
     def accept(self, result, now):
@@ -177,6 +272,8 @@ class CommandInterpreter:
             self._awake_until = 0.0
             return None
         addressed, phrase = _request(text)
+        if self.session and phrase:
+            addressed = True
         if not addressed and not phrase:
             return None
 
@@ -198,11 +295,29 @@ class CommandInterpreter:
         self._awake_until = 0.0
         if not awake:
             return None
-        return _PHRASES.get(_SPLIT_DEACTIVATIONS.get(phrase, phrase))
+        return _known_command(phrase)
 
 
 class RubyUnavailable(RuntimeError):
     pass
+
+
+class RubyAsleep(Exception):
+    """Ruby was told to leave. Her Terminal closes. GestureLayer is left as it is."""
+
+
+def greeting(when):
+    """A short welcome that follows the clock, and sometimes a plain welcome back."""
+    hour = when.hour
+    if 5 <= hour < 12:
+        timed = "Good morning, sir."
+    elif 12 <= hour < 17:
+        timed = "Good afternoon, sir."
+    elif 17 <= hour < 22:
+        timed = "Good evening, sir."
+    else:
+        timed = "I'm here, sir."
+    return (timed, "Welcome back, how are you doing?", "Welcome back, sir.")[when.minute % 3]
 
 
 class RubyListener:
@@ -219,6 +334,10 @@ class RubyListener:
         self._condition = threading.Condition()
         self._commands = deque(maxlen=8)
         self._replies = deque(maxlen=4)
+        self._qwen = None
+        self._session = True
+        self._quiet = threading.Event()
+        self._quiet.set()
         self._worker = threading.Thread(target=self._listen, name="ruby-voice", daemon=True)
         self.error = None
 
@@ -229,6 +348,9 @@ class RubyListener:
     def __exit__(self, *exc):
         self._stop.set()
         self._worker.join(2.0)
+        if self._qwen is not None:
+            self._qwen.close()
+            self._qwen = None
 
     def wait_for_start(self, recordings_dir=None, *, announce=False):
         """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
@@ -238,7 +360,9 @@ class RubyListener:
             raise RubyUnavailable(self.error)
         print(f'Ruby is listening. Say "Ruby, {Command.START.value}". The camera is off.', flush=True)
         if announce:
-            self.speak("I'm here, Sir.")
+            noted = datetime.now().astimezone()
+            print(f"Ruby noted the time: {noted.strftime('%H:%M')}.", flush=True)
+            self.speak(greeting(noted))
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.1)
@@ -247,6 +371,9 @@ class RubyListener:
                 if not self._commands:
                     continue
                 command = self._commands.popleft()
+            if command == Command.SLEEP:
+                self.dismiss()
+                raise RubyAsleep()
             if command in (Command.START, Command.TWO_HAND_ON):
                 return command == Command.TWO_HAND_ON
             if command == Command.REPORT and recordings_dir is not None:
@@ -274,6 +401,18 @@ class RubyListener:
     def speak(self, text):
         with self._condition:
             self._replies.append(text)
+            self._quiet.clear()
+
+    def dismiss(self):
+        """Say goodbye and wait until that reply has been spoken."""
+        self.speak("Goodbye, sir.")
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if self._quiet.wait(0.05):
+                return
+
+    def await_reply(self):
+        self._quiet.wait(8)
 
     def review(self, recordings_dir):
         """Find the finished session's report without holding up voice commands."""
@@ -349,12 +488,24 @@ class RubyListener:
         except (OSError, ValueError) as error:
             print(f"Ruby could not load learned phrases: {error}", flush=True)
             lesson = None
+        print("Ruby is loading the command model.", flush=True)
+        try:
+            self._qwen = open_qwen_commands()
+        except OSError as error:
+            print(f"Ruby command model is unavailable: {error}", flush=True)
+            self._qwen = None
+        if self._qwen is None:
+            print("Ruby command model is unavailable. Exact phrases still work.", flush=True)
         try:
             with sounddevice.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
                 self._ready.set()
                 self._decode(stream, rate, decoder, transcription=transcription, lesson=lesson)
         except (sounddevice.PortAudioError, ValueError) as error:
             self._fail(f"Microphone unavailable ({error}). Check the input device and Terminal's Microphone permission.")
+        finally:
+            if self._qwen is not None:
+                self._qwen.close()
+                self._qwen = None
 
     def _fail(self, message):
         with self._condition:
@@ -363,7 +514,7 @@ class RubyListener:
         self._ready.set()
 
     def _decode(self, stream, rate, decoder, *, transcription=None, lesson=None):
-        parser = CommandInterpreter()
+        parser = CommandInterpreter(session=True)
         frames = rate // 12
         audio = deque(maxlen=_LESSON_AUDIO_SECONDS * 12)
         transcription_until = 0.0
@@ -377,8 +528,12 @@ class RubyListener:
                 if playback is not None and not playback.is_alive():
                     playback = None
                     listen_after = now + _SPEECH_ECHO_S
+                    if not self._replies:
+                        self._quiet.set()
                 if playback is None and now >= listen_after:
                     playback = self._play_reply()
+                    if playback is None and not self._replies:
+                        self._quiet.set()
                 buffer, overflowed = stream.read(frames)
                 data = bytes(buffer)
                 if not heard_audio:
@@ -389,7 +544,7 @@ class RubyListener:
                 # Consume audio while Ruby talks so the microphone does not feed it back to Vosk.
                 if self._muted.is_set() or playback is not None or now < listen_after or overflowed:
                     decoder.Reset()
-                    parser = CommandInterpreter()
+                    parser = CommandInterpreter(session=True)
                     audio.clear()
                     transcription_until = 0.0
                     continue
@@ -403,7 +558,7 @@ class RubyListener:
                     result = json.loads(transcription.Result())
                     transcription_until = 0.0
                     decoder.Reset()
-                    command = self._lesson_request(result, now, lesson)
+                    command = self._command_from_transcript(result, now, lesson)
                 else:
                     if lesson is not None:
                         audio.append(data)
@@ -411,10 +566,13 @@ class RubyListener:
                         continue
                     result = json.loads(decoder.Result())
                     command = parser.accept(result, now)
-                    if lesson is not None and command is None:
+                    if command is not None and lesson is not None and lesson.pending(now):
+                        self._remember(lesson, command)
+                        command = None
+                    if command is None:
                         text = result.get("text", "")
                         addressed, phrase = _request(text)
-                        if (addressed and "[unk]" not in text
+                        if (lesson is not None and addressed and "[unk]" not in text
                                 and (phrase.startswith("teach ") or phrase == "cancel lesson")
                                 and _confident_request(result)):
                             command = self._lesson_request(result, now, lesson)
@@ -423,9 +581,12 @@ class RubyListener:
                             # unrestricted decoder reach the end, including a trailing address.
                             transcription.Reset()
                             if transcription.AcceptWaveform(b"".join(audio)):
-                                command = self._lesson_request(json.loads(transcription.Result()), now, lesson)
+                                command = self._command_from_transcript(
+                                    json.loads(transcription.Result()), now, lesson)
                             else:
                                 transcription_until = now + _TRANSCRIPTION_TAIL_S
+                        else:
+                            command = self._command_from_transcript(result, now, lesson)
                     audio.clear()
                 if command:
                     if lesson is not None:
@@ -438,6 +599,46 @@ class RubyListener:
             if playback is not None:
                 self._stop.set()
                 playback.join(timeout=2)
+
+    def _remember(self, lesson, command):
+        reply = lesson.assign(command)
+        if reply:
+            print(f"Ruby: {reply}", flush=True)
+            self.speak(reply)
+
+    def _command_from_transcript(self, result, now, lesson):
+        """Use the trained adapter for a paraphrase. Exact commands never reach this point."""
+        text = result.get("text", "")
+        if "[unk]" in text:
+            return None
+        addressed, phrase = _request(text)
+        if self._session and phrase:
+            addressed = True
+        if not addressed or not phrase or not _content_clear(result, require_ruby=not self._session):
+            return None
+        if phrase.startswith("teach ") or phrase == "cancel lesson":
+            return self._lesson_request(result, now, lesson) if lesson is not None else None
+        if lesson is not None and phrase in {"nothing", "never mind", "ignore that", "cancel"} and lesson.pending(now):
+            lesson.clear()
+            self.speak("All right. I won't remember that.")
+            return None
+        if lesson is not None and phrase in lesson.aliases:
+            return lesson.aliases[phrase]
+        known = _known_command(phrase)
+        label = None if known is not None or self._qwen is None else self._qwen.classify(text)
+        command = known or _QWEN_CONTROL.get(label)
+        if lesson is not None and lesson.pending(now) and command is not None:
+            self._remember(lesson, command)
+            return None
+        if command is not None:
+            lesson.clear() if lesson is not None else None
+            return command
+        if lesson is not None and _learnable_phrase(phrase):
+            reply = lesson.note(phrase, now)
+            if reply:
+                print(f"Ruby: {reply}", flush=True)
+                self.speak(reply)
+        return None
 
     def _lesson_request(self, result, now, lesson):
         text = result.get("text", "")
@@ -458,6 +659,20 @@ class RubyListener:
             print(f"Ruby: {reply}", flush=True)
             self.speak(reply)
         return None
+
+
+def _content_clear(result, require_ruby):
+    words = result.get("result", ())
+    if not words:
+        return True
+    if require_ruby and not _ruby_clear(result):
+        return False
+    return all(word.get("conf", 1) >= 0.5 or word.get("word") in _COURTESY_WORDS for word in words)
+
+
+def _ruby_clear(result):
+    return any(word.get("word") == "ruby" and word.get("conf", 0) >= _MIN_WORD_CONFIDENCE
+               for word in result.get("result", ()))
 
 
 def _confident_request(result):
