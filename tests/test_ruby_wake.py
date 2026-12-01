@@ -1,5 +1,6 @@
 """Wake recognition and the handoff to Ruby's Terminal."""
 
+import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,8 +19,8 @@ class WakeDetection(unittest.TestCase):
             ("it's time to wake up ruby", 0.9, True),
             ("ruby it's time to wake up", 0.9, True),
             ("it is time to wake up ruby", 0.9, True),
-            ("wakey wakey ruby", 0.9, True),
-            ("ruby wakey wakey", 0.9, True),
+            ("wacky wacky ruby", 0.9, True),
+            ("ruby wacky wacky", 0.9, True),
             ("ruby", 0.9, False),
             ("wake up", 0.9, False),
             ("[unk] ruby wake up", 0.9, False),
@@ -43,6 +44,14 @@ class WakeDetection(unittest.TestCase):
         result["result"][0]["end"] = 0.18
         self.assertFalse(ruby_wake.is_wake(result))
 
+    def test_eight_kilohertz_audio_is_resampled_to_sixteen(self):
+        from gesture_control.ruby import SPEECH_RATE, resample_pcm
+        import numpy as np
+        source = np.arange(8, dtype=np.int16).tobytes()
+        converted = np.frombuffer(resample_pcm(source, 8000), dtype=np.int16)
+        self.assertEqual(len(converted), 16)
+        self.assertEqual(resample_pcm(source, SPEECH_RATE), source)
+
     def test_hinglish_wake_lines_are_wake_requests(self):
         rows = read_examples("[hinglish]\nUth jao, Ruby.\n[no_wake]\nWake up, everyone.\n")
         self.assertEqual([row["intent"] for row in rows], [WAKE, "RUBY_NO_WAKE"])
@@ -51,10 +60,10 @@ class WakeDetection(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="ruby wake ") as directory:
             folder = Path(directory)
 
-            def launch(args, *, check, timeout):
-                self.assertEqual(args[:3], ["/usr/bin/open", "-a", "Terminal"])
-                command = Path(args[-1])
-                self.assertEqual(command.name, "Ruby.command")
+            def launch(args, *, check, timeout, capture_output=None, text=None):
+                self.assertEqual(args[0], "/usr/bin/osascript")
+                command = next(Path(directory).rglob("Ruby.command"))
+                self.assertIn(shlex.quote(str(command)), args[2])
                 self.assertIn("-m gesture_control --ruby --ruby-woken", command.read_text())
                 (command.parent / "pid").write_text("123\n", encoding="ascii")
 

@@ -1,0 +1,136 @@
+# First conversation set for Ruby.
+# Each block is one exchange. DO is the only label that may change GestureLayer.
+# SAY is what she speaks. NONE means she talks and does not touch a control.
+
+---
+USER: It's getting fiddly. Let the pointer follow my hand.
+SAY: Mouse control is on, sir.
+DO: MOUSE_ON
+
+USER: Actually, leave it.
+SAY: All right. I'll leave mouse control as it is.
+DO: NONE
+
+USER: No, I meant drag.
+SAY: Drag is on, sir.
+DO: DRAG_ON
+
+---
+USER: Can you get gesture control going?
+SAY: Yes, sir. Starting gesture control.
+DO: START
+
+USER: And both hands, while you're at it.
+SAY: You have access to both hands now, sir.
+DO: TWO_HAND_ON
+
+---
+USER: I'm done with the hands for now.
+SAY: Gesture control is off, sir.
+DO: STOP
+
+---
+USER: Turn the mouse off. I want to use the trackpad.
+SAY: Mouse control is off, sir.
+DO: MOUSE_OFF
+
+---
+USER: A pinch should drag, not click.
+SAY: Drag is on, sir.
+DO: DRAG_ON
+
+USER: Okay, back to ordinary clicks.
+SAY: Drag is off, sir. A pinch will click.
+DO: DRAG_OFF
+
+---
+USER: Stop clicking when I pinch.
+SAY: Clicking is off, sir.
+DO: CLICK_OFF
+
+USER: Clicks again, please.
+SAY: Clicking is on, sir.
+DO: CLICK_ON
+
+---
+USER: How did that last session go?
+SAY: I'll read the last session.
+DO: REPORT
+
+USER: Thanks. That's enough.
+SAY: All right.
+DO: NONE
+
+---
+USER: What can you do?
+SAY: I can start and stop gesture control, turn both hands on or off, and switch mouse, click, and drag.
+DO: NONE
+
+USER: Then start it.
+SAY: Yes, sir. Starting gesture control.
+DO: START
+
+---
+USER: Was that you moving the pointer?
+SAY: Mouse control moves the pointer when it is on. I have not changed it.
+DO: NONE
+
+USER: Turn it on then.
+SAY: Mouse control is on, sir.
+DO: MOUSE_ON
+
+---
+USER: I don't want both hands.
+SAY: Single-hand mode is on, sir.
+DO: TWO_HAND_OFF
+
+USER: Wait, I do.
+SAY: You have access to both hands now, sir.
+DO: TWO_HAND_ON
+
+---
+USER: Don't start anything. I was just talking about gesture control.
+SAY: I won't change anything.
+DO: NONE
+
+---
+USER: If I pinch, will it click?
+SAY: A pinch clicks while clicking is on and drag is off.
+DO: NONE
+
+USER: Make it drag instead.
+SAY: Drag is on, sir.
+DO: DRAG_ON
+
+---
+USER: Bye-bye.
+SAY: Goodbye, sir.
+DO: SLEEP
+
+---
+USER: I'm thinking about using both hands later.
+SAY: Tell me when you want them.
+DO: NONE
+
+USER: Now.
+SAY: You have access to both hands now, sir.
+DO: TWO_HAND_ON
+
+---
+USER: Kill the second hand, not the whole thing.
+SAY: Single-hand mode is on, sir. Gesture control stays on.
+DO: TWO_HAND_OFF
+
+---
+USER: The cursor is wandering. Stop following me.
+SAY: Mouse control is off, sir.
+DO: MOUSE_OFF
+
+---
+USER: Hello. How are you?
+SAY: I'm here, sir. What would you like to do?
+DO: NONE
+
+USER: Get the hands on the computer.
+SAY: Yes, sir. Starting gesture control.
+DO: START

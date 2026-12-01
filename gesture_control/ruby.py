@@ -16,6 +16,7 @@ from gesture_control.qwen_commands import open_qwen_commands
 
 MODEL_NAME = "vosk-model-small-en-us-0.15"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
+SPEECH_RATE = 16000
 LEARNED_PHRASES_PATH = MODEL_PATH.parent / "ruby" / "learned-phrases.json"
 
 
@@ -102,6 +103,7 @@ _COURTESY = re.compile(r"^(?:please )?(?:(?:can|could|would) you )?(?:please )?"
 _COURTESY_WORDS = {"hey", "okay", "can", "could", "would", "please"}
 
 _WAKE_WINDOW_S = 3.0
+_ATTENTION_S = 10.0
 _MIN_WORD_CONFIDENCE = 0.65
 _SPEECH_ECHO_S = 0.2
 _QWEN_CONTROL = {
@@ -123,6 +125,46 @@ _NEGATION = re.compile(r"\b(?:not|never|don t|dont|can t|cannot|cant|won t|wont)
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
                          for phrase in _DEACTIVATIONS}
+
+
+def resample_pcm(data, source_rate, target_rate=SPEECH_RATE):
+    """Resample 16-bit mono audio. Vosk's model is 16 kHz and rejects 8 kHz Bluetooth audio."""
+    if source_rate == target_rate or not data or len(data) % 2:
+        return data
+    import numpy as np
+    samples = np.frombuffer(data, dtype=np.int16)
+    if len(samples) < 2:
+        return data
+    target_len = max(1, int(round(len(samples) * target_rate / source_rate)))
+    if target_len == len(samples):
+        return data
+    positions = np.linspace(0, len(samples) - 1, target_len)
+    left = np.floor(positions).astype(np.int32)
+    right = np.minimum(left + 1, len(samples) - 1)
+    weight = positions - left
+    mixed = samples[left] * (1 - weight) + samples[right] * weight
+    return mixed.astype(np.int16).tobytes()
+
+
+def open_speech_input(audio):
+    """Open the microphone at 16 kHz. If the device cannot, open its own rate for resampling."""
+    try:
+        return audio.RawInputStream(samplerate=SPEECH_RATE, channels=1, dtype="int16"), SPEECH_RATE
+    except (getattr(audio, "PortAudioError", OSError), ValueError, OSError):
+        native = int(audio.query_devices(kind="input")["default_samplerate"])
+        if native == SPEECH_RATE:
+            raise
+        print(f"Microphone is {native:.0f} Hz. Resampling to 16 kHz.", flush=True)
+        return audio.RawInputStream(samplerate=native, channels=1, dtype="int16"), native
+
+
+def accept_waveform(decoder, data):
+    try:
+        return decoder.AcceptWaveform(data)
+    except Exception as error:  # Vosk raises Exception when the sample rate does not match.
+        print(f"Ruby ignored a bad microphone buffer ({error}).", flush=True)
+        decoder.Reset()
+        return False
 
 
 def _request(text):
@@ -263,17 +305,28 @@ class CommandInterpreter:
     """Map paraphrases to actions when Ruby is addressed at either end of the utterance."""
 
     def __init__(self, session=False):
-        self.session = session  # the Ruby Terminal is already awake, so her name is optional
+        self.session = session
         self._awake_until = 0.0
+
+    def _window(self):
+        return _ATTENTION_S if self.session else _WAKE_WINDOW_S
+
+    def directed(self, text, now):
+        """True when this sentence is for Ruby, or it follows one that was."""
+        addressed, phrase = _request(text)
+        if addressed:
+            self._awake_until = now + self._window()
+        return (addressed or now < self._awake_until) and bool(phrase), phrase
 
     def accept(self, result, now):
         text = result.get("text") or ""
         if "[unk]" in text:
-            self._awake_until = 0.0
+            if not self.session:
+                self._awake_until = 0.0
             return None
         addressed, phrase = _request(text)
-        if self.session and phrase:
-            addressed = True
+        if addressed:
+            self._awake_until = now + self._window()
         if not addressed and not phrase:
             return None
 
@@ -286,16 +339,19 @@ class CommandInterpreter:
             deactivation_words = ("the", "activate")
         if any(word["conf"] < (0.5 if word.get("word") in deactivation_words else _MIN_WORD_CONFIDENCE)
                for word in result.get("result", ()) if word.get("word") not in _COURTESY_WORDS):
-            self._awake_until = 0.0
+            if not self.session:
+                self._awake_until = 0.0
             return None
         if addressed and not phrase:
-            self._awake_until = now + _WAKE_WINDOW_S
             return None
-        awake = addressed or now < self._awake_until
-        self._awake_until = 0.0
-        if not awake:
+        if not (addressed or now < self._awake_until):
             return None
-        return _known_command(phrase)
+        if not self.session:
+            self._awake_until = 0.0
+        command = _known_command(phrase)
+        if command is not None and self.session:
+            self._awake_until = now + self._window()
+        return command
 
 
 class RubyUnavailable(RuntimeError):
@@ -464,17 +520,13 @@ class RubyListener:
             self._fail(f"Local speech model missing at {self._model_path}. See Ruby setup in README.md.")
             return
         try:
-            rate = int(sounddevice.query_devices(kind="input")["default_samplerate"])
-        except sounddevice.PortAudioError as error:
-            self._fail(f"No microphone available ({error}). Check macOS Sound input settings.")
-            return
-        try:
             SetLogLevel(-1)
             # Passing a local path prevents Vosk from downloading a model.
+            # The recognizer is always 16 kHz. The microphone is converted to that rate.
             model = Model(model_path=str(self._model_path))
-            decoder = KaldiRecognizer(model, rate, _GRAMMAR)
+            decoder = KaldiRecognizer(model, SPEECH_RATE, _GRAMMAR)
             decoder.SetWords(True)
-            transcription = KaldiRecognizer(model, rate)
+            transcription = KaldiRecognizer(model, SPEECH_RATE)
             transcription.SetWords(True)
         except Exception as error:  # Vosk raises plain Exception for a model or decoder failure.
             self._fail(f"Could not load the local speech model ({error}).")
@@ -497,9 +549,14 @@ class RubyListener:
         if self._qwen is None:
             print("Ruby command model is unavailable. Exact phrases still work.", flush=True)
         try:
-            with sounddevice.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
+            stream, device_rate = open_speech_input(sounddevice)
+        except (sounddevice.PortAudioError, ValueError, OSError) as error:
+            self._fail(f"No microphone available ({error}). Check macOS Sound input settings.")
+            return
+        try:
+            with stream:
                 self._ready.set()
-                self._decode(stream, rate, decoder, transcription=transcription, lesson=lesson)
+                self._decode(stream, device_rate, decoder, transcription=transcription, lesson=lesson)
         except (sounddevice.PortAudioError, ValueError) as error:
             self._fail(f"Microphone unavailable ({error}). Check the input device and Terminal's Microphone permission.")
         finally:
@@ -515,7 +572,6 @@ class RubyListener:
 
     def _decode(self, stream, rate, decoder, *, transcription=None, lesson=None):
         parser = CommandInterpreter(session=True)
-        frames = rate // 12
         audio = deque(maxlen=_LESSON_AUDIO_SECONDS * 12)
         transcription_until = 0.0
         first_audio = time.monotonic()
@@ -534,8 +590,8 @@ class RubyListener:
                     playback = self._play_reply()
                     if playback is None and not self._replies:
                         self._quiet.set()
-                buffer, overflowed = stream.read(frames)
-                data = bytes(buffer)
+                buffer, overflowed = stream.read(max(1, rate // 12))
+                data = resample_pcm(bytes(buffer), rate)
                 if not heard_audio:
                     heard_audio = any(data)
                     if not heard_audio and time.monotonic() - first_audio > 5:
@@ -549,7 +605,7 @@ class RubyListener:
                     transcription_until = 0.0
                     continue
                 if transcription_until:
-                    if not transcription.AcceptWaveform(data):
+                    if not accept_waveform(transcription, data):
                         if now < transcription_until:
                             continue
                         transcription_until = 0.0
@@ -558,11 +614,11 @@ class RubyListener:
                     result = json.loads(transcription.Result())
                     transcription_until = 0.0
                     decoder.Reset()
-                    command = self._command_from_transcript(result, now, lesson)
+                    command = self._command_from_transcript(result, now, lesson, parser)
                 else:
                     if lesson is not None:
                         audio.append(data)
-                    if not decoder.AcceptWaveform(data):
+                    if not accept_waveform(decoder, data):
                         continue
                     result = json.loads(decoder.Result())
                     command = parser.accept(result, now)
@@ -582,11 +638,11 @@ class RubyListener:
                             transcription.Reset()
                             if transcription.AcceptWaveform(b"".join(audio)):
                                 command = self._command_from_transcript(
-                                    json.loads(transcription.Result()), now, lesson)
+                                    json.loads(transcription.Result()), now, lesson, parser)
                             else:
                                 transcription_until = now + _TRANSCRIPTION_TAIL_S
                         else:
-                            command = self._command_from_transcript(result, now, lesson)
+                            command = self._command_from_transcript(result, now, lesson, parser)
                     audio.clear()
                 if command:
                     if lesson is not None:
@@ -606,15 +662,14 @@ class RubyListener:
             print(f"Ruby: {reply}", flush=True)
             self.speak(reply)
 
-    def _command_from_transcript(self, result, now, lesson):
+    def _command_from_transcript(self, result, now, lesson, parser):
         """Use the trained adapter for a paraphrase. Exact commands never reach this point."""
         text = result.get("text", "")
         if "[unk]" in text:
             return None
-        addressed, phrase = _request(text)
-        if self._session and phrase:
-            addressed = True
-        if not addressed or not phrase or not _content_clear(result, require_ruby=not self._session):
+        directed, phrase = parser.directed(text, now)
+        addressed, _ = _request(text)
+        if not directed or not phrase or not _content_clear(result, require_ruby=addressed):
             return None
         if phrase.startswith("teach ") or phrase == "cancel lesson":
             return self._lesson_request(result, now, lesson) if lesson is not None else None
@@ -623,7 +678,16 @@ class RubyListener:
             self.speak("All right. I won't remember that.")
             return None
         if lesson is not None and phrase in lesson.aliases:
+            parser._awake_until = now + parser._window()
             return lesson.aliases[phrase]
+        if not addressed:
+            command = _known_command(phrase)
+            if lesson is not None and lesson.pending(now) and command is not None:
+                self._remember(lesson, command)
+                return None
+            if command is not None:
+                parser._awake_until = now + parser._window()
+            return command
         known = _known_command(phrase)
         label = None if known is not None or self._qwen is None else self._qwen.classify(text)
         command = known or _QWEN_CONTROL.get(label)
@@ -631,9 +695,12 @@ class RubyListener:
             self._remember(lesson, command)
             return None
         if command is not None:
+            if self._session:
+                parser._awake_until = now + parser._window()
             lesson.clear() if lesson is not None else None
             return command
         if lesson is not None and _learnable_phrase(phrase):
+            parser._awake_until = now + parser._window()
             reply = lesson.note(phrase, now)
             if reply:
                 print(f"Ruby: {reply}", flush=True)

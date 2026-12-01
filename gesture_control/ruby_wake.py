@@ -12,7 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from gesture_control.ruby import MODEL_PATH
+from gesture_control.ruby import MODEL_PATH, SPEECH_RATE, accept_waveform, open_speech_input, resample_pcm
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = Path.home() / "Applications" / "Ruby Wake.app"
@@ -23,10 +23,11 @@ PHRASES = (
     "time to wake up ruby", "ruby time to wake up",
     "it's time to wake up ruby", "ruby it's time to wake up",
     "it is time to wake up ruby", "ruby it is time to wake up",
-    "wakey wakey ruby", "ruby wakey wakey",
+    # The small model has no spelling "wakey". Those sounds come out as "wacky".
+    "wacky wacky ruby", "ruby wacky wacky",
 )
 MIN_CONFIDENCE = 0.65
-MAX_LEADING_NOISE_S = 0.09
+MAX_LEADING_NOISE_S = 0.15
 # Include partial and negative phrases so the restricted decoder has ways to reject them.
 GRAMMAR = json.dumps([*PHRASES, "[unk]", "ruby", "wake up", "ruby [unk]", "[unk] ruby",
                       "don't say ruby wake up", "don't wake up ruby", "ruby don't wake up",
@@ -40,15 +41,30 @@ def is_wake(result):
     return wake_rejection(result) is None
 
 
+def _phrase_text(text):
+    return " ".join(word for word in text.split() if word != "[unk]")
+
+
+def _drop_edge_unknown(text, words):
+    """Ignore a short unknown sound at either edge. A longer one can be a real word."""
+    text_words = text.split()
+    words = list(words)
+    for index in (0, -1):
+        if not text_words or text_words[index] != "[unk]":
+            continue
+        if not words or words[index].get("word") != "[unk]":
+            return text, words
+        start, end = words[index].get("start"), words[index].get("end")
+        if start is None or end is None or not 0 <= end - start <= MAX_LEADING_NOISE_S:
+            return text, words
+        text_words.pop(index)
+        words.pop(index)
+    return " ".join(text_words), words
+
+
 def wake_rejection(result):
     """Return the reason this completed Vosk utterance cannot launch Ruby."""
-    text = result.get("text", "")
-    words = result.get("result", ())
-    # Vosk can mark the edge of an otherwise clean utterance as a brief unknown sound.
-    if text.startswith("[unk] ") and words and words[0].get("word") == "[unk]":
-        start, end = words[0].get("start"), words[0].get("end")
-        if start is not None and end is not None and 0 <= end - start <= MAX_LEADING_NOISE_S:
-            text, words = text.removeprefix("[unk] "), words[1:]
+    text, words = _drop_edge_unknown(result.get("text", ""), result.get("result", ()))
     if not text or not words:
         return "no words decoded"
     if text not in PHRASES:
@@ -58,26 +74,45 @@ def wake_rejection(result):
     return None
 
 
+class MicrophoneChanged(Exception):
+    """The default input changed while a stream was already open."""
+
+
 def listen_once(model, audio):
     from vosk import KaldiRecognizer
 
-    rate = int(audio.query_devices(kind="input")["default_samplerate"])
-    decoder = KaldiRecognizer(model, rate, GRAMMAR)
+    chosen = audio.query_devices(kind="input")
+    device_name = chosen["name"]
+    decoder = KaldiRecognizer(model, SPEECH_RATE, GRAMMAR)
     decoder.SetWords(True)
     heard_audio = False
     deadline = time.monotonic() + 5
-    with audio.RawInputStream(samplerate=rate, channels=1, dtype="int16") as stream:
-        print('Ruby Wake is listening for “Ruby, wake up.”', flush=True)
+    stream, device_rate = open_speech_input(audio)
+    with stream:
+        print(f'Ruby Wake is listening on {device_name}.', flush=True)
         while True:
-            buffer, overflowed = stream.read(rate // 12)
-            data = bytes(buffer)
+            if audio.query_devices(kind="input")["name"] != device_name:
+                print(f"Microphone changed. Listening again.", flush=True)
+                raise MicrophoneChanged()
+            buffer, overflowed = stream.read(max(1, device_rate // 12))
+            data = resample_pcm(bytes(buffer), device_rate)
             if not heard_audio:
                 heard_audio = any(data)
                 if not heard_audio and time.monotonic() >= deadline:
                     raise RuntimeError("Microphone returned silence. Check Ruby Wake’s Microphone permission.")
             if overflowed:
                 decoder.Reset()
-            elif decoder.AcceptWaveform(data) and is_wake(json.loads(decoder.Result())):
+                continue
+            if accept_waveform(decoder, data):
+                result = json.loads(decoder.Result())
+                if is_wake(result):
+                    return
+                if result.get("text"):
+                    print(f"Heard {result['text']!r} — {wake_rejection(result)}", flush=True)
+                continue
+            partial = _phrase_text(json.loads(decoder.PartialResult()).get("partial", ""))
+            if partial in PHRASES:
+                print(f"Heard {partial!r}.", flush=True)
                 return
 
 
@@ -90,29 +125,52 @@ def _pid_alive(pid):
 
 
 def open_ruby():
-    # Opening a local .command file starts Terminal through Launch Services. The helper
-    # needs microphone access only, and Ruby retains Terminal's existing permissions.
+    """Open Ruby in Terminal and wait until that process exits.
+
+    Ask Terminal to run the script directly. If Terminal refuses the request, fall
+    back to opening the command file, which needs no Automation permission.
+    """
     with tempfile.TemporaryDirectory(prefix="ruby-terminal-", dir=STATE) as directory:
         folder = Path(directory)
         command, pid_file = folder / "Ruby.command", folder / "pid"
+        log_file = STATE / "ruby-terminal.log"
         command.write_text(
-            '#!/bin/bash\n'
+            "#!/bin/bash\n"
             "printf '\\033]0;Ruby\\007'\n"
-            f'cd {shlex.quote(str(ROOT))} || exit 1\n'
-            f'printf "%s\\n" "$$" > {shlex.quote(str(pid_file))}\n'
-            f'exec {shlex.join([sys.executable, "-B", "-m", "gesture_control", "--ruby", "--ruby-woken"])}\n',
+            f"cd {shlex.quote(str(ROOT))} || exit 1\n"
+            f"printf '%s\\n' \"$$\" > {shlex.quote(str(pid_file))}\n"
+            f"{shlex.join([sys.executable, '-B', '-m', 'gesture_control', '--ruby', '--ruby-woken'])}"
+            f" 2>&1 | /usr/bin/tee {shlex.quote(str(log_file))}\n"
+            "exit ${PIPESTATUS[0]}\n",
             encoding="utf-8",
         )
         command.chmod(0o700)
-        subprocess.run(["/usr/bin/open", "-a", "Terminal", str(command)], check=True, timeout=15)
-        deadline = time.monotonic() + 30
+        # Terminal runs this string through zsh. The path contains a space, so quote it.
+        apple = (
+            'tell application id "com.apple.Terminal"\n'
+            f'  do script {json.dumps(shlex.quote(str(command)))}\n'
+            "  activate\n"
+            "end tell\n"
+        )
+        try:
+            subprocess.run(["/usr/bin/osascript", "-e", apple], check=True, timeout=20,
+                           capture_output=True, text=True)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            detail = getattr(error, "stderr", "") or error
+            print(f"Ruby Wake could not control Terminal ({detail}). Opening the command file.", flush=True)
+            subprocess.run(["/usr/bin/open", "-a", "Terminal", str(command)], check=True, timeout=15)
+        deadline = time.monotonic() + 20
         while not (pid_file.exists() and (pid := pid_file.read_text().strip()).isdigit()):
             if time.monotonic() >= deadline:
                 raise RuntimeError("Terminal did not start Ruby. Check the Ruby Terminal for a launch or permission prompt.")
             time.sleep(0.1)
         print("Ruby Terminal started. Wake listening is paused.", flush=True)
+        started = time.monotonic()
         while _pid_alive(int(pid)):
             time.sleep(0.25)
+        if time.monotonic() - started < 3 and log_file.is_file():
+            print("Ruby Terminal closed immediately:", flush=True)
+            print(log_file.read_text(encoding="utf-8", errors="replace")[-1500:], flush=True)
 
 
 def serve():
@@ -140,7 +198,10 @@ def serve():
         SetLogLevel(-1)
         model = Model(model_path=str(MODEL_PATH))
         while True:
-            listen_once(model, sounddevice)
+            try:
+                listen_once(model, sounddevice)
+            except MicrophoneChanged:
+                continue
             try:
                 open_ruby()
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:

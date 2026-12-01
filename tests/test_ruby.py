@@ -207,25 +207,39 @@ class RubyLearning(unittest.TestCase):
 
     def test_awake_ruby_accepts_a_command_without_her_name(self):
         parser = CommandInterpreter(session=True)
-        self.assertIs(parser.accept(self._result("turn on the mouse control"), 1), Command.MOUSE_ON)
-        self.assertIsNone(CommandInterpreter().accept(self._result("turn on the mouse control"), 1))
+        self.assertIsNone(parser.accept(self._result("turn on the mouse control"), 1))
+        self.assertIsNone(parser.accept(self._result("ruby"), 1))
+        self.assertIs(parser.accept(self._result("turn on the mouse control"), 2), Command.MOUSE_ON)
+        self.assertIsNone(parser.accept(self._result("turn on the mouse control"), 20))
+
+    def test_conversation_is_not_stored_as_a_command(self):
+        listener = RubyListener()
+        listener._qwen = mock.Mock()
+        parser = CommandInterpreter(session=True)
+        lesson = mock.Mock(aliases={})
+        lesson.pending.return_value = None
+        overheard = self._result("i will turn the mouse on later")
+        self.assertIsNone(listener._command_from_transcript(overheard, 1, lesson, parser))
+        listener._qwen.classify.assert_not_called()
+        lesson.note.assert_not_called()
 
     def test_an_unknown_sentence_is_saved_when_the_next_line_names_the_action(self):
         listener = RubyListener()
         listener._qwen = mock.Mock()
         listener._qwen.classify.return_value = "NONE"
+        parser = CommandInterpreter(session=True)
         with tempfile.TemporaryDirectory() as folder, mock.patch("gesture_control.ruby.remember_example") as remember:
             lesson = PhraseLesson(Path(folder) / "learned.json")
-            heard = self._result("make the pointer follow")
-            self.assertIsNone(listener._command_from_transcript(heard, 1, lesson))
+            heard = self._result("ruby make the pointer follow")
+            self.assertIsNone(listener._command_from_transcript(heard, 1, lesson, parser))
             self.assertEqual(lesson.pending(1), "make the pointer follow")
             self.assertFalse((Path(folder) / "learned.json").exists())
-            self.assertIsNone(listener._command_from_transcript(self._result("turn on mouse control"), 2, lesson))
+            self.assertIsNone(listener._command_from_transcript(self._result("turn on mouse control"), 2, lesson, parser))
             self.assertEqual(json.loads((Path(folder) / "learned.json").read_text()),
                              {"make the pointer follow": "MOUSE_ON"})
             remember.assert_called_once()
             listener._qwen.classify.return_value = "STOP"
-            self.assertIs(listener._command_from_transcript(heard, 3, lesson), Command.MOUSE_ON)
+            self.assertIs(listener._command_from_transcript(heard, 3, lesson, parser), Command.MOUSE_ON)
             listener._qwen.classify.assert_called_once()
 
     def test_trained_model_starts_gesture_control_without_a_lesson(self):
@@ -235,7 +249,7 @@ class RubyLearning(unittest.TestCase):
         lesson = mock.Mock(aliases={})
         lesson.pending.return_value = None
         result = self._result("ruby fire up gesture layer")
-        self.assertIs(listener._command_from_transcript(result, 1, lesson), Command.START)
+        self.assertIs(listener._command_from_transcript(result, 1, lesson, CommandInterpreter(session=True)), Command.START)
         lesson.accept.assert_not_called()
 
     def test_model_none_asks_what_the_sentence_should_do(self):
@@ -245,7 +259,8 @@ class RubyLearning(unittest.TestCase):
         lesson = mock.Mock(aliases={})
         lesson.pending.return_value = None
         lesson.note.return_value = 'I heard "shut it down". What should that do?'
-        self.assertIsNone(listener._command_from_transcript(self._result("ruby shut it down"), 1, lesson))
+        self.assertIsNone(listener._command_from_transcript(
+            self._result("ruby shut it down"), 1, lesson, CommandInterpreter(session=True)))
         lesson.note.assert_called_once()
 
     def test_qwen_process_round_trip(self):
