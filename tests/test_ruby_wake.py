@@ -63,8 +63,12 @@ class WakeDetection(unittest.TestCase):
             def launch(args, *, check, timeout, capture_output=None, text=None):
                 self.assertEqual(args[0], "/usr/bin/osascript")
                 command = next(Path(directory).rglob("Ruby.command"))
-                self.assertIn(shlex.quote(str(command)), args[2])
-                self.assertIn("-m gesture_control --ruby --ruby-woken", command.read_text())
+                self.assertIn("quoted form of", args[2])
+                self.assertIn(str(command), args[2])
+                script = command.read_text()
+                self.assertIn("-m gesture_control --ruby --ruby-woken", script)
+                self.assertIn('printf \'%s\\n\' "$!"', script)
+                self.assertNotIn('"$$"', script)
                 (command.parent / "pid").write_text("123\n", encoding="ascii")
 
             with mock.patch.object(ruby_wake, "STATE", folder), \

@@ -90,7 +90,7 @@ class QwenCommands:
 def open_qwen_commands():
     """Start the trained adapter when this Mac has it. None leaves Ruby on exact phrases."""
     python = MODEL_ROOT / "venv" / "bin" / "python"
-    adapter = MODEL_ROOT / "adapter"
+    adapter = MODEL_ROOT / "adapter-pattern"
     script = ROOT / "experiments" / "ruby_qwen_serve.py"
     if not python.is_file() or not (adapter / "adapters.safetensors").is_file() or not script.is_file():
         return None

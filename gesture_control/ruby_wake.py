@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -88,11 +89,13 @@ def listen_once(model, audio):
     heard_audio = False
     deadline = time.monotonic() + 5
     stream, device_rate = open_speech_input(audio)
-    with stream:
+    stream.start()
+    matched = False
+    try:
         print(f'Ruby Wake is listening on {device_name}.', flush=True)
         while True:
             if audio.query_devices(kind="input")["name"] != device_name:
-                print(f"Microphone changed. Listening again.", flush=True)
+                print("Microphone changed. Listening again.", flush=True)
                 raise MicrophoneChanged()
             buffer, overflowed = stream.read(max(1, device_rate // 12))
             data = resample_pcm(bytes(buffer), device_rate)
@@ -106,14 +109,34 @@ def listen_once(model, audio):
             if accept_waveform(decoder, data):
                 result = json.loads(decoder.Result())
                 if is_wake(result):
+                    matched = True
+                    print(f"Heard {result.get('text', '')!r}.", flush=True)
                     return
                 if result.get("text"):
                     print(f"Heard {result['text']!r} — {wake_rejection(result)}", flush=True)
                 continue
             partial = _phrase_text(json.loads(decoder.PartialResult()).get("partial", ""))
             if partial in PHRASES:
+                matched = True
                 print(f"Heard {partial!r}.", flush=True)
                 return
+    finally:
+        # Closing the microphone on this thread can deadlock Core Audio. Release it
+        # beside the listener so a recognized phrase can still open Terminal.
+        threading.Thread(target=_close_stream, args=(stream,), daemon=True).start()
+        if matched:
+            time.sleep(0.2)
+
+
+def _close_stream(stream):
+    try:
+        stream.abort()
+    except Exception:
+        pass
+    try:
+        stream.close()
+    except Exception:
+        pass
 
 
 def _pid_alive(pid):
@@ -134,21 +157,24 @@ def open_ruby():
         folder = Path(directory)
         command, pid_file = folder / "Ruby.command", folder / "pid"
         log_file = STATE / "ruby-terminal.log"
+        # Record Ruby's process, not this shell. The shell can exit while she still
+        # holds the microphone, and the next wake then deadlocks inside Core Audio.
         command.write_text(
             "#!/bin/bash\n"
             "printf '\\033]0;Ruby\\007'\n"
             f"cd {shlex.quote(str(ROOT))} || exit 1\n"
-            f"printf '%s\\n' \"$$\" > {shlex.quote(str(pid_file))}\n"
             f"{shlex.join([sys.executable, '-B', '-m', 'gesture_control', '--ruby', '--ruby-woken'])}"
-            f" 2>&1 | /usr/bin/tee {shlex.quote(str(log_file))}\n"
-            "exit ${PIPESTATUS[0]}\n",
+            f" > >(tee {shlex.quote(str(log_file))}) 2>&1 &\n"
+            f"printf '%s\\n' \"$!\" > {shlex.quote(str(pid_file))}\n"
+            "wait \"$!\"\n",
             encoding="utf-8",
         )
         command.chmod(0o700)
-        # Terminal runs this string through zsh. The path contains a space, so quote it.
+        # `quoted form of` is AppleScript's own shell quoting. A Python quote inside
+        # the string is split by Terminal at the space in "Application Support".
         apple = (
             'tell application id "com.apple.Terminal"\n'
-            f'  do script {json.dumps(shlex.quote(str(command)))}\n'
+            f'  do script quoted form of {json.dumps(str(command))}\n'
             "  activate\n"
             "end tell\n"
         )
@@ -201,6 +227,10 @@ def serve():
             try:
                 listen_once(model, sounddevice)
             except MicrophoneChanged:
+                continue
+            except Exception as error:
+                print(f"Ruby Wake mic error: {error}. Listening again.", flush=True)
+                time.sleep(0.5)
                 continue
             try:
                 open_ruby()
