@@ -20,20 +20,31 @@ STILL_SPEED = 0.35
 SHAKE_SPEED = 0.9
 COLLAPSE_HOLD_S = 6.0
 SHAKE_HOLD_S = 3.0
+ARMS_HOLD_S = 3.0
+LEAN_TILT_DEG = 12.0
+LEAN_HOLD_S = 3.0
 COLLAPSE_CONTINUE_S = 6.0
 SHAKE_CONTINUE_S = 3.0
+ARMS_CONTINUE_S = 3.0
+LEAN_CONTINUE_S = 3.0
 BREAK_S = 1.0
 ABSENT_SEND_S = 15.0
 
 _CHECKIN = {
     "collapse": "Are you okay? Do you need help?",
     "shaking": "Your hands are shaking. Are you okay? Do you need help?",
+    "arms": "Both arms are up. Are you okay? Do you need help?",
+    "lean": "Your shoulders are tilted. Are you okay? Do you need help?",
 }
 _HELP = {
     "collapse": "I'm with you. Call 112 from your phone if you need an ambulance. "
                 "I'm contacting your emergency contacts.",
     "shaking": "I'm with you. Sit if you can. Call 112 from your phone if you need an ambulance. "
                "I'm contacting your emergency contacts.",
+    "arms": "I'm with you. You can lower your arms. Call 112 from your phone if you need an ambulance. "
+            "I'm contacting your emergency contacts.",
+    "lean": "I'm with you. You can sit up straight. Call 112 from your phone if you need an ambulance. "
+            "I'm contacting your emergency contacts.",
     "manual": "I'm with you. Call 112 from your phone if you need an ambulance. "
               "I'm contacting your emergency contacts.",
 }
@@ -112,6 +123,8 @@ def what_ruby_noticed(drill, reason):
     pose = {
         "collapse": "His chin stayed down and his hands stayed still.",
         "shaking": "Both of his hands kept moving fast.",
+        "arms": "Both of his arms stayed up.",
+        "lean": "His shoulders stayed tilted.",
     }.get(drill)
     if reason == "asked" and pose is None:
         sentences = ["He asked me for help."]
@@ -129,7 +142,7 @@ def what_ruby_noticed(drill, reason):
 
 
 def pose_flags(derived):
-    """(someone is in frame, collapse pose, shaking pose) from one derived frame."""
+    """(in frame, chin down, fast hands, both arms up, shoulders tilted) from one derived frame."""
     head = derived.head
     head_visible = head is not None and head.pitch_deg is not None
     pitch = head.pitch_deg if head_visible else None
@@ -137,12 +150,16 @@ def pose_flags(derived):
     for hand in derived.hands:
         pinching = hand.index_pinch_ratio is not None and hand.index_pinch_ratio < PINCH_ENTER
         motions.append((hand.speed, pinching))
-    present = head_visible or bool(motions)
+    body = getattr(derived, "body", None)
+    present = head_visible or bool(motions) or body is not None
     still = [(speed is None or speed < STILL_SPEED) and not pinching for speed, pinching in motions]
     collapse = bool(head_visible and pitch is not None and pitch <= COLLAPSE_PITCH and all(still))
     shaking = bool(len(motions) >= 2 and all(
         speed is not None and speed >= SHAKE_SPEED and not pinching for speed, pinching in motions))
-    return present, collapse, shaking
+    arms = bool(body is not None and body.arms_raised)
+    tilt = None if body is None else getattr(body, "shoulder_tilt_deg", None)
+    lean = bool(tilt is not None and abs(tilt) >= LEAN_TILT_DEG)
+    return present, collapse, shaking, arms, lean
 
 
 class SandboxAssist:
@@ -191,7 +208,7 @@ class SandboxAssist:
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
         self._places.start()
 
-    def step(self, now, *, armed, present, collapse, shaking):
+    def step(self, now, *, armed, present, collapse, shaking, arms=False, lean=False):
         """Advance the pose. Armed is false until the lab has finished naming a hand."""
         if self.phase == "sending":
             report = self._sender.take_report(self._incident)
@@ -205,10 +222,16 @@ class SandboxAssist:
                 return []
             collapsed = self._held(now, "collapse", collapse, COLLAPSE_HOLD_S)
             shook = self._held(now, "shaking", shaking and not collapse, SHAKE_HOLD_S)
+            raised = self._held(now, "arms", arms and not collapse and not shaking, ARMS_HOLD_S)
+            tilted = self._held(now, "lean", lean and not collapse and not shaking and not arms, LEAN_HOLD_S)
             if collapsed:
                 return self._begin("collapse", now)
             if shook:
                 return self._begin("shaking", now)
+            if raised:
+                return self._begin("arms", now)
+            if tilted:
+                return self._begin("lean", now)
             return []
         if self.phase != "checkin":
             return []
@@ -225,12 +248,13 @@ class SandboxAssist:
             return [self._say("I can't see you.")]
         self._lost = False
         self._absent_since = None
-        performing = collapse if self.drill == "collapse" else shaking
+        performing = {"collapse": collapse, "shaking": shaking, "arms": arms, "lean": lean}.get(self.drill, False)
         if performing:
             self._broken = None
             if self._pose_since is None:
                 self._pose_since = now
-            hold = COLLAPSE_CONTINUE_S if self.drill == "collapse" else SHAKE_CONTINUE_S
+            hold = {"collapse": COLLAPSE_CONTINUE_S, "shaking": SHAKE_CONTINUE_S,
+                    "arms": ARMS_CONTINUE_S, "lean": LEAN_CONTINUE_S}.get(self.drill, COLLAPSE_CONTINUE_S)
             if now - self._pose_since >= hold - 1e-6:
                 return self._enter_help(now, send=True, reason="stayed")
             return []

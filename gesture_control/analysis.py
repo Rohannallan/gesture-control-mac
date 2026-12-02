@@ -146,6 +146,7 @@ class SessionAnalysis:
         self.last_camera_stamp = camera["source_timestamp_ns"]
 
         self._head(raw.get("head"), derived, commands)
+        self._measure("shoulder tilt", (derived.get("body") or {}).get("shoulder_tilt_deg"))
         owner, scroller = intent.get("pointer_owner_track_id"), intent.get("active_scroll_source_track_id")
         command_tracks = set()
         for command in commands:
@@ -384,6 +385,7 @@ class SessionAnalysis:
             labels = ", ".join(f"{label}: {count:,}" for label, count in counts.most_common())
             lines.append(f"- **Hand labels for `{track}`** — {labels}. These are model assignments across frames.")
         for name, unit in (("head yaw", "degrees"), ("head pitch", "degrees"), ("head roll", "degrees"),
+                           ("shoulder tilt", "degrees"),
                            ("hand separation", "camera-frame heights"), ("visible oscillation frequency", "Hz"),
                            ("clip transform scale", "times the starting size"), ("clip transform rotation", "degrees")):
             if name in self.measurements:

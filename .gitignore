@@ -3,6 +3,8 @@ __pycache__/
 models/*.task
 models/vosk-model-*/
 models/kokoro/
+models/sherpa-streaming/
+models/wake/
 models/ruby/
 gesture_control/assist_contacts.json
 gesture_control/sender_mail.json

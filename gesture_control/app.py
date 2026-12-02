@@ -21,7 +21,11 @@ Keys (the preview window must be focused):
 
 import argparse
 import json
+import os
+import re
 import signal
+import subprocess
+import sys
 import threading
 import time
 from time import monotonic
@@ -35,6 +39,7 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
+from gesture_control.body import LatestBody
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release
@@ -42,11 +47,11 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker
+from gesture_control.perception import FaceLandmarker, HandLandmarker, PoseLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
-    Command, CommandRequest, MODEL_PATH as VOICE_MODEL_PATH, RubyAsleep, RubyListener, RubyUnavailable,
+    Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
 from gesture_control.assist import SandboxAssist, pose_flags
 from gesture_control.sender import SenderAgent
@@ -60,6 +65,7 @@ from gesture_control.vertical import Vertical, parse_vertical
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
+POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
 CONTACTS_PATH = Path(__file__).resolve().parent / "assist_contacts.json"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
@@ -201,7 +207,6 @@ def main(argv=None):
                         help="control, medical (camera on, cursor still), or combined")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
     parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
     parser.add_argument("--list-ruby-voices", action="store_true", help="list the installed Kokoro voice profiles")
     parser.add_argument("--ruby-session", type=Path, help=argparse.SUPPRESS)
@@ -214,8 +219,6 @@ def main(argv=None):
     if args.vertical == "medical" and (args.unified or args.control_on or args.wispr_flow
                                        or args.two_hand_transform or args.two_hand_lab):
         parser.error("the medical layer keeps the cursor still and runs on its own.")
-    if args.voice_model and not args.ruby:
-        parser.error("--voice-model requires --ruby.")
     if args.ruby_voice and not args.ruby:
         parser.error("--ruby-voice requires --ruby.")
     if args.list_ruby_voices or args.ruby_voice:
@@ -253,10 +256,57 @@ def main(argv=None):
     return run_app(args, session_name, record_path)
 
 
+def _terminal_tty():
+    try:
+        tty = os.ttyname(sys.stdin.fileno())
+    except OSError:
+        return ""
+    return tty if re.fullmatch(r"/dev/tty\w+", tty) else ""
+
+
+def _close_ruby_window_later(tty):
+    """Close Ruby's Terminal after this process has exited and the shell is idle."""
+    match = 'tty of sessionTab is "%s" or windowName is "Ruby" or custom title of sessionTab is "Ruby"' % tty
+    script = f"""
+sleep 0.4
+for _ in 1 2 3 4 5 6 7 8; do
+    /usr/bin/osascript -e 'tell application id "com.apple.Terminal"
+        repeat with sessionWindow in windows
+            try
+                if (count of tabs of sessionWindow) is 1 then
+                    set sessionTab to tab 1 of sessionWindow
+                    set windowName to name of sessionWindow
+                    if ({match}) and not busy of sessionTab then
+                        close sessionWindow
+                    end if
+                end if
+            end try
+        end repeat
+    end tell' >/dev/null 2>&1
+    sleep 0.25
+done
+"""
+    subprocess.Popen(["/bin/bash", "-c", script], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _ruby_off():
+    tty = _terminal_tty()
+    folder = os.environ.get("RUBY_TERMINAL_DIR")
+    if folder:
+        try:
+            (Path(folder) / "asleep").write_text(tty + "\n", encoding="ascii")
+        except OSError:
+            pass
+    _close_ruby_window_later(tty)
+    print("Ruby is off.", flush=True)
+    return 0
+
+
 def run_ruby(args, base_name):
     previous_handlers = {sig: signal.signal(sig, _stop) for sig in STOP_SIGNALS}
     try:
-        with RubyListener(args.voice_model or VOICE_MODEL_PATH, voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
+        with RubyListener(voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
             number = 1
             announce = args.ruby_woken
             while True:
@@ -283,7 +333,7 @@ def run_ruby(args, base_name):
                 except TerminalError as error:
                     print(f"Ruby could not manage the GestureLayer Terminal: {error}", flush=True)
                 except RubyAsleep:
-                    return 0
+                    return _ruby_off()
                 else:
                     print("GestureLayer stopped." if status == 0 else "GestureLayer Terminal finished.", flush=True)
                 if record_path.exists():
@@ -291,7 +341,7 @@ def run_ruby(args, base_name):
     except RubyUnavailable as error:
         raise SystemExit(f"Ruby: {error}") from error
     except RubyAsleep:
-        return 0
+        return _ruby_off()
     except KeyboardInterrupt:
         return 0
     finally:
@@ -325,6 +375,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["face_landmarker"] = FACE_MODEL_PATH
     else:
         print(f"Head tracking is off: no model file at {FACE_MODEL_PATH}. See README.md (Setup). Hands work without it.")
+    body_tracker = None
+    if POSE_MODEL_PATH.exists():
+        body_tracker = LatestBody(PoseLandmarker(POSE_MODEL_PATH))
+        models["pose_landmarker"] = POSE_MODEL_PATH
+    else:
+        print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
 
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
@@ -574,6 +630,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
         if head:
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
+        if body_tracker and vertical is not Vertical.CONTROL:
+            body_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
         now = last_frame_t = time.perf_counter()
@@ -583,8 +641,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         source_ns, last_ns = to_ns(stamp), to_ns(now)
         camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
         head_seen, head_ms = head.latest() if head else (None, None)
+        body_seen = body_tracker.latest()[0] if body_tracker else None
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
-                             metrics.infer_ms[-1], head_ms)
+                             metrics.infer_ms[-1], head_ms, body_seen)
         if transforms is not None:
             transform_token = transforms.target() if pipeline.two_hand and pipeline.control else None
             transform_ready = transforms.ready(transform_token)
@@ -649,9 +708,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                           head_enabled=head is not None and head.error is None)
                 if spoken is not None:
                     say(spoken)
-            present, collapse, shaking = pose_flags(result.derived)
+            present, collapse, shaking, arms, lean = pose_flags(result.derived)
             for line in assist.step(to_seconds(last_ns), armed=narration.watching, present=present,
-                                    collapse=collapse, shaking=shaking):
+                                    collapse=collapse, shaking=shaking, arms=arms, lean=lean):
                 say(line)
             if assist.phase == "idle":
                 lines.append(f"Lab: {narration.latest or 'watching'}")
@@ -659,7 +718,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append(f"Assist: {assist.phase}")
                 lines.append("Sandbox. Call 112 from your phone.")
             fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
-            body = (raw.hands, fresh)
+            seen_body = raw.body if raw.body is not None and raw.body.valid else None
+            body = (raw.hands, fresh, seen_body)
         if vertical is not Vertical.CONTROL:
             lines.append(f"Vertical: {vertical.value}")
         if args.unified:
@@ -743,7 +803,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 frame, hands, lines, banner, lab, body = shown
                 draw_overlay(frame, hands, lines, banner)
                 if body is not None:
-                    draw_exoskeleton(frame, body[0], body[1])
+                    draw_exoskeleton(frame, body[0], body[1], body[2] if len(body) > 2 else None)
                 if lab is not None:
                     frame = render_lab(frame, lab)
                 cv2.imshow("GestureLayer", frame)
@@ -792,6 +852,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.close()
             if head.error:
                 print(f"Head tracking stopped early: {head.error!r}")
+        if body_tracker:
+            body_tracker.close()
+            if body_tracker.error:
+                print(f"Body tracking stopped early: {body_tracker.error!r}")
         cv2.destroyAllWindows()
         print(metrics.summary())
     if failure:

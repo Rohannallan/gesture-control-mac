@@ -61,10 +61,14 @@ curl -L -o models/hand_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
 curl -L -o models/face_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
+curl -L -o models/pose_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
 ```
 
 The second model is for head tracking (which way the head is turned, never the eyes or the
 expression). Without it the program runs as before and the preview says head tracking is off.
+The third model marks shoulders, elbows, wrists, hips, knees and ankles when they are in the
+picture. It does not read the eyes. Without it the hands and head still run.
 
 Without uv, replace the first two lines with:
 
@@ -258,7 +262,7 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Stop GestureLayer | “Ruby, kill off the gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
-| Medical layer | “Ruby, start the medical layer” or “Ruby, open the lab”. The camera comes on, the cursor stays still, and the preview marks wrists, knuckles, fingertips, nose and chin. Ruby names each region and tells you if you should move closer, back, or toward the middle. |
+| Medical layer | “Ruby, start the medical layer” or “Ruby, open the lab”. The camera comes on, the cursor stays still, and the preview marks wrists, knuckles, fingertips, nose, chin, and the shoulders, arms, hips and legs when the pose model is present. Ruby names each region and tells you if you should move closer, back, or toward the middle. |
 | Control and medical together | “Ruby, start combined mode” or “Ruby, watch me while I work” |
 | Hear session analysis | “Ruby, give me the analysis” or “How did my last session go, Ruby?” |
 | Lab assist | In the lab, after Ruby has named your hand: hold your chin down with both hands still, or shake both hands. She asks if you need help. Staying in the pose, leaving the picture, or “Ruby, I need help” hands her note to the sender agent. The agent delivers it on WhatsApp, then email, then text message, one contact at a time, and tells her who received it. A voice call and a call to 112 are skills on that same agent, disarmed until a later phase. “Ruby, I am okay” before the note goes out stops the contacts who have not been reached. After it has gone out, she tells those contacts that you are okay. |
@@ -304,10 +308,10 @@ The offline Kokoro pack contains all 54 voice profiles. From the [Kokoro ONNX re
 place `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` in `models/kokoro/` when setting up a
 fresh checkout. Ruby speaks its English replies using the selected voice.
 
-For a fresh checkout, install the pinned requirements using the setup above. Download and
-extract the [small English Vosk model](https://alphacephei.com/vosk/models) into
-`models/vosk-model-small-en-us-0.15`, or pass an existing local directory with
-`--voice-model PATH`.
+For a fresh checkout, install the pinned requirements using the setup above.
+Commands are recognized by the local Vosk model in `models/vosk-model-small-en-us-0.15`.
+While her Terminal is closed, openWakeWord listens for the wake phrase. Train that
+model with `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.
 
 ### V3 system-wide gesture control
 

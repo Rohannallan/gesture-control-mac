@@ -7,7 +7,7 @@ Distances are fractions of the camera frame, not centimetres.
 import cv2
 
 from gesture_control.perception import (
-    CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, WRIST,
+    CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, POSE_CONNECTIONS, WRIST,
 )
 
 # Apparent hand size is wrist-to-middle-knuckle, divided by the frame height.
@@ -28,6 +28,7 @@ _WRIST = (0, 140, 255)
 _KNUCKLE = (0, 220, 255)
 _TIP = (255, 255, 255)
 _FACE = (255, 200, 0)
+_BODY = (80, 180, 255)
 _FACE_NAMES = ((NOSE, "nose"), (FOREHEAD, "brow"), (CHIN, "chin"), (FACE_LEFT, "side"), (FACE_RIGHT, "side"))
 
 
@@ -45,6 +46,7 @@ class LabNarration:
 
     def update(self, now, hands, derived, *, head_enabled):
         """The next sentence, or None. `now` is seconds on the session clock."""
+        hands = _real_hands(hands, derived)
         advice = _framing(hands, derived, head_enabled=head_enabled, head_waiting="hand" in self._said)
         if advice is not None:
             if advice != self._framing:
@@ -85,6 +87,34 @@ def _held(now, started):
     return now - started >= HOLD_S - 1e-6
 
 
+# A reported hand this unsure, or sitting on the face, is the hand model guessing.
+HAND_SURE = 0.6
+FACE_MARGIN = 0.12
+
+
+def _real_hands(hands, derived):
+    """Hands worth naming. A detection on the face is left out."""
+    head = getattr(derived, "head", None)
+    kept = []
+    for hand in hands:
+        confidence = getattr(hand, "handedness_confidence", None)
+        if confidence is not None and confidence < HAND_SURE:
+            continue
+        if _on_the_face(hand, head):
+            continue
+        kept.append(hand)
+    return kept
+
+
+def _on_the_face(hand, head):
+    if head is None or getattr(head, "center_x", None) is None or getattr(head, "center_y", None) is None:
+        return False
+    if not getattr(hand, "image_landmarks", None):
+        return False
+    wrist = hand.image_landmarks[0]
+    return abs(wrist.x - head.center_x) <= FACE_MARGIN and wrist.y <= head.center_y + FACE_MARGIN
+
+
 def _scales(hands, derived):
     by_id = {hand.track_id: hand.hand_scale for hand in derived.hands if hand.hand_scale is not None}
     return [by_id[hand.track_id] for hand in hands if hand.track_id in by_id]
@@ -122,10 +152,17 @@ def _tour(hands, derived, *, head_enabled):
         yield "both", "Both hands are in view."
     if head_enabled and derived.head is not None:
         yield "head", "I can see your head. Nose, chin and the sides of the face are marked."
+    body = getattr(derived, "body", None)
+    if body is not None and body.shoulders_visible:
+        yield "shoulders", "I can see your shoulders and elbows."
+    if body is not None and body.hips_visible:
+        yield "hips", "I can see your hips."
+    if body is not None and body.knees_visible:
+        yield "knees", "I can see your knees."
 
 
-def draw_exoskeleton(frame, hands, head):
-    """Draw named joints over a camera frame. `head` is a HeadObservation, or None."""
+def draw_exoskeleton(frame, hands, head, body=None):
+    """Draw named joints over a camera frame. `head` and `body` are observations, or None."""
     height, width = frame.shape[:2]
 
     def place(point):
@@ -153,6 +190,15 @@ def draw_exoskeleton(frame, hands, head):
         for index, name in _FACE_NAMES:
             cv2.circle(frame, face[index], 3, _FACE, -1)
             _label(frame, face[index], name, _FACE, below=index == CHIN)
+    if body is not None and body.valid:
+        placed = {joint.name: place(joint.landmark) for joint in body.joints if joint.landmark is not None}
+        for start, end in POSE_CONNECTIONS:
+            if start in placed and end in placed:
+                cv2.line(frame, placed[start], placed[end], _BODY, 2)
+        for name, point in placed.items():
+            cv2.circle(frame, point, 4, _BODY, -1)
+            if name.endswith("shoulder") or name.endswith("hip"):
+                _label(frame, point, name.replace("_", " "), _BODY, below=name.endswith("hip"))
 
 
 def _label(frame, point, text, color, *, below):

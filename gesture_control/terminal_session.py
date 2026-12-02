@@ -138,7 +138,7 @@ def _shell_alive(path):
 def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertical=Vertical.CONTROL):
     """Forward Ruby commands until the dedicated Terminal job exits."""
     folder = Path(tempfile.mkdtemp(prefix="gesturelayer-"))
-    leave_running = False
+    asleep = False
     launch = getattr(ruby, "launch_request", None)
     if not isinstance(launch, CommandRequest):
         launch = None
@@ -196,7 +196,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                             break
                     elif time.monotonic() >= deadline:
                         raise TerminalError("The GestureLayer Terminal did not start.")
-                    if not stop_requested and not leave_running:
+                    if not stop_requested:
                         dictating = (folder / "dictating").exists()
                         if dictating != muted:
                             ruby.mute_for_dictation(dictating)
@@ -205,7 +205,9 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                             request = entry if isinstance(entry, CommandRequest) else None
                             command = request.command if request else entry
                             if command == Command.SLEEP:
-                                leave_running = True
+                                stream.write(f"{Command.STOP.name}\n")
+                                stop_requested = True
+                                asleep = True
                                 break
                             if command == Command.REPORT:
                                 if request:
@@ -225,11 +227,12 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                             if command == Command.STOP and (request is None or request.expected is None):
                                 stop_requested = True
                                 stop_request = request
-                    if leave_running:
+                    if asleep:
                         break
-                    time.sleep(0.05)
+                    from gesture_control.pipelines import pump
+                    pump()
         finally:
-            if not leave_running and not status.exists() and _shell_alive(pid):
+            if not status.exists() and _shell_alive(pid):
                 with commands.open("a", encoding="ascii") as stream:
                     stream.write(f"{Command.STOP.name}\n")
                 for _ in range(100):
@@ -239,7 +242,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
             if muted:
                 ruby.mute_for_dictation(False)
             log = folder / "terminal.log"
-            if log.exists() and not leave_running:
+            if log.exists():
                 try:
                     record_path.mkdir(parents=True, exist_ok=True)
                     with log.open("rb") as source, (record_path / "terminal.log").open("xb") as destination:
@@ -248,9 +251,10 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                     pass
                 except OSError as error:
                     print(f"Ruby could not archive the GestureLayer Terminal log: {error}", flush=True)
-            if not leave_running and (stop_requested or (status.exists() and status.read_text().strip() == "0")):
+            if stop_requested or (status.exists() and status.read_text().strip() == "0"):
                 _terminal(_CLOSE, tty, title)
-        if leave_running:
+        if asleep:
+            ruby.speak(_SPOKEN[vertical][1])
             ruby.dismiss()
             raise RubyAsleep()
         result = int(status.read_text()) if status.exists() else None
@@ -271,8 +275,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
         if launch is not None:
             ruby.action_result(launch.turn, "failed", "GestureLayer couldn't start.",
                                {"gesture_layer": "unknown"})
-        if not leave_running:
-            for request in awaiting.values():
-                ruby.action_result(request.turn, "failed", "GestureLayer ended before I could verify that change.",
-                                   {"gesture_layer": "unknown"})
-            shutil.rmtree(folder, ignore_errors=True)
+        for request in awaiting.values():
+            ruby.action_result(request.turn, "failed", "GestureLayer ended before I could verify that change.",
+                               {"gesture_layer": "unknown"})
+        shutil.rmtree(folder, ignore_errors=True)

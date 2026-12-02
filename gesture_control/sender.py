@@ -358,17 +358,52 @@ def send_whatsapp(route, message):
     time.sleep(WHATSAPP_SEND_WAIT_S)
     try:
         sent = subprocess.run(
-            ["/usr/bin/osascript", "-e",
-             'tell application "WhatsApp" to activate\n'
-             'delay 0.5\n'
-             'tell application "System Events" to keystroke return'],
-            check=False, timeout=15,
+            ["/usr/bin/osascript", "-e", _PERSON_SCRIPT, "--", message],
+            check=False, timeout=20,
         )
     except (OSError, subprocess.TimeoutExpired):
         return "failed", "WhatsApp did not send."
     if sent.returncode != 0:
         return "failed", "WhatsApp did not send."
     return "sent", "WhatsApp accepted the send."
+
+
+# Paste the note into the open chat, then send it. The phone link does not refresh
+# the draft when that chat is already on screen, which dropped the follow-up note.
+_PERSON_SCRIPT = """
+on run argv
+    set noteText to item 1 of argv
+    set previousClip to ""
+    try
+        set previousClip to the clipboard as text
+    end try
+    set the clipboard to noteText
+    tell application "WhatsApp" to activate
+    delay 0.4
+    tell application "System Events"
+        tell process "WhatsApp"
+            set frontmost to true
+            set wrote to false
+            repeat with messageBox in text areas of window 1
+                try
+                    set focused of messageBox to true
+                    set value of messageBox to noteText
+                    set wrote to true
+                    exit repeat
+                end try
+            end repeat
+            if wrote is false then
+                keystroke "v" using command down
+                delay 0.3
+            end if
+            key code 36
+        end tell
+    end tell
+    try
+        set the clipboard to previousClip
+    end try
+end run
+"""
 
 
 # `chatButton` is the variable on purpose. `button` is an AppleScript class name and will not compile.
@@ -383,13 +418,15 @@ on run argv
         tell process "WhatsApp"
             set frontmost to true
             set matched to false
-            repeat with chatButton in buttons of entire contents of window 1
+            repeat with chatButton in entire contents of window 1
                 try
-                    set chatTitle to description of chatButton
-                    if chatTitle is chatName or chatTitle starts with query then
-                        click chatButton
-                        set matched to true
-                        exit repeat
+                    if role of chatButton as text is "AXButton" then
+                        set chatTitle to description of chatButton as text
+                        if chatTitle is chatName or chatTitle starts with query then
+                            click chatButton
+                            set matched to true
+                            exit repeat
+                        end if
                     end if
                 end try
             end repeat

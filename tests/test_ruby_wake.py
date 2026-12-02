@@ -1,6 +1,7 @@
 """Wake recognition and the handoff to Ruby's Terminal."""
 
 import shlex
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,6 +60,12 @@ class WakeDetection(unittest.TestCase):
             {"text": "it's time", "result": [{"word": "it's", "conf": 0.9}, {"word": "time", "conf": 0.9}]},
             recent,
         ))
+        kept = list(recent)
+        self.assertIsNone(ruby_wake._accepted_phrase(
+            {"text": "[unk]", "result": [{"word": "[unk]", "conf": 0.9, "start": 0.0, "end": 0.05}]},
+            recent,
+        ))
+        self.assertEqual(recent, kept)
         self.assertEqual(ruby_wake._accepted_phrase(
             {"text": "to wake up ruby", "result": [
                 {"word": word, "conf": 0.9} for word in ("to", "wake", "up", "ruby")]},
@@ -83,12 +90,16 @@ class WakeDetection(unittest.TestCase):
             folder = Path(directory)
 
             def launch(args, *, check, timeout, capture_output=None, text=None):
+                if args[0] == "ps":
+                    return subprocess.CompletedProcess(args, 0, "ttys000\n", "")
                 self.assertEqual(args[0], "/usr/bin/osascript")
+                if "quoted form of" not in args[2]:
+                    return subprocess.CompletedProcess(args, 0, "true", "")
                 command = next(Path(directory).rglob("Ruby.command"))
-                self.assertIn("quoted form of", args[2])
                 self.assertIn(str(command), args[2])
                 script = command.read_text()
                 self.assertIn("-m gesture_control --ruby --ruby-woken < /dev/tty", script)
+                self.assertIn("RUBY_TERMINAL_DIR=", script)
                 self.assertIn('printf \'%s\\n\' "$!"', script)
                 self.assertNotIn('"$$"', script)
                 (command.parent / "pid").write_text("123\n", encoding="ascii")
@@ -100,3 +111,36 @@ class WakeDetection(unittest.TestCase):
                 ruby_wake.open_ruby()
             self.assertEqual(active.call_args_list, [mock.call(123), mock.call(123)])
             self.assertEqual(list(folder.iterdir()), [])
+
+    def test_a_detached_ruby_process_releases_wake_while_terminal_stays_open(self):
+        with tempfile.TemporaryDirectory(prefix="ruby wake ") as directory:
+            folder = Path(directory)
+
+            def launch(args, *, check, timeout, capture_output=None, text=None):
+                if args[0] == "ps":
+                    return subprocess.CompletedProcess(args, 0, "??\n", "")
+                if args[0] != "/usr/bin/osascript" or "quoted form of" not in args[2]:
+                    return subprocess.CompletedProcess(args, 0, "true", "")
+                command = next(Path(directory).rglob("Ruby.command"))
+                (command.parent / "pid").write_text("123\n", encoding="ascii")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(ruby_wake, "STATE", folder), \
+                    mock.patch.object(ruby_wake.subprocess, "run", side_effect=launch), \
+                    mock.patch.object(ruby_wake, "_pid_alive", return_value=True), \
+                    mock.patch.object(ruby_wake.os, "kill") as stop, \
+                    mock.patch.object(ruby_wake.time, "sleep"):
+                ruby_wake.open_ruby()
+            stop.assert_called_once_with(123, ruby_wake.signal.SIGTERM)
+
+    def test_a_stalled_microphone_open_is_replaced(self):
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        proc.stdout = mock.Mock()
+        proc.wait.side_effect = subprocess.TimeoutExpired("capture", 2)
+        clock = iter((0, 20))
+        with mock.patch.object(ruby_wake.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(ruby_wake.select, "select", return_value=([], [], [])), \
+                mock.patch.object(ruby_wake.time, "monotonic", side_effect=lambda: next(clock)):
+            self.assertIsNone(ruby_wake._capture_phrase())
+        proc.kill.assert_called()

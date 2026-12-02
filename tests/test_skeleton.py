@@ -49,6 +49,26 @@ class Narration(unittest.TestCase):
         self.assertEqual(guide.update(HOLD_S + 2 * GAP_S + 2 * HOLD_S, both, both_derived, head_enabled=True),
                          "I can see your head. Nose, chin and the sides of the face are marked.")
 
+    def test_a_detection_on_the_face_is_not_called_a_hand(self):
+        guide = LabNarration()
+        hands, derived = _scene(_hand(x=0.5))
+        derived.head = SimpleNamespace(relative_distance=3.0, center_x=0.5, center_y=0.5)
+        guide.update(0.0, hands, derived, head_enabled=True)
+        spoken = guide.update(HOLD_S, hands, derived, head_enabled=True)
+        self.assertEqual(spoken, "I can see your head. Nose, chin and the sides of the face are marked.")
+        self.assertNotIn("hand", guide.latest)
+
+    def test_an_unsure_hand_is_not_named(self):
+        guide = LabNarration()
+        observation, derived_hand = _hand()
+        observation = HandObservation(
+            observation.track_id, 0, "Right", 0.2, 1.0, observation.image_landmarks, None, True)
+        hands, derived = _scene()
+        hands, derived = [observation], SimpleNamespace(hands=(derived_hand,), head=None)
+        guide.update(0.0, hands, derived, head_enabled=False)
+        self.assertEqual(guide.update(HOLD_S, hands, derived, head_enabled=False),
+                         "Step into view of the camera.")
+
     def test_a_small_hand_asks_you_to_move_closer_before_it_is_named(self):
         guide, scene = LabNarration(), _scene(_hand(scale=0.05))
         self.assertIsNone(guide.update(0.0, *scene, head_enabled=False))

@@ -10,8 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from gesture_control.sender import (
-    DISARMED_ROUTES, Recipient, Route, SendJob, SenderAgent, _GROUP_SCRIPT, job_from_contacts,
-    send_email, send_sms, send_whatsapp,
+    DISARMED_ROUTES, Recipient, Route, SendJob, SenderAgent, _GROUP_SCRIPT, _PERSON_SCRIPT,
+    job_from_contacts, send_email, send_sms, send_whatsapp,
 )
 
 
@@ -207,8 +207,14 @@ class Routes(unittest.TestCase):
                 ["/usr/bin/osacompile", "-o", str(target), "-e", _GROUP_SCRIPT],
                 check=False, capture_output=True, text=True, timeout=15,
             )
+            person = subprocess.run(
+                ["/usr/bin/osacompile", "-o", str(Path(folder) / "person.scpt"), "-e", _PERSON_SCRIPT],
+                check=False, capture_output=True, text=True, timeout=15,
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(person.returncode, 0, person.stderr)
         self.assertIn("chatButton", _GROUP_SCRIPT)
+        self.assertNotIn("buttons of entire contents", _GROUP_SCRIPT)
 
     def test_email_without_a_saved_account_is_not_sent(self):
         with tempfile.TemporaryDirectory() as folder:

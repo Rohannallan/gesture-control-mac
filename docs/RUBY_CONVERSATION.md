@@ -8,8 +8,9 @@ stop the controller independently of the dialogue model.
 
 Ruby uses local Vosk for recognition, MLX for dialogue, and Kokoro for speech. The
 controller validates actions against the session and control revision and provides the
-spoken result. Ruby’s Terminal uses its configured microphone. The capture loop discards
-input during playback to avoid echo; Return allows an explicit interruption.
+spoken result. Ruby’s Terminal uses its configured microphone. While she is speaking,
+only “kill the gesture control” and “bye bye, Ruby” are heard, and a sentence that is
+just her own line is ignored. Return still interrupts her and opens the next turn.
 
 ## Compare dialogue models and recognition
 

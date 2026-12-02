@@ -17,7 +17,8 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from datetime import datetime
 
 from gesture_control.ruby import (
-    Command, CommandInterpreter, CommandRequest, PhraseLesson, RubyListener, SpokenReply, greeting,
+    Command, CommandInterpreter, CommandRequest, PhraseLesson, RubyAsleep, RubyListener, SpokenReply,
+    echoes_playback, exit_command, greeting, is_stop_phrase,
 )
 from gesture_control.vertical import SessionLaunch, Vertical
 from test_dual_pinch import _EditsOutput
@@ -75,6 +76,8 @@ class SpokenIntent(unittest.TestCase):
             ("Mouse control off, Ruby", Command.MOUSE_OFF),
             ("Ruby, bye bye", Command.SLEEP),
             ("Bye-bye, Ruby", Command.SLEEP),
+            ("Ruby, goodbye", Command.SLEEP),
+            ("Good bye, Ruby", Command.SLEEP),
             ("Ruby, what did I do in my last session?", Command.REPORT),
             ("Ruby, tell me what happened", Command.REPORT),
             ("Ruby, activate two-hand mode", Command.TWO_HAND_ON),
@@ -86,11 +89,32 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, start the medical layer", Command.MEDICAL),
             ("Ruby, start medical monitoring", Command.MEDICAL),
             ("Ruby, open the lab", Command.MEDICAL),
+            ("Ruby, stop the lab", Command.STOP),
+            ("Ruby, kill the medical layer", Command.STOP),
+            ("Ruby, close the medical layer", Command.STOP),
             ("Ruby, start combined mode", Command.COMBINED),
             ("Ruby, watch me while I work", Command.COMBINED),
         ):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
+        stop = {"text": "Ruby, kill the medical layer", "result": [
+            {"word": word, "conf": 0.9} for word in ("ruby", "kill", "the", "medical", "layer")]}
+        self.assertTrue(is_stop_phrase(stop))
+        self.assertFalse(is_stop_phrase({"text": "Ruby, I am okay", "result": [
+            {"word": word, "conf": 0.9} for word in ("ruby", "i", "am", "okay")]}))
+        self.assertIs(exit_command("kill the gesture control now"), Command.STOP)
+        self.assertIs(exit_command("ruby [unk] bye bye"), Command.SLEEP)
+        self.assertIs(exit_command("bye bye"), Command.SLEEP)
+        self.assertIs(exit_command("goodbye"), Command.SLEEP)
+        self.assertIs(exit_command("bye by ruby"), Command.SLEEP)
+        self.assertIs(exit_command("kill the jester control"), Command.STOP)
+        self.assertIs(parser.accept({"text": "ruby starred the gesture control"}, 10), Command.START)
+        self.assertIs(parser.accept({"text": "juby start digestion control"}, 10), Command.START)
+        self.assertIs(parser.accept({"text": "ruby started usher control"}, 10), Command.START)
+        self.assertIsNone(parser.accept({"text": "ruby starred in the show"}, 10))
+        self.assertIs(exit_command("bye ruby"), Command.SLEEP)
+        self.assertIsNone(exit_command("bye"))
+        self.assertIsNone(exit_command("ruby don't kill the gesture control"))
 
     def test_paraphrases_with_ruby_at_either_end(self):
         parser = CommandInterpreter()
@@ -241,6 +265,58 @@ class RubyLearning(unittest.TestCase):
         listener._decode(stream, 48000, decoder, transcription=transcription, lesson=lesson)
         lesson.note.assert_called_once_with("fire up hand tracking", mock.ANY)
         self.assertEqual(transcription.AcceptWaveform.call_count, 3)
+
+    def test_command_grammar_recovers_basic_actions_during_conversation(self):
+        for heard, command in (
+            ("ruby turn off mouse control", Command.MOUSE_OFF),
+            ("ruby turn on mouse control", Command.MOUSE_ON),
+            ("ruby enable both hands", Command.TWO_HAND_ON),
+        ):
+            with self.subTest(command=command):
+                listener = RubyListener()
+                listener._conversation_until = float("inf")
+                grammar, transcription, stream = mock.Mock(), mock.Mock(), mock.Mock()
+                grammar.AcceptWaveform.return_value = False
+                grammar.FinalResult.return_value = json.dumps(self._result(heard))
+                transcription.AcceptWaveform.return_value = True
+                transcription.Result.return_value = json.dumps(self._result(heard + " [unk]"))
+
+                def read(_frames):
+                    listener._stop.set()
+                    return b"\x01\x00", False
+
+                stream.read.side_effect = read
+                listener._decode(stream, 16000, grammar, transcription=transcription)
+                self.assertEqual(listener.take_commands(), (CommandRequest(command, 1),))
+                self.assertIsNone(listener._pending_task)
+
+    def test_command_grammar_recovers_status_without_overriding_negation_or_confirmation(self):
+        listener = RubyListener()
+        decoder = mock.Mock()
+        parser = CommandInterpreter(session=True)
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps(self._result("ruby what mode am i in"))
+        result = self._result("ruby what mod and i in")
+        recovered = listener._recover_exact_command(result, decoder, (b"audio",), 1, parser)
+        self.assertEqual(recovered["text"], "ruby what mode am i in")
+
+        decoder.reset_mock()
+        for text in ("ruby do not turn on mouse control", "ruby the manual says turn on mouse control",
+                     "ruby yes do that", "turn on mouse control"):
+            with self.subTest(text=text):
+                result = self._result(text)
+                self.assertIs(listener._recover_exact_command(result, decoder, (b"audio",), 2, parser), result)
+        decoder.AcceptWaveform.assert_not_called()
+
+    def test_command_recovery_does_not_turn_a_question_into_an_action(self):
+        listener = RubyListener()
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps(self._result("ruby turn on mouse control"))
+        result = self._result("ruby what does mouse control do")
+        recovered = listener._recover_exact_command(result, decoder, (b"audio",), 1,
+                                                    CommandInterpreter(session=True))
+        self.assertIs(recovered, result)
 
     def test_awake_ruby_accepts_a_command_without_her_name(self):
         parser = CommandInterpreter(session=True)
@@ -594,6 +670,76 @@ class RubyLaunch(unittest.TestCase):
         ruby.action_result.assert_called_once_with(
             41, "failed", "GestureLayer ended before I could verify that change.", {"gesture_layer": "unknown"})
 
+    def test_uncertain_stop_and_goodbye_still_run(self):
+        listener = RubyListener()
+        parser = CommandInterpreter(session=True)
+        stop = {"text": "ruby kill the gesture control", "result": [
+            {"word": "ruby", "conf": 0.9}, {"word": "kill", "conf": 0.4},
+            {"word": "the", "conf": 0.9}, {"word": "gesture", "conf": 0.9},
+            {"word": "control", "conf": 0.9}]}
+        with listener._condition:
+            request = listener._command_from_transcript(stop, 1, None, parser)
+            self.assertEqual(request.command, Command.STOP)
+            self.assertFalse(listener._replies)
+            goodbye = {"text": "bye bye [unk] ruby", "result": [
+                {"word": "bye", "conf": 0.42}, {"word": "bye", "conf": 0.42}, {"word": "ruby", "conf": 0.42}]}
+            self.assertIs(listener._command_from_transcript(goodbye, 2, None, parser), Command.SLEEP)
+            self.assertIsNone(listener._command_from_transcript(
+                {"text": "ruby don't kill the gesture control"}, 3, None, parser))
+
+    def test_bye_bye_ends_the_idle_session(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.append(Command.SLEEP)
+        with mock.patch.object(voice, "dismiss") as goodbye, mock.patch("builtins.print"):
+            with self.assertRaises(RubyAsleep):
+                voice.wait_for_start()
+        goodbye.assert_called_once_with()
+
+    def test_kill_while_idle_says_gesture_control_is_already_off(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.extend((Command.STOP, Command.START))
+        with mock.patch.object(voice, "speak") as speak, mock.patch("builtins.print"):
+            self.assertFalse(voice.wait_for_start())
+        speak.assert_called_once_with("Gesture control is already off, sir.")
+
+    def test_bye_bye_stops_gesture_control_and_ends_ruby(self):
+        ruby = mock.Mock()
+        ruby.take_commands.side_effect = [(Command.SLEEP,), ()]
+        tty = "/dev/ttys-bye"
+        bridge = title = None
+
+        def terminal(script, *arguments):
+            nonlocal bridge, title
+            if script == terminal_session._OPEN:
+                command, title = arguments
+                words = shlex.split(command)
+                bridge = Path(words[words.index("--ruby-session") + 1])
+                (bridge / "pid").write_text(str(os.getpid()))
+                return tty
+            self.assertEqual(script, terminal_session._CLOSE)
+            self.assertEqual(arguments, (tty, title))
+            return "true"
+
+        seen = {}
+
+        def wait(_seconds):
+            seen["commands"] = (bridge / "commands").read_text()
+            if "STOP" in seen["commands"]:
+                (bridge / "status").write_text("0")
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(terminal_session, "_terminal", side_effect=terminal) as scripted, \
+                mock.patch.object(terminal_session.time, "sleep", side_effect=wait):
+            root = Path(folder)
+            with self.assertRaises(RubyAsleep):
+                terminal_session.run_terminal_session(ruby, root, root / "take", (), two_hand=False)
+        self.assertEqual(scripted.call_count, 2)
+        self.assertIn("STOP", seen["commands"])
+        ruby.dismiss.assert_called_once_with()
+        ruby.speak.assert_any_call("Gesture control is off, sir.")
+
     def test_stop_leaves_later_commands_for_the_next_session(self):
         voice = RubyListener()
         voice._ready.set()
@@ -640,7 +786,7 @@ class RubyLaunch(unittest.TestCase):
         listener._speaker.speak.assert_called_once_with(text, listener._playback_cancel, listener._muted,
                                                        on_start=mock.ANY)
 
-    def test_ruby_does_not_recognize_audio_while_playback_is_active(self):
+    def test_ruby_ignores_ordinary_audio_while_playback_is_active(self):
         listener = RubyListener()
         stream = mock.Mock()
         playback = mock.Mock()
@@ -649,15 +795,58 @@ class RubyLaunch(unittest.TestCase):
         def read(_frames):
             if stream.read.call_count == 3:
                 listener._stop.set()
-            return b"speech", False
+            return b"\x00\x00", False
 
         stream.read.side_effect = read
         decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = False
         with mock.patch.object(listener, "_play_reply", return_value=playback):
             listener._decode(stream, 48000, decoder)
-        decoder.AcceptWaveform.assert_not_called()
-        self.assertEqual(decoder.Reset.call_count, 3)
+        self.assertEqual(decoder.AcceptWaveform.call_count, 3)
+        decoder.Result.assert_not_called()
+        self.assertFalse(listener._commands)
         playback.join.assert_called_once_with(timeout=2)
+
+    def test_bye_bye_is_heard_while_ruby_is_speaking(self):
+        listener = RubyListener()
+        stream = mock.Mock()
+        playback = mock.Mock()
+        playback.is_alive.return_value = True
+
+        def read(_frames):
+            if stream.read.call_count == 2:
+                listener._stop.set()
+            return b"\x00\x00", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps({"text": "ruby bye bye"})
+        with mock.patch.object(listener, "_play_reply", return_value=playback):
+            listener._decode(stream, 48000, decoder)
+        self.assertIn(Command.SLEEP, listener._commands)
+
+    def test_her_own_sentence_is_not_a_stop_command(self):
+        listener = RubyListener()
+        listener._speaking = "Turning gesture control off."
+        stream = mock.Mock()
+        playback = mock.Mock()
+        playback.is_alive.return_value = True
+
+        def read(_frames):
+            if stream.read.call_count == 2:
+                listener._stop.set()
+            return b"\x00\x00", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps({"text": "turn gesture control off", "result": [
+            {"word": word, "conf": 0.9} for word in ("turn", "gesture", "control", "off")]})
+        with mock.patch.object(listener, "_play_reply", return_value=playback):
+            listener._decode(stream, 48000, decoder)
+        self.assertFalse(listener._commands)
+        self.assertTrue(echoes_playback("turn gesture control off", listener._speaking))
 
     def test_kokoro_playback_stops_when_wispr_takes_the_microphone(self):
         speaker = object.__new__(KokoroSpeaker)

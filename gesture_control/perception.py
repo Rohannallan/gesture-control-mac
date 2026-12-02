@@ -13,7 +13,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
 from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
-from gesture_control.signals import HeadObservation, Landmark, to_ns
+from gesture_control.signals import BodyJoint, BodyObservation, HeadObservation, Landmark, to_ns
 
 
 # Indices into MediaPipe's 21 hand landmarks.
@@ -30,6 +30,27 @@ HAND_CONNECTIONS = [
 # enough for where the head is and how large it appears; its pose comes from the matrix.
 FACE_KEY_POINTS = (1, 10, 152, 234, 454)
 NOSE, FOREHEAD, CHIN, FACE_LEFT, FACE_RIGHT = range(5)
+
+# MediaPipe pose indices kept for the lab. The eyes are not among them.
+# Left and right are the person's, on the same mirrored picture the hands use.
+POSE_JOINTS = (
+    (11, "left_shoulder"), (12, "right_shoulder"),
+    (13, "left_elbow"), (14, "right_elbow"),
+    (15, "left_wrist"), (16, "right_wrist"),
+    (23, "left_hip"), (24, "right_hip"),
+    (25, "left_knee"), (26, "right_knee"),
+    (27, "left_ankle"), (28, "right_ankle"),
+)
+POSE_MIN_VISIBILITY = 0.5
+POSE_CONNECTIONS = (
+    ("left_shoulder", "right_shoulder"),
+    ("left_shoulder", "left_elbow"), ("left_elbow", "left_wrist"),
+    ("right_shoulder", "right_elbow"), ("right_elbow", "right_wrist"),
+    ("left_shoulder", "left_hip"), ("right_shoulder", "right_hip"),
+    ("left_hip", "right_hip"),
+    ("left_hip", "left_knee"), ("left_knee", "left_ankle"),
+    ("right_hip", "right_knee"), ("right_knee", "right_ankle"),
+)
 
 
 @dataclass(frozen=True)
@@ -105,3 +126,43 @@ class FaceLandmarker:
 
 def _landmarks(points):
     return tuple(Landmark(p.x, p.y, p.z) for p in points)
+
+
+class PoseLandmarker:
+    """MediaPipe Pose Landmarker for one person: shoulders, arms, hips and legs.
+
+    It does not read the eyes. A joint below POSE_MIN_VISIBILITY is missing, not guessed.
+    """
+
+    def __init__(self, model_path):
+        self._landmarker = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_poses=1,
+            min_pose_detection_confidence=POSE_MIN_VISIBILITY,
+            min_pose_presence_confidence=POSE_MIN_VISIBILITY,
+            min_tracking_confidence=POSE_MIN_VISIBILITY,
+        ))
+        self._last_ms = 0
+
+    def detect(self, frame_bgr, stamp):
+        """The body in a BGR frame captured at `stamp` seconds. `valid` is False when no joint was seen."""
+        self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        result = self._landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
+        if not result.pose_landmarks:
+            return BodyObservation(to_ns(stamp), tuple(BodyJoint(name, None) for _, name in POSE_JOINTS), False)
+        pose = result.pose_landmarks[0]
+        joints = tuple(BodyJoint(name, _visible(pose[index])) for index, name in POSE_JOINTS)
+        return BodyObservation(to_ns(stamp), joints, any(joint.landmark is not None for joint in joints))
+
+    def close(self):
+        self._landmarker.close()
+
+
+def _visible(point):
+    visibility = getattr(point, "visibility", None)
+    if visibility is not None and visibility < POSE_MIN_VISIBILITY:
+        return None
+    return Landmark(point.x, point.y, point.z, None if visibility is None else float(visibility),
+                    None if getattr(point, "presence", None) is None else float(point.presence))

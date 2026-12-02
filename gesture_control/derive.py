@@ -37,6 +37,7 @@ from gesture_control.mapping import to_region
 from gesture_control.perception import CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, INDEX_TIP, MIDDLE_TIP, WRIST
 from gesture_control.signals import (
     SCHEMA_VERSION,
+    BodyDerivedSignals,
     DerivedSignalFrame,
     HandDerivedSignals,
     HeadDerivedSignals,
@@ -79,6 +80,8 @@ class SignalDeriver:
         self._apart = None  # (seconds, track ids, distance between the hands) on the last two-hand frame
         self._head = None  # the HeadDerivedSignals of the newest head observation
         self._head_seen_ns = None  # the camera time of the newest head observation, face or no face
+        self._body = None
+        self._body_seen_ns = None
 
     def update(self, raw):
         """The derived frame for one raw frame."""
@@ -89,12 +92,25 @@ class SignalDeriver:
             self._head_seen_ns = raw.head.source_timestamp_ns
             self._head = head_signals(raw.head, self._head, width, height, raw.processed_timestamp_ns)
         age_ms = None if raw.head is None else (raw.camera.source_timestamp_ns - raw.head.source_timestamp_ns) / 1e6
-        return DerivedSignalFrame(SCHEMA_VERSION, raw.processed_timestamp_ns, hands, two, self._head, age_ms)
+        self._remember_body(raw.body, raw.processed_timestamp_ns)
+        return DerivedSignalFrame(SCHEMA_VERSION, raw.processed_timestamp_ns, hands, two, self._head, age_ms, self._body)
 
     def no_frame(self, timestamp_ns):
         """The derived frame for a moment the camera delivered nothing."""
         age_ms = None if self._head_seen_ns is None else (timestamp_ns - self._head_seen_ns) / 1e6
-        return DerivedSignalFrame(SCHEMA_VERSION, timestamp_ns, (), None, self._head, age_ms)
+        return DerivedSignalFrame(SCHEMA_VERSION, timestamp_ns, (), None, self._head, age_ms, self._body)
+
+    def _remember_body(self, body, timestamp_ns):
+        if body is None:
+            return
+        if not body.valid:
+            self._body = None
+            self._body_seen_ns = body.source_timestamp_ns
+            return
+        if body.source_timestamp_ns == self._body_seen_ns:
+            return
+        self._body_seen_ns = body.source_timestamp_ns
+        self._body = body_signals(body, self._body, timestamp_ns)
 
     def _hand(self, hand, width, height, timestamp_ns):
         landmarks, now = hand.image_landmarks, to_seconds(timestamp_ns)
@@ -261,6 +277,49 @@ def head_signals(head, previous, width, height, derived_timestamp_ns):
         yaw_deg=yaw, pitch_deg=pitch, roll_deg=roll,
         center_x=sum(p.x for p in sides) / 4, center_y=sum(p.y for p in sides) / 4,
         relative_distance=distance, facing_screen_confidence=facing_screen(yaw, pitch), **rates)
+
+
+# An elbow this far above its shoulder, in fractions of the frame, counts as raised.
+ARM_RAISED_MARGIN = 0.02
+
+
+def body_signals(body, previous, derived_timestamp_ns):
+    """The derived signals of one body observation. A joint that was not seen stays missing."""
+    points = {joint.name: joint.landmark for joint in body.joints}
+
+    def pair(left, right):
+        return points.get(left), points.get(right)
+
+    def both(left, right):
+        seen = pair(left, right)
+        return seen[0] is not None and seen[1] is not None
+
+    left_shoulder, right_shoulder = pair("left_shoulder", "right_shoulder")
+    tilt = mid_x = mid_y = None
+    if both("left_shoulder", "right_shoulder") and abs(left_shoulder.x - right_shoulder.x) > 1e-4:
+        tilt = math.degrees(math.atan2(-(left_shoulder.y - right_shoulder.y), left_shoulder.x - right_shoulder.x))
+        mid_x = (left_shoulder.x + right_shoulder.x) / 2
+        mid_y = (left_shoulder.y + right_shoulder.y) / 2
+    speed = None
+    if previous is not None and mid_x is not None and previous.shoulder_mid_x is not None:
+        dt = (body.source_timestamp_ns - previous.source_timestamp_ns) / 1e9
+        if dt > 0:
+            speed = math.hypot(mid_x - previous.shoulder_mid_x, mid_y - previous.shoulder_mid_y) / dt
+    raised = None
+    if both("left_elbow", "left_shoulder") and both("right_elbow", "right_shoulder"):
+        left_elbow, right_elbow = points["left_elbow"], points["right_elbow"]
+        raised = (left_elbow.y < left_shoulder.y - ARM_RAISED_MARGIN
+                  and right_elbow.y < right_shoulder.y - ARM_RAISED_MARGIN)
+    return BodyDerivedSignals(
+        body.source_timestamp_ns, derived_timestamp_ns,
+        shoulder_tilt_deg=tilt, shoulder_mid_x=mid_x, shoulder_mid_y=mid_y, shoulder_speed=speed,
+        arms_raised=raised,
+        shoulders_visible=both("left_shoulder", "right_shoulder"),
+        elbows_visible=both("left_elbow", "right_elbow"),
+        hips_visible=both("left_hip", "right_hip"),
+        knees_visible=both("left_knee", "right_knee"),
+        ankles_visible=both("left_ankle", "right_ankle"),
+    )
 
 
 def _turn(degrees):

@@ -37,7 +37,8 @@ class QwenCommands:
             text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
                                        "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
         )
-        ready = self._read(20)
+        # The 1.5B model can take longer than a short command to load on this Mac.
+        ready = self._read(45)
         if ready != "ready":
             self.close()
             return False
@@ -63,7 +64,9 @@ class QwenCommands:
         except OSError:
             self.close()
             return None
-        line = self._read(6)
+        # A conversational reply is up to 144 tokens. Six seconds expired mid-answer,
+        # killed the model, and the sentence became "I missed that."
+        line = self._read(18)
         if not line:
             # The next request must never read a response from a timed-out turn.
             self.close()

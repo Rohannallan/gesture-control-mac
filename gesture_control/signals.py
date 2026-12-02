@@ -71,6 +71,23 @@ class HeadObservation:
 
 
 @dataclass(frozen=True)
+class BodyJoint:
+    """One body joint. `landmark` is None when the model did not see it."""
+
+    name: str
+    landmark: Optional[Landmark]
+
+
+@dataclass(frozen=True)
+class BodyObservation:
+    """Shoulders, arms, hips and legs. The eyes are not read."""
+
+    source_timestamp_ns: int
+    joints: tuple[BodyJoint, ...]
+    valid: bool
+
+
+@dataclass(frozen=True)
 class RawSignalFrame:
     schema_version: int
     camera: CameraFrameMeta
@@ -79,6 +96,8 @@ class RawSignalFrame:
     head: Optional[HeadObservation]
     hand_inference_ms: Optional[float]
     head_inference_ms: Optional[float]
+    # Absent from recordings made before the body model ran beside the hands.
+    body: Optional[BodyObservation] = None
 
 
 # --- Level 2: derived -------------------------------------------------------------------
@@ -158,6 +177,26 @@ class HeadDerivedSignals:
 
 
 @dataclass(frozen=True)
+class BodyDerivedSignals:
+    """Movement of the body joints. These are measurements, not a reading of a condition."""
+
+    source_timestamp_ns: int
+    derived_timestamp_ns: int
+
+    shoulder_tilt_deg: Optional[float] = None  # 0 when the shoulders are level; positive when the person's left is higher
+    shoulder_mid_x: Optional[float] = None
+    shoulder_mid_y: Optional[float] = None
+    shoulder_speed: Optional[float] = None  # fraction of the frame per second
+
+    arms_raised: Optional[bool] = None  # both elbows above their shoulders; None when an arm is not visible
+    shoulders_visible: Optional[bool] = None
+    elbows_visible: Optional[bool] = None
+    hips_visible: Optional[bool] = None
+    knees_visible: Optional[bool] = None
+    ankles_visible: Optional[bool] = None
+
+
+@dataclass(frozen=True)
 class DerivedSignalFrame:
     schema_version: int
     timestamp_ns: int
@@ -165,6 +204,7 @@ class DerivedSignalFrame:
     two_hand: Optional[TwoHandDerivedSignals]
     head: Optional[HeadDerivedSignals]
     head_age_ms: Optional[float]
+    body: Optional[BodyDerivedSignals] = None
 
 
 # --- Level 3: intent --------------------------------------------------------------------

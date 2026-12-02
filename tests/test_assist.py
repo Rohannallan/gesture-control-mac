@@ -7,7 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from gesture_control.assist import (
-    ABSENT_SEND_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, SHAKE_HOLD_S, SandboxAssist, follow_up_message,
+    ABSENT_SEND_S, ARMS_HOLD_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, LEAN_HOLD_S, SHAKE_HOLD_S,
+    SandboxAssist, follow_up_message,
     load_contacts, pose_flags, practice_message, what_ruby_noticed,
 )
 from gesture_control.ruby import Command, CommandInterpreter
@@ -116,6 +117,24 @@ class Scene(unittest.TestCase):
             self.assertEqual(_step(quiet, SHAKE_HOLD_S + 1, shaking=False), [])
             self.assertEqual(quiet.phase, "idle")
 
+    def test_both_arms_up_is_its_own_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            self.assertEqual(_step(box, 0, arms=True), [])
+            asked = _step(box, ARMS_HOLD_S, arms=True)
+            self.assertEqual(asked, ["Both arms are up. Are you okay? Do you need help?"])
+            self.assertEqual(opened.jobs, [])
+            self.assertIn("Both of his arms stayed up.", what_ruby_noticed("arms", "stayed"))
+
+    def test_tilted_shoulders_are_their_own_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            self.assertEqual(_step(box, 0, lean=True), [])
+            asked = _step(box, LEAN_HOLD_S, lean=True)
+            self.assertEqual(asked, ["Your shoulders are tilted. Are you okay? Do you need help?"])
+            self.assertEqual(opened.jobs, [])
+            self.assertIn("His shoulders stayed tilted.", what_ruby_noticed("lean", "stayed"))
+
     def test_saying_you_need_help_opens_the_map_and_send_opens_the_message(self):
         with tempfile.TemporaryDirectory() as folder:
             box, opened = _box(folder, [{"name": "Ada", "whatsapp": "+91 98 000", "email": ""}])
@@ -186,12 +205,17 @@ class Scene(unittest.TestCase):
         head = SimpleNamespace(pitch_deg=-30.0)
         still = SimpleNamespace(speed=0.0, index_pinch_ratio=1.0)
         derived = SimpleNamespace(head=head, hands=(still,))
-        self.assertEqual(pose_flags(derived), (True, True, False))
+        self.assertEqual(pose_flags(derived), (True, True, False, False, False))
         shaking = SimpleNamespace(speed=2.0, index_pinch_ratio=0.1)
         derived.hands = (shaking, shaking)
         self.assertEqual(pose_flags(derived)[2], False)
         shaking.index_pinch_ratio = 1.0
         self.assertEqual(pose_flags(derived)[2], True)
+        derived.body = SimpleNamespace(arms_raised=True, shoulder_tilt_deg=0.0)
+        self.assertTrue(pose_flags(derived)[3])
+        self.assertFalse(pose_flags(derived)[4])
+        derived.body = SimpleNamespace(arms_raised=False, shoulder_tilt_deg=15.0)
+        self.assertTrue(pose_flags(derived)[4])
 
     def test_the_draft_gives_the_reason_without_measurements(self):
         with tempfile.TemporaryDirectory() as folder:
