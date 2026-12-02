@@ -4,6 +4,9 @@ models/*.task
 models/vosk-model-*/
 models/kokoro/
 models/ruby/
+gesture_control/assist_contacts.json
+gesture_control/sender_mail.json
+gesture_control/LocationHelper.app/
 .DS_Store
 pinch_samples.csv
 recordings/*.jsonl

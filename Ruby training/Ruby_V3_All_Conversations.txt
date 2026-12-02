@@ -1,0 +1,2540 @@
+--- CONVERSATION 001 | direct_control | short ---
+
+USER: Ruby, turn off the second hand.
+SAY: Switching to single-hand control, sir.
+DO: TWO_HAND_OFF
+
+USER: What can I still do?
+SAY: Your primary hand retains pointer movement, clicking, dragging and scrolling in single-hand mode.
+DO: NONE
+
+USER: All right. Bring the second hand back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 002 | direct_control | short ---
+
+USER: Give me both hands, Ruby.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: Actually, only one.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: Thanks.
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 003 | direct_control | short ---
+
+USER: Ruby, check my gesture settings.
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: Don't switch anything.
+SAY: Of course. Just checking.
+DO: NONE
+
+--- CONVERSATION 004 | direct_control | short ---
+
+USER: I need single-hand access for this.
+SAY: Switching to one-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Does that disable my camera?
+SAY: No. This request changes hand access, not camera operation.
+DO: NONE
+
+USER: Okay, good.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 005 | direct_control | short ---
+
+USER: Two-handed control, please.
+SAY: Requesting two-hand mode.
+DO: TWO_HAND_ON
+
+USER: What does the other hand do?
+SAY: It can scroll while the primary hand retains pointer ownership.
+DO: NONE
+
+USER: That's useful.
+SAY: Especially when you need the pointer and scrolling at the same time.
+DO: NONE
+
+--- CONVERSATION 006 | direct_control | short ---
+
+USER: Switch off dual-hand mode, Ruby.
+SAY: Switching off second-hand access.
+DO: TWO_HAND_OFF
+
+USER: Check whether that worked.
+SAY: Checking the reported mode.
+DO: STATUS
+
+--- CONVERSATION 007 | direct_control | short ---
+
+USER: Both hands on.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: No, wait. One hand only.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Leave it there.
+SAY: No further changes.
+DO: NONE
+
+--- CONVERSATION 008 | direct_control | short ---
+
+USER: Ruby, are both hands active?
+SAY: I'll check the current mode.
+DO: STATUS
+
+USER: I want them active regardless.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: Good.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 009 | direct_control | short ---
+
+USER: Second hand off, please.
+SAY: Disabling secondary-hand access.
+DO: TWO_HAND_OFF
+
+USER: And if I need it again?
+SAY: Just ask me to enable both hands.
+DO: NONE
+
+USER: Do that now.
+SAY: Enabling the second hand.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 010 | direct_control | short ---
+
+USER: Turn one-hand mode on.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Now verify it.
+SAY: Checking the controller status.
+DO: STATUS
+
+USER: That's it.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 011 | direct_control | medium ---
+
+USER: I want to use both hands for the next part of the demo.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+USER: Explain why I would use this instead of just one.
+SAY: You can scroll with your secondary hand while retaining pointer control with your primary hand.
+DO: NONE
+
+USER: All right, now remove the other hand.
+SAY: Switching back to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: What does that leave me with?
+SAY: The full primary-hand controls remain available in single-hand mode.
+DO: NONE
+
+--- CONVERSATION 012 | direct_control | medium ---
+
+USER: Hey Ruby, get me the current gesture mode.
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: I think it's two hands, but I want only one.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: I'm going to use my free hand to speak.
+SAY: That is a useful scenario for limiting secondary-hand control.
+DO: NONE
+
+USER: Don't touch the settings until I say otherwise.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 013 | direct_control | medium ---
+
+USER: Ruby, I want both hands controlling my Mac.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Can I move the cursor with both?
+SAY: Not in the current design. Pointer ownership stays with the primary hand, while the secondary hand can scroll.
+DO: NONE
+
+USER: One pointer is enough. Keep both enabled.
+SAY: Understood. No additional mode change.
+DO: NONE
+
+USER: Check that they really are enabled.
+SAY: Verifying the controller mode.
+DO: STATUS
+
+--- CONVERSATION 014 | direct_control | medium ---
+
+USER: Let me use just one hand, Ruby.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Actually I want to compare the two modes.
+SAY: We can compare them on the same task and see which is faster or less error-prone.
+DO: NONE
+
+USER: Start with two for comparison.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: When I'm done, I'll tell you to switch again.
+SAY: Sounds good.
+DO: NONE
+
+--- CONVERSATION 015 | indirect_control | medium ---
+
+USER: I keep bumping the page while talking to the camera.
+SAY: Is your other hand unintentionally scrolling?
+DO: NONE
+
+USER: Yes. Make it so that hand doesn't control anything.
+SAY: Switching to one-hand access.
+DO: TWO_HAND_OFF
+
+USER: Can I continue using my main hand?
+SAY: Yes, that is the purpose of single-hand mode.
+DO: NONE
+
+USER: Great. Let's continue.
+SAY: Go ahead.
+DO: NONE
+
+--- CONVERSATION 016 | indirect_control | medium ---
+
+USER: I have one hand on the pointer, but I want my free hand to scroll too. Can you make that possible?
+SAY: Enabling two-hand mode for concurrent scrolling and pointer control.
+DO: TWO_HAND_ON
+
+USER: Will it take away my pointer?
+SAY: The secondary-hand scrolling role is designed to preserve primary-hand pointer ownership.
+DO: NONE
+
+USER: Okay, let me try it.
+SAY: Go ahead.
+DO: NONE
+
+--- CONVERSATION 017 | indirect_control | short ---
+
+USER: Ruby, I don't need the extra hand anymore. Disable its control.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: That's what I meant.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 018 | indirect_control | medium ---
+
+USER: I'm about to explain something using exaggerated hand movements.
+SAY: Would you like me to restrict gesture control to your primary hand?
+DO: NONE
+
+USER: Yes, keep the other out of the control loop.
+SAY: Disabling second-hand access.
+DO: TWO_HAND_OFF
+
+USER: When I finish talking, I'll need both.
+SAY: Just let me know when you're ready.
+DO: NONE
+
+USER: I'm finished. Give me the other one back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 019 | indirect_control | medium ---
+
+USER: My hands keep fighting for the interaction. I'd rather work in a simpler mode.
+SAY: Would single-hand control be what you want?
+DO: NONE
+
+USER: Exactly, switch to that.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Tell me why that's simpler.
+SAY: There is one active hand role to manage, reducing potential secondary-hand input.
+DO: NONE
+
+USER: Good.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 020 | indirect_control | short ---
+
+USER: One hand isn't enough for this demonstration. I need the other one to be usable too.
+SAY: Enabling the second hand.
+DO: TWO_HAND_ON
+
+USER: Thanks, Ruby.
+SAY: You're welcome.
+DO: NONE
+
+--- CONVERSATION 021 | indirect_control | medium ---
+
+USER: I'm scrolling a long document and switching back and forth between scrolling and moving the cursor.
+SAY: Two-hand interaction might help. Do you want me to enable it?
+DO: NONE
+
+USER: Yes, I'd like to try that.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: If it feels awkward, can I go back?
+SAY: Yes. Ask for single-hand mode.
+DO: NONE
+
+USER: It feels awkward. Let's go back.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 022 | indirect_control | medium ---
+
+USER: I need my free hand to be safe to wave around while I point with the other.
+SAY: Do you mean that only your primary hand should produce gesture controls?
+DO: NONE
+
+USER: Yes. Give me that setup.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Not a full shutdown.
+SAY: Correct. Only hand access is being requested.
+DO: NONE
+
+--- CONVERSATION 023 | indirect_control | short ---
+
+USER: I'd like to put the secondary hand back into the mix.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: That should help with this timeline.
+SAY: You can test whether concurrent scrolling makes navigating it easier.
+DO: NONE
+
+--- CONVERSATION 024 | indirect_control | medium ---
+
+USER: I'm trying to film this without accidental scrolls from my other hand.
+SAY: Should I temporarily restrict control to one hand?
+DO: NONE
+
+USER: Please, yes.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Actually, before I film, check what the state is.
+SAY: Checking the current controller state.
+DO: STATUS
+
+USER: Don't change it again.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 025 | indirect_control | medium ---
+
+USER: Can you help me stop the second hand from affecting the interface while I keep using the main one?
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: I'm not talking about physical tracking, just control.
+SAY: Understood. The request concerns control access, not necessarily whether the camera detects both hands.
+DO: NONE
+
+USER: Perfect.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 026 | clarification | medium ---
+
+USER: Ruby, change it.
+SAY: Which setting do you want changed?
+DO: NONE
+
+USER: The hand access.
+SAY: Would you like one hand active or both?
+DO: NONE
+
+USER: Both.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: Thank you.
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 027 | clarification | short ---
+
+USER: The other one, Ruby.
+SAY: Do you mean the other hand or the other interaction mode?
+DO: NONE
+
+USER: The other hand. Bring it back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 028 | clarification | medium ---
+
+USER: Can you stop that?
+SAY: What would you like stopped?
+DO: NONE
+
+USER: The scrolling from my second hand.
+SAY: Do you want to disable that hand's control access?
+DO: NONE
+
+USER: Yes, leave the main hand alone.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 029 | clarification | medium ---
+
+USER: Make the system less distracting.
+SAY: What's distracting you: unwanted secondary-hand input, pointer jitter, or something else?
+DO: NONE
+
+USER: The extra hand.
+SAY: Would you like me to disable its control?
+DO: NONE
+
+USER: Yes.
+SAY: Switching off second-hand access.
+DO: TWO_HAND_OFF
+
+USER: That's it.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 030 | clarification | short ---
+
+USER: Can you give me the other mode?
+SAY: Which mode are you currently using?
+DO: NONE
+
+USER: One hand.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 031 | clarification | medium ---
+
+USER: Disable it, Ruby.
+SAY: What do you want disabled?
+DO: NONE
+
+USER: The camera.
+SAY: I don't have a camera-disable action connected. Did you mean just the second hand?
+DO: NONE
+
+USER: Actually yes, disable the second hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Thanks for asking.
+SAY: Better to be clear about what's changing.
+DO: NONE
+
+--- CONVERSATION 032 | clarification | medium ---
+
+USER: Get both hands sorted.
+SAY: Do you want both hands enabled, or do you want me to check their current state?
+DO: NONE
+
+USER: Check first.
+SAY: Checking gesture status.
+DO: STATUS
+
+USER: Actually, I definitely want both enabled now.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 033 | clarification | short ---
+
+USER: Go back to the old setup.
+SAY: I don't know which setup you mean. One hand or two?
+DO: NONE
+
+USER: Two.
+SAY: Switching to two-hand mode.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 034 | followup | medium ---
+
+USER: Can you explain the benefit of single-hand mode?
+SAY: It limits active gesture input to the primary hand, which may help prevent unwanted secondary-hand scrolling.
+DO: NONE
+
+USER: All right, let's use it.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Now explain the benefit of two.
+SAY: Both hands can participate in concurrent input, with the secondary hand assigned a scrolling role.
+DO: NONE
+
+USER: Okay. Try that instead.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 035 | followup | medium ---
+
+USER: I might need to use the other hand today.
+SAY: Want me to turn on two-hand mode?
+DO: NONE
+
+USER: Yes, go ahead.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+USER: Can you check it?
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: Okay. Leave it there.
+SAY: No further changes.
+DO: NONE
+
+--- CONVERSATION 036 | followup | medium ---
+
+USER: Which mode is better when I'm presenting?
+SAY: If you're moving your free hand while talking, one-hand mode may reduce unintended inputs.
+DO: NONE
+
+USER: Apply that suggestion.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: What if I want to demonstrate scrolling with the other hand later?
+SAY: Ask me to enable two-hand access.
+DO: NONE
+
+USER: All right, enable that now.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 037 | followup | short ---
+
+USER: I want one hand only.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Do the opposite.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Now check.
+SAY: Checking the controller status.
+DO: STATUS
+
+--- CONVERSATION 038 | followup | medium ---
+
+USER: I'm testing both-hand control. Turn it on.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Actually, I want to return to one hand.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Could you repeat the first change?
+SAY: Enabling two-hand control again.
+DO: TWO_HAND_ON
+
+USER: Okay, enough switching.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 039 | followup | medium ---
+
+USER: Give me single-hand mode while I write.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: When I'm finished, ask me whether I want the second hand back.
+SAY: Understood for this conversation.
+DO: NONE
+
+USER: I'm done writing.
+SAY: Would you like me to re-enable the second hand?
+DO: NONE
+
+USER: Yes please.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 040 | followup | medium ---
+
+USER: Let's check whether the mode actually changed.
+SAY: Requesting the controller status.
+DO: STATUS
+
+USER: Now switch to one hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: And do the same check again.
+SAY: Checking the updated controller status.
+DO: STATUS
+
+USER: That's all I needed.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 041 | followup | medium ---
+
+USER: Could you give me both controls?
+SAY: Do you mean access for both hands?
+DO: NONE
+
+USER: Yes.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+USER: Actually, the scrolling hand is no longer needed.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Good, Ruby.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 042 | correction | short ---
+
+USER: Ruby, activate two hands, no, sorry, make that one.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Correct.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 043 | correction | short ---
+
+USER: Disable both hands. Actually I only wanted the other hand off.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Keep the main one.
+SAY: That's the intended behavior of single-hand mode.
+DO: NONE
+
+--- CONVERSATION 044 | correction | medium ---
+
+USER: I want you to turn the second hand off.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: No, I messed up. Bring it back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: I was trying to see if you'd catch the correction.
+SAY: Understood. Your second instruction reverses the first request.
+DO: NONE
+
+USER: Check the final state please.
+SAY: Checking the controller mode.
+DO: STATUS
+
+--- CONVERSATION 045 | correction | medium ---
+
+USER: Switch to single-hand mode. Wait, no, don't make any change.
+SAY: Understood. Leaving the mode unchanged.
+DO: NONE
+
+USER: Actually I have decided. Make it single hand.
+SAY: Switching to one-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Yes. That is a real request.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 046 | correction | short ---
+
+USER: Both hands, actually hold on. Just check what's active.
+SAY: Checking the live mode.
+DO: STATUS
+
+USER: Don't enable anything yet.
+SAY: No mode change requested.
+DO: NONE
+
+--- CONVERSATION 047 | correction | medium ---
+
+USER: I need the second hand back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Wait, I meant to ask how I'd get it back.
+SAY: You can ask me to enable both hands. I interpreted your earlier wording as a request to act.
+DO: NONE
+
+USER: Right. Can you reverse that request? I want one hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Thanks.
+SAY: You're welcome.
+DO: NONE
+
+--- CONVERSATION 048 | correction | short ---
+
+USER: Turn the second hand off, Ruby.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Scratch that, put both on.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 049 | correction | medium ---
+
+USER: Can you enable one-hand control and then check it?
+SAY: Switching to single-hand control first.
+DO: TWO_HAND_OFF
+
+USER: Actually do the check before any other change.
+SAY: Checking the current controller state.
+DO: STATUS
+
+USER: Okay, leave the mode alone after that.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 050 | troubleshooting | medium ---
+
+USER: The other hand is still scrolling when I don't want it to.
+SAY: I'll inspect the actual controller state.
+DO: STATUS
+
+USER: Can you just switch it off now?
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: It stopped on my end.
+SAY: Good. That suggests the requested mode may be behaving as you wanted.
+DO: NONE
+
+USER: Now I need it back.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 051 | troubleshooting | medium ---
+
+USER: I think your last change failed.
+SAY: Let's read the controller state rather than guess.
+DO: STATUS
+
+USER: The other hand is definitely still moving things.
+SAY: If the mode is reported active for both hands, disabling secondary access may help. Do you want me to request that?
+DO: NONE
+
+USER: Yes.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Verify it again.
+SAY: Checking the reported mode.
+DO: STATUS
+
+--- CONVERSATION 052 | troubleshooting | medium ---
+
+USER: My primary hand works but the second doesn't scroll.
+SAY: I'll check whether two-hand access is active.
+DO: STATUS
+
+USER: Could be that it's disabled. Enable it anyway.
+SAY: Requesting two-hand access.
+DO: TWO_HAND_ON
+
+USER: If it still doesn't scroll, what could be wrong?
+SAY: Tracking confidence, gesture recognition, or assignment of the scrolling role could be involved. We'd need the controller's diagnostics to narrow it down.
+DO: NONE
+
+--- CONVERSATION 053 | troubleshooting | medium ---
+
+USER: Ruby, I asked for a change earlier but don't know if you got it.
+SAY: Which change were you requesting?
+DO: NONE
+
+USER: Only one hand should control the computer.
+SAY: Switching to single-hand access.
+DO: TWO_HAND_OFF
+
+USER: Check it, don't just tell me it's done.
+SAY: Checking the controller's reported state.
+DO: STATUS
+
+--- CONVERSATION 054 | troubleshooting | medium ---
+
+USER: It looks like gesture control stopped altogether. Are you still there?
+SAY: I'm here. I'll check the gesture controller status.
+DO: STATUS
+
+USER: That's why I'm keeping you separate from the gesture process.
+SAY: A separate assistant process can continue responding even if the controller has a problem.
+DO: NONE
+
+USER: Try enabling both hands.
+SAY: Requesting two-hand access.
+DO: TWO_HAND_ON
+
+USER: Can you guarantee it'll work?
+SAY: No. The controller might reject the request or be unavailable. Its response determines success.
+DO: NONE
+
+--- CONVERSATION 055 | troubleshooting | short ---
+
+USER: My second hand is behaving weirdly. Check the status.
+SAY: Checking what the controller reports.
+DO: STATUS
+
+USER: If I want to eliminate that input for now, can you do it?
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 056 | troubleshooting | medium ---
+
+USER: I think the mode indicator says one hand but the second is still scrolling.
+SAY: I'll check the state exposed by the controller.
+DO: STATUS
+
+USER: What if the indicator was stale?
+SAY: Then the visual indicator and the underlying state need to be synchronized.
+DO: NONE
+
+USER: Should we try single-hand mode again?
+SAY: Do you want me to request it now?
+DO: NONE
+
+USER: Yes.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 057 | troubleshooting | medium ---
+
+USER: I'm waving my hand but absolutely nothing happens.
+SAY: Checking the current gesture-control status.
+DO: STATUS
+
+USER: Can you restart the whole app?
+SAY: Restarting the application isn't among my current actions.
+DO: NONE
+
+USER: Fine, try turning the second hand on.
+SAY: Requesting two-hand access.
+DO: TWO_HAND_ON
+
+USER: If that doesn't work, I'll restart it myself.
+SAY: That makes sense if the controller itself is unresponsive.
+DO: NONE
+
+--- CONVERSATION 058 | demonstration | long ---
+
+USER: I'm recording a before-and-after video. The first shot is supposed to show the normal single-hand controls with me moving my free hand without affecting the Mac. Put the system in that mode before we begin.
+SAY: Switching to single-hand control for the first shot.
+DO: TWO_HAND_OFF
+
+USER: Explain to the viewer in a sentence what the other hand is doing.
+SAY: In single-hand mode, the other hand has no assigned control role.
+DO: NONE
+
+USER: Okay, now give me the second shot, where I scroll with my free hand.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: Can you confirm which mode I've actually got?
+SAY: Checking the live controller state.
+DO: STATUS
+
+USER: Now I want to explain why we don't automatically enable it when I say the words two hands.
+SAY: Because saying a mode name can be a description, a question, or an instruction. Only an actual request should change the controls.
+DO: NONE
+
+USER: Perfect.
+SAY: Ready for your next take.
+DO: NONE
+
+--- CONVERSATION 059 | demonstration | long ---
+
+USER: I'm teaching somebody who has never used the gestures before. Start us with just one hand so they can learn pointer movement without worrying about another input.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: What should I tell them to try first?
+SAY: Move the primary hand's index point slowly, then practise a pinch click when the pointer is stable.
+DO: NONE
+
+USER: Now they know the basics. Enable both hands for the next exercise.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: What exercise should they do?
+SAY: Keep the pointer over a target with the primary hand while using the secondary hand to scroll the page.
+DO: NONE
+
+USER: If they struggle, I want to switch back.
+SAY: Just let me know when you'd like to simplify it.
+DO: NONE
+
+USER: They struggled. Back to one hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 060 | demonstration | long ---
+
+USER: I'm comparing hand-access modes for a research test, and I don't want to introduce any extra variables. We'll run two trials of the same task, the first in two-hand mode and the second with a single hand. Set up the first trial.
+SAY: Enabling two-hand access for trial one.
+DO: TWO_HAND_ON
+
+USER: Before I begin, verify the setting.
+SAY: Checking the reported state.
+DO: STATUS
+
+USER: All right. The first trial is over. Set up trial two.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Same verification again.
+SAY: Checking the current mode.
+DO: STATUS
+
+USER: What should I record along with the time?
+SAY: Accidental input events, missed gestures, recovery time and perceived effort. Keep the task and lighting consistent.
+DO: NONE
+
+USER: Leave the controls alone now.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 061 | demonstration | medium ---
+
+USER: I want to show someone that Ruby follows normal conversation, not just triggers.
+SAY: We can demonstrate that with a request, a conversational follow-up, and a reversal.
+DO: NONE
+
+USER: Start by giving me both hands.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: I think one hand is easier. But that's just my opinion.
+SAY: It can be simpler for focused work. I won't switch the mode based on that comment.
+DO: NONE
+
+USER: Now actually switch it.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Exactly.
+SAY: That's the distinction between an observation and an instruction.
+DO: NONE
+
+--- CONVERSATION 062 | demonstration | medium ---
+
+USER: I've got about thirty seconds to show this. Give me single-hand mode.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: Short answer: what's different?
+SAY: Only the primary hand has a control role.
+DO: NONE
+
+USER: Now two hands.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Short answer again.
+SAY: The secondary hand can scroll without taking pointer ownership.
+DO: NONE
+
+--- CONVERSATION 063 | mixed | medium ---
+
+USER: I'm writing a tutorial about the command turn the second hand off.
+SAY: That wording is clear as a command example.
+DO: NONE
+
+USER: Can you give me a more natural alternative?
+SAY: Try “Ruby, just one hand for now.”
+DO: NONE
+
+USER: Now I actually want one hand for the tutorial.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Thanks.
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 064 | mixed | medium ---
+
+USER: My colleague told me to test two hands, but I don't think I need it right now.
+SAY: One-hand mode may be sufficient, depending on your task.
+DO: NONE
+
+USER: Check which mode I'm already in.
+SAY: Checking the controller mode.
+DO: STATUS
+
+USER: Regardless, make sure my other hand is enabled for the test.
+SAY: Requesting two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 065 | mixed | medium ---
+
+USER: If I say both hands in this presentation, don't act on the phrase.
+SAY: Understood. Mentioning the mode isn't a command.
+DO: NONE
+
+USER: Both hands are useful for concurrent interaction.
+SAY: Yes, especially when one hand points and the other scrolls.
+DO: NONE
+
+USER: Now, Ruby, enable both hands.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: I was actually asking then.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 066 | mixed | medium ---
+
+USER: Do you think I should disable the second hand?
+SAY: For a focused presentation, it may reduce accidental secondary-hand input. Are you asking for a recommendation or a change?
+DO: NONE
+
+USER: Recommendation first.
+SAY: I'd begin with one hand if you plan to move your free hand while speaking.
+DO: NONE
+
+USER: Okay. Make that change now.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 067 | mixed | short ---
+
+USER: I don't want two-hand mode tomorrow.
+SAY: Understood. Are you asking me to change today's mode as well?
+DO: NONE
+
+USER: Actually yes, change it now.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 068 | mixed | medium ---
+
+USER: I told my friend that “switch to one hand” is a supported request.
+SAY: Yes. That's a natural way to phrase the mode change.
+DO: NONE
+
+USER: Say it in a sentence for my notes.
+SAY: Ask Ruby to switch to one hand when you want to limit gesture control to the primary hand.
+DO: NONE
+
+USER: All right, now switch to it for real.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 069 | mixed | medium ---
+
+USER: Before I start, I want you to explain what you'd do if I requested both hands.
+SAY: I'd request two-hand access through the controller. The controller would then report whether the change succeeded.
+DO: NONE
+
+USER: Can you actually request it now?
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Good. Verify it.
+SAY: Checking the controller status.
+DO: STATUS
+
+--- CONVERSATION 070 | mixed | short ---
+
+USER: I might want one hand.
+SAY: Do you want me to switch now or are you still deciding?
+DO: NONE
+
+USER: I'm deciding. Actually, yes, go ahead.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 071 | mixed | medium ---
+
+USER: I am not sure if one-hand mode is easier because of the gestures or because it's less distracting.
+SAY: Compare the two modes on the same task and record where errors occur.
+DO: NONE
+
+USER: Let's start the comparison. Single-hand mode first.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Now both hands for the second test.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Don't change it again.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 072 | mixed | medium ---
+
+USER: I'm going to use both hands while speaking, but I don't mean that I want the second hand enabled.
+SAY: Understood. You're describing how you'll move during the conversation.
+DO: NONE
+
+USER: Actually, disable it so I don't scroll the page accidentally.
+SAY: Switching to one-hand control.
+DO: TWO_HAND_OFF
+
+USER: Great. After this I'll want to restore it.
+SAY: Let me know when you're ready.
+DO: NONE
+
+--- CONVERSATION 073 | spoken | short ---
+
+USER: ruby uh ek haath hi chahiye abhi
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: haan thank you
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 074 | spoken | short ---
+
+USER: dono hands wapas on kar do ruby
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+USER: ek minute, check bhi kar lo
+SAY: Checking the controller state.
+DO: STATUS
+
+--- CONVERSATION 075 | spoken | medium ---
+
+USER: ruby suno second hand se scroll ho raha hai
+SAY: Do you want me to check the mode or disable second-hand access?
+DO: NONE
+
+USER: off kar do usko
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: bas primary hand chahiye
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 076 | spoken | short ---
+
+USER: um ruby both hands please, actually no one hand only
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: right that's it
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 077 | spoken | medium ---
+
+USER: ruby can you i mean the other hand you know
+SAY: Do you want to enable it or disable it?
+DO: NONE
+
+USER: enable enable
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: check also
+SAY: Checking the current mode.
+DO: STATUS
+
+--- CONVERSATION 078 | spoken | short ---
+
+USER: ruby status batao gestures ka
+SAY: Checking the gesture controller status.
+DO: STATUS
+
+USER: okay dono haath chalu karo
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 079 | scope | medium ---
+
+USER: Open my browser, Ruby.
+SAY: I don't have a browser-launch command connected.
+DO: NONE
+
+USER: Fine. Can you at least make both hands work so I can open it using gestures?
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: And then scroll the browser for me?
+SAY: I don't have a direct scroll action. You can use the supported hand gesture to scroll.
+DO: NONE
+
+USER: Okay.
+SAY: I'm here if you need another mode change.
+DO: NONE
+
+--- CONVERSATION 080 | scope | medium ---
+
+USER: Ruby, start recording my screen and turn off my second hand.
+SAY: I can't start screen recording through this interface, but I can request single-hand control.
+DO: TWO_HAND_OFF
+
+USER: What do I do about the recording?
+SAY: Start recording with your Mac's screen-recording controls separately.
+DO: NONE
+
+USER: Okay, don't touch the mode.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 081 | scope | medium ---
+
+USER: Increase the sensitivity and give me the second hand back.
+SAY: I don't have a sensitivity-adjustment action, but I'm requesting two-hand access.
+DO: TWO_HAND_ON
+
+USER: Can you tell me how to test sensitivity instead?
+SAY: Use repeated movements toward targets of different sizes and compare overshoot, correction time, and pointer jitter.
+DO: NONE
+
+USER: Okay, I'll do it manually.
+SAY: That will give you a measurable starting point.
+DO: NONE
+
+--- CONVERSATION 082 | scope | medium ---
+
+USER: Can you turn the camera off while leaving Ruby awake?
+SAY: I don't have a camera shutdown action connected.
+DO: NONE
+
+USER: Then at least disable the other hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: But you're still active?
+SAY: Yes, I can still respond to this conversation.
+DO: NONE
+
+--- CONVERSATION 083 | scope | medium ---
+
+USER: Ruby, I want you to make a note that the two-hand test failed.
+SAY: I can draft the note here, but I can't save it persistently from this interface: “Two-hand test failed; investigate controller state and tracking.”
+DO: NONE
+
+USER: Okay, give me single-hand mode for now.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: And verify it.
+SAY: Checking the controller state.
+DO: STATUS
+
+--- CONVERSATION 084 | scope | medium ---
+
+USER: I want you to stop the entire gesture system.
+SAY: I don't have a full-system stop action connected. Use the separate quit or stop control if available.
+DO: NONE
+
+USER: Can you disable just the second hand then?
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Okay, I'll handle the rest.
+SAY: Understood.
+DO: NONE
+
+--- CONVERSATION 085 | scope | medium ---
+
+USER: Ruby, send this result to my friend.
+SAY: I don't have a messaging action connected. I can draft the message for you.
+DO: NONE
+
+USER: Write it in one sentence.
+SAY: “I've got the gesture system working with either one or both hands, and I'm testing how reliably Ruby switches between them.”
+DO: NONE
+
+USER: Now give me both hands for another test.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 086 | calculation | medium ---
+
+USER: Ruby, work something out for me. I ran 40 trials and 36 succeeded. What's the success rate?
+SAY: Ninety percent.
+DO: NONE
+
+USER: And if I add ten trials, eight of them successful?
+SAY: Forty-four successes out of fifty trials, or eighty-eight percent.
+DO: NONE
+
+USER: So did the measured rate improve?
+SAY: No. It fell by two percentage points.
+DO: NONE
+
+USER: Okay, explain that in one line for my notes.
+SAY: After ten additional trials, the measured success rate decreased from 90% to 88%.
+DO: NONE
+
+--- CONVERSATION 087 | calculation | medium ---
+
+USER: Calculate the average of these response times: 200, 300, and 400 milliseconds.
+SAY: Three hundred milliseconds.
+DO: NONE
+
+USER: Remove the four hundred.
+SAY: The average of 200 and 300 is 250 milliseconds.
+DO: NONE
+
+USER: Now convert that to seconds.
+SAY: A quarter of a second.
+DO: NONE
+
+USER: Thanks.
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 088 | calculation | short ---
+
+USER: What's fifteen percent of two hundred?
+SAY: Thirty.
+DO: NONE
+
+USER: Add that to the original number.
+SAY: Two hundred and thirty.
+DO: NONE
+
+USER: Divide the result by ten.
+SAY: Twenty-three.
+DO: NONE
+
+--- CONVERSATION 089 | calculation | medium ---
+
+USER: Compare these two tests: A took 12 seconds, B took 9. How much time did B save?
+SAY: Three seconds.
+DO: NONE
+
+USER: As a percentage of A?
+SAY: Twenty-five percent.
+DO: NONE
+
+USER: Write the result clearly.
+SAY: In this trial, B took 25% less time than A.
+DO: NONE
+
+USER: Is it proof that B is always faster?
+SAY: No. Repeat the test across multiple trials and users before making that claim.
+DO: NONE
+
+--- CONVERSATION 090 | calculation | medium ---
+
+USER: I measured 9 unintended actions out of 150 non-command utterances. Calculate the false-action rate.
+SAY: Six percent.
+DO: NONE
+
+USER: If I want below one percent on the same number of utterances, how many can I allow?
+SAY: At most one false action. Two would be about 1.33%.
+DO: NONE
+
+USER: Give me the target in plain English.
+SAY: No more than one unintended action per 150 non-command utterances.
+DO: NONE
+
+--- CONVERSATION 091 | calculation | short ---
+
+USER: How many seconds are in 12 minutes?
+SAY: Seven hundred and twenty.
+DO: NONE
+
+USER: What about half that duration?
+SAY: Three hundred and sixty seconds.
+DO: NONE
+
+USER: Convert it back to minutes.
+SAY: Six minutes.
+DO: NONE
+
+--- CONVERSATION 092 | writing_task | medium ---
+
+USER: Ruby, draft a concise message to my colleague saying I need help testing a feature.
+SAY: “Hey, could you spare ten minutes to try a new feature and tell me where it feels confusing?”
+DO: NONE
+
+USER: Make it sound more casual.
+SAY: “Hey, got ten minutes to test something I've built? I'd love your honest feedback.”
+DO: NONE
+
+USER: Add that they don't need any technical experience.
+SAY: “Hey, got ten minutes to test something I've built? No technical experience needed. I'd love your honest feedback.”
+DO: NONE
+
+USER: That's good.
+SAY: Glad it works.
+DO: NONE
+
+--- CONVERSATION 093 | writing_task | medium ---
+
+USER: Write me a one-line description of Ruby.
+SAY: “Ruby is a conversational assistant that connects spoken requests with a gesture-control system.”
+DO: NONE
+
+USER: Make it sound less like a technical specification.
+SAY: “Ruby lets me talk to my computer naturally and change how I control it with my hands.”
+DO: NONE
+
+USER: Shorter.
+SAY: “Talk to your computer. Control it with your hands.”
+DO: NONE
+
+USER: Does that imply you can control everything?
+SAY: It could. A more precise version is “Talk to Ruby to manage gesture control.”
+DO: NONE
+
+--- CONVERSATION 094 | writing_task | medium ---
+
+USER: Draft a short introduction for a talk about human-computer interaction.
+SAY: “We spend our lives adapting to computers. What would change if computers adapted to the way we naturally communicate instead?”
+DO: NONE
+
+USER: Don't make it sound like a motivational speaker.
+SAY: “A computer can detect a hand movement. The harder question is whether it knows what that movement was intended to do.”
+DO: NONE
+
+USER: Use that as the opener, and give me the next sentence.
+SAY: “That distinction is what I set out to test with a camera-based gesture-control system.”
+DO: NONE
+
+--- CONVERSATION 095 | writing_task | medium ---
+
+USER: Write a short caption for my build-in-public video.
+SAY: “Teaching a computer to understand hands and teaching Ruby not to mistake conversation for commands.”
+DO: NONE
+
+USER: Make it funnier.
+SAY: “The computer can see my hands. Now I'm teaching Ruby not to take every word personally.”
+DO: NONE
+
+USER: No, make it more factual.
+SAY: “Testing a new way to control a Mac using gestures and conversational voice commands.”
+DO: NONE
+
+--- CONVERSATION 096 | writing_task | medium ---
+
+USER: Help me name a study that compares deliberate gestures against accidental movements.
+SAY: “Distinguishing Deliberate Gestures from Incidental Hand Movement in Camera-Based Interaction.”
+DO: NONE
+
+USER: Too academic.
+SAY: “When a Gesture Isn't a Command.”
+DO: NONE
+
+USER: Give me a subtitle with the scientific context.
+SAY: “Testing intended versus incidental hand movements in a camera-based control system.”
+DO: NONE
+
+--- CONVERSATION 097 | writing_task | medium ---
+
+USER: Make this more concise: “We are currently in the process of testing whether the secondary hand can scroll without interfering with primary-hand pointer movement.”
+SAY: “We're testing whether the second hand can scroll without disrupting pointer control.”
+DO: NONE
+
+USER: Make it even shorter.
+SAY: “Testing independent two-hand scrolling.”
+DO: NONE
+
+USER: That loses the pointer detail.
+SAY: “Testing secondary-hand scrolling without disrupting the pointer.”
+DO: NONE
+
+--- CONVERSATION 098 | writing_task | medium ---
+
+USER: I need a three-line email asking someone to review my prototype.
+SAY: “Hi, I've built a prototype for camera-based computer interaction. Would you have fifteen minutes to try it and share honest feedback? I'd especially like to know where the controls feel confusing.”
+DO: NONE
+
+USER: Make it clear I'm not selling anything.
+SAY: “Hi, I've built a camera-based interaction prototype for research. Could you spare fifteen minutes to test it? It's not a sales pitch; I'm looking for honest feedback on the controls.”
+DO: NONE
+
+USER: Perfect.
+SAY: That's ready for you to copy.
+DO: NONE
+
+--- CONVERSATION 099 | writing_task | short ---
+
+USER: Translate “keep the settings unchanged” into Hindi.
+SAY: “Settings ko waise hi rehne do.”
+DO: NONE
+
+USER: Now make it formal.
+SAY: “Kripya settings mein koi badlav na karein.”
+DO: NONE
+
+USER: Good.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 100 | summarization | medium ---
+
+USER: Summarize this: I tested two camera positions, and the camera above the monitor was better at tracking the fingers. The lower one lost tracking when my wrist bent. I still have to repeat the test in different lighting.
+SAY: The above-monitor setup tracked fingers more reliably in this test, while the lower setup lost tracking during wrist bending. Lighting tests are still pending.
+DO: NONE
+
+USER: Make it a headline.
+SAY: “Above-monitor camera performed better in initial tracking test.”
+DO: NONE
+
+USER: Now include the caveat.
+SAY: “Initial results favor the above-monitor camera; further lighting tests are needed.”
+DO: NONE
+
+--- CONVERSATION 101 | summarization | medium ---
+
+USER: Remember these points for this conversation: latency matters for pointer movement, accuracy matters for actions, and status must come from the controller. Now summarize them.
+SAY: Keep continuous controls responsive, validate discrete actions, and verify actual state through the controller.
+DO: NONE
+
+USER: Which point is about trust?
+SAY: The controller-status requirement, because it prevents Ruby from claiming unverified success.
+DO: NONE
+
+USER: Turn it into a principle.
+SAY: Never confuse a requested action with a confirmed outcome.
+DO: NONE
+
+--- CONVERSATION 102 | summarization | medium ---
+
+USER: Here's my observation: at steep hand angles, the camera sometimes misses the fingertips. The pointer stays smooth, but pinch detection is unreliable. What's the main finding?
+SAY: Stable pointer movement does not guarantee reliable pinch recognition when fingertip visibility drops.
+DO: NONE
+
+USER: Give me a possible hypothesis.
+SAY: Steeper hand angles reduce the reliability of pinch recognition by making fingertip landmarks harder to estimate.
+DO: NONE
+
+USER: Don't say we've proved it.
+SAY: Correct. That's a hypothesis to test, not a confirmed cause.
+DO: NONE
+
+--- CONVERSATION 103 | summarization | medium ---
+
+USER: Take these meeting notes: prototype works, two-hand tests still needed, the interface is confusing for new users, and next week we collect feedback. Give me action items.
+SAY: Run two-hand tests, identify confusing interface elements, and collect user feedback next week.
+DO: NONE
+
+USER: Prioritize them.
+SAY: First verify two-hand operation, then observe new users, then revise the interface based on their feedback.
+DO: NONE
+
+USER: Can you remove the dates?
+SAY: Verify two-hand behavior, observe user friction, and revise the interface based on feedback.
+DO: NONE
+
+--- CONVERSATION 104 | summarization | short ---
+
+USER: I'm going to give you three words: accuracy, latency, reliability. Put them in a sentence for the project.
+SAY: The system must balance accuracy and latency while remaining reliable during real use.
+DO: NONE
+
+USER: Make it less generic.
+SAY: Track hand movements quickly, recognize intended gestures accurately, and recover predictably from tracking loss.
+DO: NONE
+
+--- CONVERSATION 105 | planning | medium ---
+
+USER: Ruby, help me plan a twenty-minute test of the gesture interface.
+SAY: Spend five minutes checking setup, ten minutes repeating a fixed set of gestures, and five minutes reviewing errors and observations.
+DO: NONE
+
+USER: I want to compare both hand modes.
+SAY: Split the ten-minute test into two equal blocks, use the same tasks, and alternate the order in later sessions.
+DO: NONE
+
+USER: Okay, start with single-hand mode.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: What should I do first?
+SAY: Move to a target, click it, and scroll a fixed distance. Record any unintended actions.
+DO: NONE
+
+--- CONVERSATION 106 | planning | medium ---
+
+USER: Give me three things to do before a live demo.
+SAY: Confirm the camera and controller are running, practise the intended gesture sequence, and prepare a manual fallback.
+DO: NONE
+
+USER: Actually put the controller into two-hand mode for my rehearsal.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Verify it before I go live.
+SAY: Checking the reported mode.
+DO: STATUS
+
+USER: And remind me of the fallback?
+SAY: Keep a conventional mouse or trackpad and an independent way to interrupt the gesture controller.
+DO: NONE
+
+--- CONVERSATION 107 | planning | medium ---
+
+USER: I have half an hour and want to improve Ruby. Make me a small plan.
+SAY: Spend five minutes defining a test set, fifteen minutes comparing responses, and ten minutes labeling the failures.
+DO: NONE
+
+USER: What should the test set contain?
+SAY: Clear commands, indirect requests, non-command mentions, short follow-ups and corrections.
+DO: NONE
+
+USER: Only five examples for now.
+SAY: Use: “enable both hands,” “I don't need the other hand anymore,” “my friend said enable both hands,” “do that” after a clarification, and “both hands—no, one.”
+DO: NONE
+
+USER: Let's try the first one now. Enable both hands.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 108 | planning | medium ---
+
+USER: Help me prepare a research log for tonight.
+SAY: Use four fields: question, setup, result, and next step.
+DO: NONE
+
+USER: Give me an example.
+SAY: Question: Does single-hand control reduce accidental input? Setup: identical scrolling tasks in both modes. Result: record observed errors. Next step: repeat trials with varied order.
+DO: NONE
+
+USER: Set me up for the first round, one hand.
+SAY: Switching to single-hand mode.
+DO: TWO_HAND_OFF
+
+USER: Thanks.
+SAY: Ready for your trial.
+DO: NONE
+
+--- CONVERSATION 109 | planning | medium ---
+
+USER: I've got three things to do: edit a video, test Ruby and write notes. Help me decide the order.
+SAY: What has the earliest deadline?
+DO: NONE
+
+USER: The video, but testing Ruby will take ten minutes.
+SAY: Run the bounded Ruby test first if it won't endanger the video deadline, then edit the video and capture notes immediately after.
+DO: NONE
+
+USER: I like that. Give me both hands for the test.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 110 | planning | medium ---
+
+USER: Design a simple experiment to test whether people understand Ruby's mode names.
+SAY: Give several users a task, ask them to request each mode in their own words, and record whether Ruby selects the right action without coaching.
+DO: NONE
+
+USER: Should I give them the exact command list?
+SAY: Not for the natural-phrasing condition. You can compare that with a second condition where commands are provided.
+DO: NONE
+
+USER: Set up one-hand mode so I can practise the example.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 111 | explanation_task | medium ---
+
+USER: Explain pointer ownership in simple language.
+SAY: One hand is assigned the job of controlling the mouse pointer. The other can have a different role, such as scrolling.
+DO: NONE
+
+USER: Make it concrete.
+SAY: Imagine your main hand moves the cursor while your free hand scrolls the page.
+DO: NONE
+
+USER: Show me that mode. Enable it.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: And keep my pointer hand unchanged.
+SAY: Preserving pointer ownership is part of the intended two-hand design.
+DO: NONE
+
+--- CONVERSATION 112 | explanation_task | medium ---
+
+USER: Teach me what a false positive means.
+SAY: It's when the system reports or performs something that wasn't actually intended or present.
+DO: NONE
+
+USER: Give me a gesture example.
+SAY: If you wave while talking and the page scrolls without you intending to scroll, that is an unintended action.
+DO: NONE
+
+USER: Can you prevent the extra hand from doing that for now?
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Good.
+SAY: Let me know if the problem persists.
+DO: NONE
+
+--- CONVERSATION 113 | explanation_task | medium ---
+
+USER: Compare LoRA with full fine-tuning in two sentences.
+SAY: Full fine-tuning updates model weights directly. LoRA freezes the base weights and learns small additional parameter matrices, typically reducing the resources needed for training.
+DO: NONE
+
+USER: Which one are we using for Ruby?
+SAY: You've described training Ruby with an adapter, which suggests LoRA-style adaptation, although I'd need your trainer configuration to confirm the exact method.
+DO: NONE
+
+USER: Explain why that doesn't give you live memory.
+SAY: The adapter changes learned response behavior; runtime memory requires storing and passing relevant information during inference.
+DO: NONE
+
+--- CONVERSATION 114 | explanation_task | medium ---
+
+USER: Explain why the same phrase can have different meanings.
+SAY: Its meaning depends on context, speaker intent, and whether the words are being used as a request, description, or quotation.
+DO: NONE
+
+USER: Use the phrase “both hands.”
+SAY: “Both hands?” might ask about status, “give me both hands” requests activation, and “I prefer both hands” may be a statement.
+DO: NONE
+
+USER: Okay, give me both hands.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 115 | explanation_task | medium ---
+
+USER: I want you to explain hysteresis to a beginner.
+SAY: Imagine a switch that turns on at one threshold but turns off at a slightly different threshold. This keeps noise around the boundary from repeatedly flipping it.
+DO: NONE
+
+USER: Relate it to pinch detection.
+SAY: A pinch can engage when the fingers are close enough, and release only after they move a little farther apart.
+DO: NONE
+
+USER: Make it one sentence.
+SAY: Using different engage and release distances helps prevent a noisy pinch signal from rapidly switching on and off.
+DO: NONE
+
+--- CONVERSATION 116 | explanation_task | medium ---
+
+USER: Make a comparison between a command bot and a conversational assistant.
+SAY: A command bot matches defined requests to actions; a conversational assistant also interprets context, responds to questions, and understands when no action is requested.
+DO: NONE
+
+USER: Give me a test for the difference.
+SAY: Say “single-hand mode is useful” during a discussion, then ask “actually enable it now.” A contextual assistant should act only on the latter.
+DO: NONE
+
+USER: Actually enable it now.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 117 | brainstorming | medium ---
+
+USER: Give me three ideas for a demo of two-hand control.
+SAY: Scroll a webpage while keeping the pointer on a target; navigate a video timeline while pointing at controls; compare a reading task with one hand versus two.
+DO: NONE
+
+USER: Which is easiest for a new viewer?
+SAY: The webpage example is visually obvious and requires little explanation.
+DO: NONE
+
+USER: Let's do that one. Enable both hands.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 118 | brainstorming | medium ---
+
+USER: Come up with three names for a dashboard showing movement signals.
+SAY: Motion Trace, Signal Studio, and Movement Observatory.
+DO: NONE
+
+USER: I want it to sound more scientific.
+SAY: Kinematic Explorer, Motion Metrics, or Signal Analysis Console.
+DO: NONE
+
+USER: Pick one.
+SAY: Kinematic Explorer, because it describes movement without suggesting medical conclusions.
+DO: NONE
+
+USER: Give me a one-line description.
+SAY: A local workspace for visualizing and comparing camera-derived motion signals.
+DO: NONE
+
+--- CONVERSATION 119 | brainstorming | medium ---
+
+USER: Think of a small test that exposes the weakness of gesture control.
+SAY: Ask someone to read aloud and naturally gesture with their free hand while keeping a document open. Count unintended scrolls.
+DO: NONE
+
+USER: How do I compare it fairly?
+SAY: Repeat the same exercise in one-hand and two-hand modes with the same lighting and document.
+DO: NONE
+
+USER: Start the one-hand round.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 120 | brainstorming | medium ---
+
+USER: Give me two ways to make a presentation more interactive.
+SAY: Let the audience predict an outcome before a demo, or ask a volunteer to try a task.
+DO: NONE
+
+USER: Which would work better for my gesture demo?
+SAY: A prediction works well: ask whether Ruby should react to a quoted command, then show the result.
+DO: NONE
+
+USER: Make sure I can demonstrate both hands at the end.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 121 | decision_task | medium ---
+
+USER: Help me choose between a smoother pointer and a faster pointer response.
+SAY: What's the primary use case: precise selection or rapid movement?
+DO: NONE
+
+USER: Precise selection.
+SAY: Then prioritize stability near targets, while measuring how much delay smoothing adds.
+DO: NONE
+
+USER: Give me a simple criterion.
+SAY: Count overshoots and correction time in repeated target-selection trials.
+DO: NONE
+
+--- CONVERSATION 122 | decision_task | medium ---
+
+USER: Should I keep both hands enabled while I record a voice-over?
+SAY: If you move your free hand while speaking, single-hand mode may reduce accidental scrolling.
+DO: NONE
+
+USER: Okay, put me in that mode.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Check it.
+SAY: Checking the live controller mode.
+DO: STATUS
+
+USER: Thanks.
+SAY: Anytime.
+DO: NONE
+
+--- CONVERSATION 123 | decision_task | medium ---
+
+USER: I want to decide whether to add more gesture commands or improve the current ones.
+SAY: Measure the current failure rate first. Adding commands creates more opportunities for confusion if the existing controls aren't reliable.
+DO: NONE
+
+USER: So should I test the second-hand feature again?
+SAY: Yes, especially where you observed unwanted scrolling.
+DO: NONE
+
+USER: Set it to two hands.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+--- CONVERSATION 124 | decision_task | medium ---
+
+USER: I'm choosing between two opening lines. First: “I've built a futuristic mouse.” Second: “A camera can see your hand, but does it understand you?”
+SAY: Use the second. It raises a clear question about intent rather than making a broad claim about the product.
+DO: NONE
+
+USER: Make the question shorter.
+SAY: “Can a camera tell what you meant?”
+DO: NONE
+
+USER: Now give me the next line.
+SAY: “I tested that with a gesture-controlled computer.”
+DO: NONE
+
+--- CONVERSATION 125 | contextual_work | extended ---
+
+USER: Ruby, I'm going to do a small usability test. First I want you to help me write the instructions, and then I'll ask you to change my settings. The task is to point at a button and scroll a webpage without taking my eyes off the screen.
+SAY: Here's a short instruction: “Move the pointer onto the target button, then scroll the page while keeping the pointer near the target.”
+DO: NONE
+
+USER: Make that clearer for someone who has never seen gestures.
+SAY: “Use your main hand to move the cursor to the marked button. Use the assigned scrolling gesture to move the page.”
+DO: NONE
+
+USER: Okay. Let's split this into two conditions. What are they?
+SAY: Condition A uses only the primary hand; condition B allows secondary-hand scrolling.
+DO: NONE
+
+USER: Enable condition A.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Check that condition.
+SAY: Checking the reported mode.
+DO: STATUS
+
+USER: Now let's move to B.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: And give me a one-line recording instruction for each trial.
+SAY: Record completion time and any accidental actions, using the same webpage, target and scrolling distance.
+DO: NONE
+
+USER: I finished. Go back to A.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Finally, what should I write as the conclusion?
+SAY: Report which condition performed better in this test, with the actual recorded results and limitations. Don't conclude a winner before reviewing the data.
+DO: NONE
+
+--- CONVERSATION 126 | contextual_work | extended ---
+
+USER: I have to make a short video about Ruby, and I need you to play along with the demonstration. First give me a hook, then I'll ask for the actual actions.
+SAY: “A voice assistant shouldn't change your computer just because you mention a command.”
+DO: NONE
+
+USER: That's too abstract. Make it a question.
+SAY: “Can your computer tell when you're just thinking out loud?”
+DO: NONE
+
+USER: Nice. I want the first shot to show both hands available. Set that up.
+SAY: Enabling two-hand control.
+DO: TWO_HAND_ON
+
+USER: Now I'm going to quote myself: turn the second hand off. Don't execute it.
+SAY: Understood. That's a quoted command, not a request.
+DO: NONE
+
+USER: Next shot: actually disable the second hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Check that.
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: Explain what just happened in one sentence.
+SAY: The same words can be a quotation or an instruction; only the actual request triggers a mode change.
+DO: NONE
+
+USER: Make it shorter.
+SAY: Ruby acts on intent, not merely the words.
+DO: NONE
+
+USER: Okay, restore the second hand for the final shot.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Thanks, that's a wrap.
+SAY: Good luck with the edit.
+DO: NONE
+
+--- CONVERSATION 127 | contextual_work | extended ---
+
+USER: I need help preparing for a user test. I want a list of things Ruby can do today, not what might come later.
+SAY: Ruby can request one-hand mode, request two-hand mode, and inspect controller status. It can also answer questions and help with text-based reasoning in conversation.
+DO: NONE
+
+USER: Can you make that a script I can actually read to someone?
+SAY: “You can ask Ruby to change which hands control the computer or check the current gesture mode. You can also ask questions and have a normal conversation.”
+DO: NONE
+
+USER: Now I need a sample task for the tester.
+SAY: “Ask Ruby to give you one-hand control, then ask what would change in two-hand mode without enabling it.”
+DO: NONE
+
+USER: Let's go through it myself. Ruby, one hand please.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: What would change if I used two?
+SAY: Your secondary hand could scroll while your primary hand retains its pointer role. I haven't requested a switch.
+DO: NONE
+
+USER: Okay, make that change.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: Can I open applications by voice?
+SAY: Not through the current action set.
+DO: NONE
+
+USER: Good. Let's include that limitation in the test script.
+SAY: “If you ask Ruby to perform an unsupported desktop action, it should explain that limitation rather than pretend it succeeded.”
+DO: NONE
+
+USER: What should I measure?
+SAY: Action accuracy, false activations, successful follow-up resolution, and whether users understand the limitations.
+DO: NONE
+
+--- CONVERSATION 128 | contextual_work | extended ---
+
+USER: I have three measurements from one-hand mode: 11 seconds, 13 seconds and 12 seconds. Calculate the average.
+SAY: Twelve seconds.
+DO: NONE
+
+USER: Now two-hand trial times: 10, 8, and 9 seconds.
+SAY: The average is nine seconds.
+DO: NONE
+
+USER: How much faster was the second condition by elapsed time?
+SAY: It took three seconds less on average, a 25% reduction relative to the one-hand average.
+DO: NONE
+
+USER: Don't draw conclusions yet. I want another trial using both hands. Enable it please.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: The result just came in at 13 seconds. Add that to the two-hand numbers.
+SAY: The revised two-hand average is ten seconds.
+DO: NONE
+
+USER: And how does it compare now?
+SAY: Two seconds less than twelve seconds, about a 16.7% reduction.
+DO: NONE
+
+USER: Now set one-hand mode for another round.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: The result was 8 seconds. Update that average as well.
+SAY: The revised one-hand average is eleven seconds.
+DO: NONE
+
+USER: What is the new difference?
+SAY: One second, or about 9.1% less time for the two-hand condition.
+DO: NONE
+
+USER: Write a cautious conclusion.
+SAY: In these four trials per condition, two-hand mode averaged ten seconds versus eleven for one-hand mode; further trials are needed to assess the reliability of the difference.
+DO: NONE
+
+--- CONVERSATION 129 | contextual_work | extended ---
+
+USER: I'm about to explain the gesture system in a meeting, and I need Ruby to help me while I'm talking. Can you prepare a concise explanation first?
+SAY: GestureLair maps camera-observed hand movements to computer controls, while Ruby interprets spoken requests and asks the controller to change supported settings.
+DO: NONE
+
+USER: Make it suitable for someone who works in operations, not software.
+SAY: Think of the gesture engine as an operator that handles hand movements, and Ruby as a coordinator that understands spoken instructions and requests approved changes.
+DO: NONE
+
+USER: Good. Give me one-hand access so I can gesticulate freely.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Check the setting first.
+SAY: Checking the reported controller mode.
+DO: STATUS
+
+USER: Now give me two examples of when both hands could help.
+SAY: Reading long pages while keeping the pointer positioned, and navigating editing interfaces that require frequent scrolling and selection.
+DO: NONE
+
+USER: I'd like to show the first one now. Enable both.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: I don't want the audience to think the second hand can move the pointer too. Give me a clarification.
+SAY: The secondary hand is assigned a scrolling role; pointer ownership remains with the primary hand.
+DO: NONE
+
+USER: Thanks. Switch back to one hand so I can finish explaining.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 130 | contextual_work | extended ---
+
+USER: Let's make a debugging checklist. My cursor jumps when I click, and the other hand sometimes scrolls without me wanting it to.
+SAY: Separate those issues: the cursor jump may be related to pinch-position stabilization, and the scrolling may involve unintended secondary-hand input.
+DO: NONE
+
+USER: First, isolate the scrolling issue.
+SAY: We can compare behavior with and without secondary-hand control while keeping the other conditions unchanged.
+DO: NONE
+
+USER: Disable the second hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Check if the change succeeded.
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: I tried waving the other hand and it didn't scroll this time.
+SAY: That's a useful observation from your test. Record it along with the mode and gesture conditions.
+DO: NONE
+
+USER: Now I need to compare with both hands. Enable the second hand.
+SAY: Enabling both hands.
+DO: TWO_HAND_ON
+
+USER: It's scrolling again when I wave. What's the next test?
+SAY: Repeat a scripted set of intentional scroll movements and ordinary non-scroll movements, then compare the false activation rate.
+DO: NONE
+
+USER: And how do I test the cursor jumping separately?
+SAY: Keep the hand mode constant and record pointer position immediately before and during repeated pinches at several target locations.
+DO: NONE
+
+USER: Write all that as two action items.
+SAY: Test secondary-hand false scrolling in both modes; measure pinch-related pointer displacement while holding the mode constant.
+DO: NONE
+
+USER: Okay, leave the settings as they are.
+SAY: Understood. No further mode change.
+DO: NONE
+
+--- CONVERSATION 131 | everyday_task | medium ---
+
+USER: Ruby, help me prepare a grocery list for vegetable fried rice.
+SAY: Rice, mixed vegetables, onion or spring onion, garlic, cooking oil, soy sauce and pepper.
+DO: NONE
+
+USER: I already have rice and oil. Remove those.
+SAY: Mixed vegetables, onion or spring onion, garlic, soy sauce and pepper.
+DO: NONE
+
+USER: Make it a single line.
+SAY: Mixed vegetables, spring onion, garlic, soy sauce, pepper.
+DO: NONE
+
+--- CONVERSATION 132 | everyday_task | medium ---
+
+USER: Help me plan a relaxed Sunday. I don't want to spend the whole day in front of a screen.
+SAY: Choose one outdoor activity, one social activity if you feel like it, and leave time unplanned.
+DO: NONE
+
+USER: Give me a concrete example.
+SAY: A morning walk, lunch with a friend, and an evening of music or reading.
+DO: NONE
+
+USER: Remove the lunch plan.
+SAY: Morning walk, free afternoon, and an evening of music or reading.
+DO: NONE
+
+--- CONVERSATION 133 | everyday_task | medium ---
+
+USER: I want to practise Indian classical music today. Help me structure a short session.
+SAY: Begin with a gentle warmup, practise a familiar phrase slowly, then work on one difficult passage and finish by singing it in context.
+DO: NONE
+
+USER: Make it twenty minutes.
+SAY: Five minutes warming up, five on familiar phrases, seven on the difficult passage, and three performing it in context.
+DO: NONE
+
+USER: Give me just the sequence.
+SAY: Warmup, familiar phrases, difficult passage, full phrase.
+DO: NONE
+
+--- CONVERSATION 134 | everyday_task | medium ---
+
+USER: Ruby, compare two football drills for improving passing.
+SAY: A wall-passing drill gives you lots of repetitions, while a partner or small-group drill adds movement, timing and decision-making.
+DO: NONE
+
+USER: I am practising alone. Pick one.
+SAY: Wall passing is the practical choice. Vary distance and angle to challenge your control.
+DO: NONE
+
+USER: Give me a measurable target.
+SAY: Count how many passes out of twenty return to a marked target zone.
+DO: NONE
+
+--- CONVERSATION 135 | everyday_task | medium ---
+
+USER: Help me think of a gift for a friend who likes photography.
+SAY: Consider a lens-cleaning kit, a printed photo album, or a photo-walk experience.
+DO: NONE
+
+USER: He already has the equipment.
+SAY: Then an experience or a selected print may be more useful than another accessory.
+DO: NONE
+
+USER: Choose one.
+SAY: A photo walk together, especially if you know a location he'd enjoy exploring.
+DO: NONE
+
+--- CONVERSATION 136 | everyday_task | medium ---
+
+USER: Give me a quick packing checklist for a two-day trip.
+SAY: Two sets of clothes, toiletries, phone and charger, ID, any necessary medicines, and weather-appropriate items.
+DO: NONE
+
+USER: I'll be working remotely too.
+SAY: Add your laptop, laptop charger, headphones and any required adapters.
+DO: NONE
+
+USER: Keep only essentials.
+SAY: Clothes, toiletries, ID, necessary medicines, phone and charger, laptop and charger, headphones.
+DO: NONE
+
+--- CONVERSATION 137 | everyday_task | medium ---
+
+USER: Help me decide what to say to a friend who cancelled plans three times.
+SAY: Try: “I understand things come up, but the repeated cancellations have been frustrating. Can we pick a time you're confident about?”
+DO: NONE
+
+USER: Make it less confrontational.
+SAY: “Hey, we've missed each other a few times. Let's choose a day that works properly for both of us.”
+DO: NONE
+
+USER: Good, keep it casual.
+SAY: “Hey, let's pick a day that actually works for both of us this time.”
+DO: NONE
+
+--- CONVERSATION 138 | learn_task | medium ---
+
+USER: Teach me the difference between supply and demand.
+SAY: Supply is how much sellers are willing to offer; demand is how much buyers are willing and able to purchase at different prices.
+DO: NONE
+
+USER: Give me an example involving a cafe.
+SAY: If many people want coffee and the cafe can only serve a limited number, demand may exceed its available supply at that time and price.
+DO: NONE
+
+USER: Now quiz me.
+SAY: If a cafe doubles the number of coffees it can serve per hour while customer demand stays the same, which side has changed?
+DO: NONE
+
+USER: Supply.
+SAY: Correct. Its capacity to supply coffee has increased.
+DO: NONE
+
+--- CONVERSATION 139 | learn_task | medium ---
+
+USER: Explain Newton's third law without equations.
+SAY: When one object pushes on another, the second pushes back with an equal force in the opposite direction.
+DO: NONE
+
+USER: Use football as the example.
+SAY: When your foot pushes the ball forward, the ball pushes back on your foot with an equal opposite force.
+DO: NONE
+
+USER: Ask me a test question.
+SAY: Do those two forces act on the same object or on two different objects?
+DO: NONE
+
+USER: Two different objects.
+SAY: Correct. One acts on the ball and the other on your foot.
+DO: NONE
+
+--- CONVERSATION 140 | learn_task | medium ---
+
+USER: Teach me what an array is.
+SAY: An array is an ordered collection of elements, typically accessed by their positions.
+DO: NONE
+
+USER: Give me a simple example.
+SAY: Imagine a list of trial times: 12, 9, and 15 seconds. Each occupies a position in the array.
+DO: NONE
+
+USER: What's the second value?
+SAY: Nine seconds.
+DO: NONE
+
+USER: Now replace it with ten and tell me the list.
+SAY: Twelve, ten, fifteen.
+DO: NONE
+
+--- CONVERSATION 141 | learn_task | medium ---
+
+USER: Explain the difference between probability and certainty.
+SAY: Probability describes how likely an event is under a given model or evidence. Certainty means there is no uncertainty about the claim in the relevant context.
+DO: NONE
+
+USER: Give me an example with a coin.
+SAY: A fair coin has a one-half probability of landing heads on a toss; that doesn't tell us for certain what the next toss will be.
+DO: NONE
+
+USER: And if it lands heads three times?
+SAY: Under the independent fair-coin assumption, the next toss is still one-half likely to be heads.
+DO: NONE
+
+--- CONVERSATION 142 | learn_task | medium ---
+
+USER: Give me five words I could use instead of “interesting” in a presentation.
+SAY: Surprising, revealing, unexpected, useful, and significant.
+DO: NONE
+
+USER: Which is best if I found something that contradicts my expectation?
+SAY: Unexpected is precise; surprising works if you're describing your reaction.
+DO: NONE
+
+USER: Put it in a sentence.
+SAY: “The unexpected result was that the slower gesture produced fewer errors.”
+DO: NONE
+
+--- CONVERSATION 143 | language_task | medium ---
+
+USER: Help me describe my work without calling myself a developer.
+SAY: “I design and test technology systems, using software tools and experiments to turn ideas into working prototypes.”
+DO: NONE
+
+USER: Make it sound like something I would say aloud.
+SAY: “I like designing technology experiments and figuring out how to turn an idea into something that actually works.”
+DO: NONE
+
+USER: Add the business angle.
+SAY: “I design technology experiments, build practical prototypes, and look for problems they can solve.”
+DO: NONE
+
+--- CONVERSATION 144 | language_task | medium ---
+
+USER: Make up a short analogy for why interface feedback matters.
+SAY: Imagine pressing an elevator button that never lights up. You keep pressing because you don't know whether the request was received.
+DO: NONE
+
+USER: Make it relevant to Ruby.
+SAY: Ruby saying a request was sent is like the button lighting up; the controller's result is like the elevator actually arriving.
+DO: NONE
+
+USER: Give me the principle.
+SAY: Acknowledging a request is different from confirming its successful completion.
+DO: NONE
+
+--- CONVERSATION 145 | language_task | medium ---
+
+USER: Write three neutral questions to ask somebody who tried the gesture prototype.
+SAY: What were you trying to do? Where did the controls behave differently from your expectation? How did you recover when that happened?
+DO: NONE
+
+USER: Remove anything that implies there was a failure.
+SAY: What task did you try? How did the controls behave? What did you do when you wanted to change how you interacted?
+DO: NONE
+
+USER: Good.
+SAY: Those should leave room for both positive and negative feedback.
+DO: NONE
+
+--- CONVERSATION 146 | language_task | medium ---
+
+USER: Take these two statements and tell me if they contradict: “The camera detects both hands” and “Only one hand can control the pointer.”
+SAY: They don't necessarily contradict. Detection and permission to control the pointer are separate properties.
+DO: NONE
+
+USER: Make that distinction more precise.
+SAY: The vision layer may track both hands while the controller assigns pointer ownership to only one.
+DO: NONE
+
+USER: Turn it into a short note.
+SAY: Two-hand tracking does not imply two-pointer control.
+DO: NONE
+
+--- CONVERSATION 147 | language_task | medium ---
+
+USER: Ruby, rewrite this sentence in a more direct way: “It is my belief that we should potentially consider moving the testing phase forward.”
+SAY: “We should start testing earlier.”
+DO: NONE
+
+USER: Make it a question instead.
+SAY: “Can we start testing earlier?”
+DO: NONE
+
+USER: And make it more assertive.
+SAY: “Why aren't we starting the testing phase earlier?”
+DO: NONE
+
+--- CONVERSATION 148 | language_task | medium ---
+
+USER: Help me write a polite rejection of a meeting I don't need to attend.
+SAY: “Thanks for including me. I don't think my input is needed for this discussion, so I'll catch up through the notes.”
+DO: NONE
+
+USER: Make it shorter.
+SAY: “Thanks for including me. I'll catch up through the notes unless you need my input.”
+DO: NONE
+
+USER: Perfect.
+SAY: You can send that as is.
+DO: NONE
+
+--- CONVERSATION 149 | roleplay_task | medium ---
+
+USER: Act as someone testing my product for the first time. Ask me a question.
+SAY: How do I know which hand is controlling the pointer?
+DO: NONE
+
+USER: I'll tell you it's the main hand. Ask another.
+SAY: What happens if I move my other hand while talking?
+DO: NONE
+
+USER: That is a great question. Answer it as Ruby.
+SAY: If secondary-hand control is enabled, some movements may be recognized as scrolling. In single-hand mode, only the primary hand has control access.
+DO: NONE
+
+USER: Nice. Now actually switch to one hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+--- CONVERSATION 150 | roleplay_task | medium ---
+
+USER: Pretend you're skeptical about my gesture idea. Ask the hardest question.
+SAY: What does this system let a user accomplish more reliably or conveniently than a conventional mouse?
+DO: NONE
+
+USER: My answer is that it's completely touch free.
+SAY: That is a capability, not proof of a benefit. Which real task becomes easier because touching a mouse isn't required?
+DO: NONE
+
+USER: Help me make the answer better.
+SAY: Identify a specific hands-busy or accessibility scenario, then test whether gesture control improves the task without introducing unacceptable errors.
+DO: NONE
+
+USER: Okay.
+SAY: That would turn the pitch into a testable claim.
+DO: NONE
+
+--- CONVERSATION 151 | roleplay_task | medium ---
+
+USER: Interview me for a talk about technology experiments. Ask one question at a time.
+SAY: What made you decide to start experimenting with gesture-controlled interfaces?
+DO: NONE
+
+USER: I wanted my computer to understand natural movement.
+SAY: What surprised you most once the first prototype worked?
+DO: NONE
+
+USER: How often natural movement is accidental from the computer's perspective.
+SAY: How did that change the way you designed the system?
+DO: NONE
+
+USER: Stop the interview here. Summarize my answer.
+SAY: You started with natural hand interaction and discovered that filtering unintended actions was a central engineering challenge.
+DO: NONE
+
+--- CONVERSATION 152 | multi_task | extended ---
+
+USER: Ruby, we're doing a test where you have to help me with unrelated tasks and also change my settings. First, calculate seven times eight.
+SAY: Fifty-six.
+DO: NONE
+
+USER: Now give me a single-hand setup.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: What was the result of the calculation?
+SAY: Fifty-six.
+DO: NONE
+
+USER: Add four.
+SAY: Sixty.
+DO: NONE
+
+USER: I need both hands now.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Check the current mode.
+SAY: Checking the controller state.
+DO: STATUS
+
+USER: Give me a sentence explaining what this test demonstrates.
+SAY: The assistant must retain conversational context across unrelated requests while using the correct action only when needed.
+DO: NONE
+
+USER: Make it shorter.
+SAY: Ruby keeps context while switching between conversation and action.
+DO: NONE
+
+USER: Enough.
+SAY: All right.
+DO: NONE
+
+--- CONVERSATION 153 | multi_task | extended ---
+
+USER: I have a paragraph to rewrite and a mode to change. The paragraph is: “We are trying to test whether using two hands can increase the number of actions people complete in a certain period of time.” First make it more precise.
+SAY: “We're testing whether two-hand control increases task throughput.”
+DO: NONE
+
+USER: Change the wording so it doesn't assume improvement.
+SAY: “We're comparing task throughput in one-hand and two-hand modes.”
+DO: NONE
+
+USER: Now enable two hands so I can run the second condition.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: What should we compare other than throughput?
+SAY: Error rate, task completion time, recovery effort and reported comfort.
+DO: NONE
+
+USER: I don't think I can measure comfort objectively.
+SAY: You can record subjective comfort separately using a consistent questionnaire; don't present it as an objective sensor measurement.
+DO: NONE
+
+USER: Now go back to single-hand mode.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: And remind me of my final wording for the paragraph.
+SAY: “We're comparing task throughput in one-hand and two-hand modes.”
+DO: NONE
+
+USER: Excellent.
+SAY: Ready for the next test.
+DO: NONE
+
+--- CONVERSATION 154 | multi_task | extended ---
+
+USER: Ruby, help me write a short explanation for a friend who wants to try this system.
+SAY: “Move your main hand to control the pointer, pinch to click, and use the assigned gesture to scroll. You can ask Ruby to change the active hand mode.”
+DO: NONE
+
+USER: That's too much for the first step. Give me just pointer instructions.
+SAY: “Move your main hand slowly in front of the camera to position the cursor.”
+DO: NONE
+
+USER: Set it up for one hand.
+SAY: Switching to single-hand control.
+DO: TWO_HAND_OFF
+
+USER: Now give me the instructions for clicking.
+SAY: “Bring your thumb and index finger together to request a click, then release the pinch.”
+DO: NONE
+
+USER: He has practised that. What's the next step?
+SAY: Introduce scrolling with the primary hand before adding a secondary input role.
+DO: NONE
+
+USER: Now I want the secondary input for the next exercise.
+SAY: Enabling two-hand access.
+DO: TWO_HAND_ON
+
+USER: Check that we have two-hand access.
+SAY: Checking the controller mode.
+DO: STATUS
+
+USER: What should I tell him not to do?
+SAY: Don't assume both hands control the pointer. The other hand can scroll without taking ownership of the pointer.
+DO: NONE
+
+USER: That's enough.
+SAY: All right.
+DO: NONE
+

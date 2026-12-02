@@ -164,7 +164,7 @@ def open_ruby():
             "printf '\\033]0;Ruby\\007'\n"
             f"cd {shlex.quote(str(ROOT))} || exit 1\n"
             f"{shlex.join([sys.executable, '-B', '-m', 'gesture_control', '--ruby', '--ruby-woken'])}"
-            f" > >(tee {shlex.quote(str(log_file))}) 2>&1 &\n"
+            f" < /dev/tty > >(tee {shlex.quote(str(log_file))}) 2>&1 &\n"
             f"printf '%s\\n' \"$!\" > {shlex.quote(str(pid_file))}\n"
             "wait \"$!\"\n",
             encoding="utf-8",

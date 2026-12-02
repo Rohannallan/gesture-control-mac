@@ -16,7 +16,10 @@ from gesture_control import app, desktop_transform, edits, recording, terminal_s
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from datetime import datetime
 
-from gesture_control.ruby import Command, CommandInterpreter, PhraseLesson, RubyListener, greeting
+from gesture_control.ruby import (
+    Command, CommandInterpreter, CommandRequest, PhraseLesson, RubyListener, SpokenReply, greeting,
+)
+from gesture_control.vertical import SessionLaunch, Vertical
 from test_dual_pinch import _EditsOutput
 from v0_harness import CLICK, OPEN, hand, run_v0, script
 from gesture_control.terminal_session import SessionCommands
@@ -28,11 +31,17 @@ class SpokenIntent(unittest.TestCase):
         from gesture_control.ruby import describe_status
         self.assertEqual(parse_reply("SAY: Mouse control is on, sir.\nDO: MOUSE_ON"),
                          ("Mouse control is on, sir.", "MOUSE_ON"))
-        self.assertEqual(parse_reply("NONE"), ("", "NONE"))
+        for malformed in ("NONE", "START without explanation", "SAY: Okay.\nDO:",
+                          "SAY: Okay.\nDO: NONE\nDO: START", "SAY: Okay.\nDO: START now"):
+            self.assertEqual(parse_reply(malformed), ("", "NONE"))
         self.assertIn("not running", describe_status({"gesture_layer": "stopped"}))
         self.assertIn("1 hand", describe_status({
             "gesture_layer": "running", "camera": "active", "hands_detected": 1,
             "interaction_mode": "single_hand", "mouse_control": "on",
+        }))
+        self.assertIn("medical layer is running", describe_status({
+            "gesture_layer": "running", "vertical": "medical", "camera": "active",
+            "hands_detected": 2, "interaction_mode": "single_hand", "mouse_control": "off",
         }))
 
     def test_greeting_follows_the_clock_and_sometimes_welcomes_her_back(self):
@@ -74,6 +83,11 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, deactivate two-hand mode", Command.TWO_HAND_OFF),
             ("Ruby, cut off two hands access", Command.TWO_HAND_OFF),
             ("Ruby disable 2-hand mode please", Command.TWO_HAND_OFF),
+            ("Ruby, start the medical layer", Command.MEDICAL),
+            ("Ruby, start medical monitoring", Command.MEDICAL),
+            ("Ruby, open the lab", Command.MEDICAL),
+            ("Ruby, start combined mode", Command.COMBINED),
+            ("Ruby, watch me while I work", Command.COMBINED),
         ):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
@@ -158,22 +172,33 @@ class RubyLearning(unittest.TestCase):
     def _result(text, confidence=0.95):
         return {"text": text, "result": [{"word": word, "conf": confidence} for word in text.split()]}
 
-    def test_unknown_addressed_phrase_learns_only_on_confirmation_and_survives_restart(self):
+    def route(self, listener, text, now, parser=None, lesson=None):
+        with listener._condition:
+            return listener._command_from_transcript(self._result(text), now, lesson,
+                                                     parser or CommandInterpreter(session=True))
+
+    def play(self, listener):
+        reply = listener._replies.popleft()
+        listener._speaker = mock.Mock()
+        listener._speaker.speak.return_value = True
+        listener._speak(reply, listener._turn_text, Event())
+        return reply
+
+    def test_explicit_phrase_lesson_survives_restart(self):
         listener = RubyListener()
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(listener, "speak") as speak:
+        with tempfile.TemporaryDirectory() as folder, mock.patch("gesture_control.ruby.remember_example") as remember:
             path = Path(folder) / "learned.json"
             lesson = PhraseLesson(path)
-            miss = self._result("fire up hand tracking ruby")
-            self.assertIsNone(listener._lesson_request(miss, 1, lesson))
-            speak.assert_called_once()
-            self.assertIn("fire up hand tracking", speak.call_args.args[0])
+            self.assertIsNone(self.route(listener, "ruby learn the phrase fire up hand tracking", 1, lesson=lesson))
+            self.assertIn("fire up hand tracking", listener._replies[-1].text)
             self.assertFalse(path.exists())
 
-            teach = self._result("ruby teach start gesture control")
-            self.assertIsNone(listener._lesson_request(teach, 2, lesson))
+            self.assertIsNone(self.route(listener, "ruby teach start gesture control", 2, lesson=lesson))
             self.assertEqual(json.loads(path.read_text()), {"fire up hand tracking": "START"})
+            remember.assert_called_once_with("fire up hand tracking", Command.START)
             lesson = PhraseLesson(path)
-            self.assertIs(listener._lesson_request(miss, 3, lesson), Command.START)
+            self.assertEqual(self.route(listener, "fire up hand tracking ruby", 3, lesson=lesson).command,
+                             Command.START)
 
     def test_cancellation_expiration_and_negation_prevent_learning(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -202,7 +227,7 @@ class RubyLearning(unittest.TestCase):
         decoder.Result.return_value = json.dumps(self._result("ruby [unk]"))
         transcription = mock.Mock()
         transcription.AcceptWaveform.side_effect = [False, False, True]
-        transcription.Result.return_value = json.dumps(self._result("ruby fire up hand tracking"))
+        transcription.Result.return_value = json.dumps(self._result("ruby learn the phrase fire up hand tracking"))
         lesson = mock.Mock(aliases={})
         lesson.pending.return_value = None
 
@@ -235,45 +260,117 @@ class RubyLearning(unittest.TestCase):
         listener._qwen.classify.assert_not_called()
         lesson.note.assert_not_called()
 
-    def test_an_unknown_sentence_is_saved_when_the_next_line_names_the_action(self):
+    def test_ordinary_dialogue_never_starts_a_phrase_lesson(self):
         listener = RubyListener()
-        listener._qwen = mock.Mock()
-        listener._qwen.classify.return_value = "NONE"
-        parser = CommandInterpreter(session=True)
-        with tempfile.TemporaryDirectory() as folder, mock.patch("gesture_control.ruby.remember_example") as remember:
-            lesson = PhraseLesson(Path(folder) / "learned.json")
-            heard = self._result("ruby make the pointer follow")
-            self.assertIsNone(listener._command_from_transcript(heard, 1, lesson, parser))
-            self.assertEqual(lesson.pending(1), "make the pointer follow")
-            self.assertFalse((Path(folder) / "learned.json").exists())
-            self.assertIsNone(listener._command_from_transcript(self._result("turn on mouse control"), 2, lesson, parser))
-            self.assertEqual(json.loads((Path(folder) / "learned.json").read_text()),
-                             {"make the pointer follow": "MOUSE_ON"})
-            remember.assert_called_once()
-            listener._qwen.classify.return_value = "STOP"
-            self.assertIs(listener._command_from_transcript(heard, 3, lesson, parser), Command.MOUSE_ON)
-            listener._qwen.classify.assert_called_once()
-
-    def test_trained_model_starts_gesture_control_without_a_lesson(self):
-        listener = RubyListener()
-        listener._qwen = mock.Mock()
-        listener._qwen.classify.return_value = "START"
         lesson = mock.Mock(aliases={})
-        lesson.pending.return_value = None
-        result = self._result("ruby fire up gesture layer")
-        self.assertIs(listener._command_from_transcript(result, 1, lesson, CommandInterpreter(session=True)), Command.START)
-        lesson.accept.assert_not_called()
+        self.assertIsNone(self.route(listener, "ruby make the pointer follow", 1, lesson=lesson))
+        self.assertEqual(self.route(listener, "ruby turn on mouse control", 2, lesson=lesson).command,
+                         Command.MOUSE_ON)
+        lesson.note.assert_not_called()
+        lesson.assign.assert_not_called()
 
-    def test_model_none_asks_what_the_sentence_should_do(self):
+    def test_indirect_start_requires_confirmation_after_playback(self):
         listener = RubyListener()
-        listener._qwen = mock.Mock()
-        listener._qwen.classify.return_value = "NONE"
-        lesson = mock.Mock(aliases={})
-        lesson.pending.return_value = None
-        lesson.note.return_value = 'I heard "shut it down". What should that do?'
-        self.assertIsNone(listener._command_from_transcript(
-            self._result("ruby shut it down"), 1, lesson, CommandInterpreter(session=True)))
-        lesson.note.assert_called_once()
+        self.assertIsNone(self.route(listener, "ruby fire up gesture layer", 1))
+        listener._respond(listener._turn, "fire up gesture layer", True, listener.gesture_status(),
+                          {"say": "Starting.", "label": "START"})
+        self.assertIsNone(listener._pending)
+        self.assertIn("Do you want me", self.play(listener).text)
+        with mock.patch.object(listener, "gesture_status", wraps=listener.gesture_status):
+            request = self.route(listener, "yes do that", 2)
+        self.assertEqual(request, CommandRequest(Command.START, listener._turn, ("idle",)))
+
+    def test_followup_after_audio_observes_current_controller_revision(self):
+        listener = RubyListener()
+        state = {"gesture_layer": "running", "session_id": "test", "revision": 7}
+        listener.gesture_status = mock.Mock(side_effect=lambda: state.copy())
+        self.assertIsNone(self.route(listener, "ruby would one hand be easier for this edit", 1))
+        self.assertIn("Want me to switch?", self.play(listener).text)
+        self.assertEqual(listener._history[-2]["role"], "user")
+        self.assertEqual(self.route(listener, "yes do that", 2).expected, ("test", 7))
+        self.assertIsNone(self.route(listener, "ruby would one hand be easier", 3))
+        self.play(listener)
+        state["revision"] = 8
+        self.assertIsNone(self.route(listener, "yes", 4))
+        self.assertIn("changed", listener._replies[-1].text)
+
+    def test_followup_without_ruby_uses_history_without_arming_unaddressed_actions(self):
+        listener = RubyListener()
+        self.assertIsNone(self.route(listener, "ruby what are my options", 1))
+        listener._respond(listener._turn, "what are my options", True, listener.gesture_status(),
+                          {"say": "You can try one hand or both.", "label": "NONE"})
+        self.play(listener)
+        self.assertIsNone(self.route(listener, "make it shorter", 2))
+        self.assertEqual(listener._pending_task[4][-1]["role"], "assistant")
+        self.assertFalse(listener._pending_task[3])
+        listener._respond(listener._turn, "make it shorter", False, listener.gesture_status(),
+                          {"say": "Starting gesture control.", "label": "START"})
+        self.assertIsNone(self.play(listener).proposal)
+
+    def test_expired_cancelled_and_interrupted_turns_cannot_apply(self):
+        listener = RubyListener()
+        for followup in ("no thanks", "what is drag"):
+            self.route(listener, "ruby wake the gesture app", 1)
+            turn = listener._turn
+            listener._respond(turn, "wake the gesture app", True, listener.gesture_status(),
+                              {"say": "I can start.", "label": "START"})
+            self.play(listener)
+            self.assertIsNone(self.route(listener, followup, 2))
+            self.assertIsNone(self.route(listener, "yes", 3))
+            listener.interrupt()
+            listener._respond(turn, "wake the gesture app", True, listener.gesture_status(),
+                              {"say": "I can start.", "label": "START"})
+            self.assertFalse(listener._replies)
+        self.route(listener, "ruby wake the gesture app", 1)
+        listener._respond(listener._turn, "wake the gesture app", True, listener.gesture_status(),
+                          {"say": "I can start.", "label": "START"})
+        self.play(listener)
+        self.assertIsNone(self.route(listener, "yes", listener._pending.expires + 1))
+
+    def test_interrupt_cancels_playback_and_drops_unforwarded_confirmations(self):
+        listener = RubyListener()
+        listener._commands.append(CommandRequest(Command.START, 1, ("idle",)))
+        listener._commands.append(Command.STOP)
+        listener._playback_cancel = Event()
+        listener.speak("Previous reply")
+        listener.interrupt()
+        self.assertTrue(listener._playback_cancel.is_set())
+        self.assertFalse(listener._replies)
+        self.assertEqual(listener.take_commands(), (Command.STOP,))
+
+    def test_quotes_and_negations_cannot_arm_a_proposal(self):
+        listener = RubyListener()
+        listener.gesture_status = lambda: {"gesture_layer": "running", "session_id": "test", "revision": 7}
+        for text in ("ruby don't switch to one hand", 'ruby "switch to single hand mode"',
+                     "ruby the manual says switch to single hand mode",
+                     "ruby the note says you should stop the app",
+                     "ruby could you do 'switch to one hand' in a sample dialogue"):
+            self.assertIsNone(self.route(listener, text, 1))
+            turn, _, phrase, directed, _, status, _ = listener._pending_task
+            listener._respond(turn, phrase, directed, status, {"say": "Switching.", "label": "TWO_HAND_OFF"})
+            self.assertIsNone(self.play(listener).proposal)
+            self.assertIsNone(self.route(listener, "yes do that", 2))
+
+    def test_status_reads_specific_control_without_requesting_a_change(self):
+        listener = RubyListener()
+        listener.gesture_status = lambda: {"gesture_layer": "running", "clicking": "off"}
+        self.assertIsNone(self.route(listener, "ruby is clicking on", 1))
+        self.assertIsNone(listener._pending_task)
+        self.assertEqual(listener._replies[-1].text, "Clicking is off.")
+
+    def test_preference_is_explicit_and_reloaded(self):
+        listener = RubyListener()
+        with tempfile.TemporaryDirectory() as folder:
+            preferences = Path(folder) / "preferences.json"
+            with mock.patch("gesture_control.ruby.PREFERENCES_PATH", preferences):
+                self.route(listener, 'ruby "call me Sam"', 1)
+                self.assertFalse(preferences.exists())
+                self.route(listener, "ruby call me rohan", 2)
+                self.route(listener, "ruby keep routine replies short", 3)
+                reloaded = RubyListener()
+                reloaded._load_preferences()
+                self.assertEqual(reloaded._preferences,
+                                 {"name": "Rohan", "no_honorific": False, "brief": True})
 
     def test_qwen_process_round_trip(self):
         from gesture_control.qwen_commands import QwenCommands
@@ -319,10 +416,42 @@ class RubyLaunch(unittest.TestCase):
             self.assertIs(ruby, voice)
             self.assertEqual(root, app.ROOT)
             self.assertEqual(arguments, ["--unified", "--analyze", path.name])
-            self.assertEqual(call.kwargs, {"two_hand": two_hand})
+            self.assertEqual(call.kwargs, {"two_hand": two_hand, "vertical": Vertical.CONTROL})
             paths.append(path)
         self.assertNotEqual(*paths)
         voice.__exit__.assert_called_once()
+
+    def test_ruby_launches_the_medical_layer_without_gesture_control(self):
+        voice = mock.MagicMock()
+        voice.__enter__.return_value = voice
+
+        def start(*_args, **_kwargs):
+            if voice.wait_for_start.call_count > 1:
+                raise KeyboardInterrupt
+            voice.launch = SessionLaunch(Vertical.MEDICAL, False)
+            return False
+
+        voice.wait_for_start.side_effect = start
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(app, "RubyListener", return_value=voice), \
+                mock.patch.object(app, "run_terminal_session", return_value=0) as terminal, \
+                mock.patch.object(app, "RECORDINGS_DIR", Path(folder)), \
+                mock.patch.object(app, "MODEL_PATH", Path(__file__)), \
+                mock.patch.object(app, "open_camera") as camera:
+            self.assertEqual(app.main(["--ruby"]), 0)
+        camera.assert_not_called()
+        ruby, _root, path, arguments = terminal.call_args.args
+        self.assertIs(ruby, voice)
+        self.assertEqual(arguments, ["--vertical", "medical", "--analyze", path.name])
+        self.assertEqual(terminal.call_args.kwargs, {"two_hand": False, "vertical": Vertical.MEDICAL})
+
+    def test_an_idle_medical_request_is_remembered_for_the_launch(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.append(Command.MEDICAL)
+        with mock.patch("builtins.print"):
+            self.assertFalse(voice.wait_for_start())
+        self.assertEqual(voice.launch, SessionLaunch(Vertical.MEDICAL, False))
 
     def test_terminal_session_reads_mode_commands_then_cleans_up_a_held_drag(self):
         frames = script((8, hand(**OPEN)), (14, hand(**CLICK)), (10, hand(**OPEN)))
@@ -369,6 +498,33 @@ class RubyLaunch(unittest.TestCase):
                 child.mute_for_dictation(False)
                 self.assertFalse((bridge / "dictating").exists())
 
+    def test_command_request_round_trip_and_result_use_controller_state(self):
+        frames = script((18, hand(**OPEN)))
+        with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as bridge:
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def send(request, use_state=True):
+                def append():
+                    with commands.open("a", encoding="ascii") as stream:
+                        if use_state:
+                            state = json.loads((Path(bridge) / "status.json").read_text())
+                            request_with_state = CommandRequest(request.command, request.turn,
+                                                                (state["session_id"], state["revision"]))
+                        else:
+                            request_with_state = request
+                        stream.write(request_with_state.encode() + "\n")
+                return append
+
+            run_v0(frames, argv=["--unified", "--analyze", "take", "--ruby-session", bridge], recordings_dir=folder,
+                   keys={2: send(CommandRequest(Command.TWO_HAND_ON, 41)),
+                         4: send(CommandRequest(Command.TWO_HAND_ON, 42)),
+                         6: send(CommandRequest(Command.TWO_HAND_OFF, 43, ("old", 1)), False)})
+            outcomes = [json.loads(line) for line in (Path(bridge) / "replies").read_text().splitlines()]
+            self.assertEqual([(item["id"], item["outcome"]) for item in outcomes],
+                             [(41, "applied"), (42, "already_set"), (43, "blocked")])
+            self.assertEqual(outcomes[-1]["state"]["interaction_mode"], "two_hand")
+
     def test_only_the_launched_terminal_receives_stop_and_its_log_is_saved(self):
         ruby = mock.Mock()
         ruby.take_commands.side_effect = [(Command.REPORT, Command.TWO_HAND_ON), (Command.STOP,)]
@@ -410,6 +566,33 @@ class RubyLaunch(unittest.TestCase):
             mock.call("You have access to both hands now, sir."),
             mock.call("Gesture control is off, sir."),
         ])
+
+    def test_controller_exit_before_receipt_reports_unknown_result(self):
+        ruby = mock.Mock()
+        request = CommandRequest(Command.DRAG_ON, 41, ("session", 3))
+        ruby.take_commands.side_effect = [(request,), ()]
+        bridge = None
+
+        def terminal(script, *arguments):
+            nonlocal bridge
+            self.assertEqual(script, terminal_session._OPEN)
+            words = shlex.split(arguments[0])
+            bridge = Path(words[words.index("--ruby-session") + 1])
+            (bridge / "pid").write_text(str(os.getpid()))
+            return "/dev/test"
+
+        def wait(_seconds):
+            self.assertEqual(CommandRequest.decode((bridge / "commands").read_text()), request)
+            (bridge / "status").write_text("1")
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(terminal_session, "_terminal", side_effect=terminal), \
+                mock.patch.object(terminal_session.time, "sleep", side_effect=wait):
+            root = Path(folder)
+            self.assertEqual(terminal_session.run_terminal_session(
+                ruby, root, root / "take", (), two_hand=False), 1)
+        ruby.action_result.assert_called_once_with(
+            41, "failed", "GestureLayer ended before I could verify that change.", {"gesture_layer": "unknown"})
 
     def test_stop_leaves_later_commands_for_the_next_session(self):
         voice = RubyListener()
@@ -454,7 +637,8 @@ class RubyLaunch(unittest.TestCase):
             self.assertIs(listener._play_reply(), thread.return_value)
             thread.return_value.start.assert_called_once()
             thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
-        listener._speaker.speak.assert_called_once_with(text, listener._stop, listener._muted)
+        listener._speaker.speak.assert_called_once_with(text, listener._playback_cancel, listener._muted,
+                                                       on_start=mock.ANY)
 
     def test_ruby_does_not_recognize_audio_while_playback_is_active(self):
         listener = RubyListener()

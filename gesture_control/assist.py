@@ -1,0 +1,402 @@
+"""Sandbox assist inside the medical lab.
+
+A performed pose can open the scene. Saying you need help can open it too.
+If you cannot say so, staying in the pose or leaving the picture hands Ruby's note to the
+sender. The sender delivers it. Nothing here decides the words or watches a second route.
+Nothing here runs during gesture control.
+"""
+
+import json
+from pathlib import Path
+
+from gesture_control.config import PINCH_ENTER
+from gesture_control.places import distance_text
+from gesture_control.sender import job_from_contacts
+
+# Lab performances, not medical thresholds. Pitch is degrees, negative toward the chest.
+# Speed is in fractions of the camera picture per second.
+COLLAPSE_PITCH = -20.0
+STILL_SPEED = 0.35
+SHAKE_SPEED = 0.9
+COLLAPSE_HOLD_S = 6.0
+SHAKE_HOLD_S = 3.0
+COLLAPSE_CONTINUE_S = 6.0
+SHAKE_CONTINUE_S = 3.0
+BREAK_S = 1.0
+ABSENT_SEND_S = 15.0
+
+_CHECKIN = {
+    "collapse": "Are you okay? Do you need help?",
+    "shaking": "Your hands are shaking. Are you okay? Do you need help?",
+}
+_HELP = {
+    "collapse": "I'm with you. Call 112 from your phone if you need an ambulance. "
+                "I'm contacting your emergency contacts.",
+    "shaking": "I'm with you. Sit if you can. Call 112 from your phone if you need an ambulance. "
+               "I'm contacting your emergency contacts.",
+    "manual": "I'm with you. Call 112 from your phone if you need an ambulance. "
+              "I'm contacting your emergency contacts.",
+}
+
+
+def load_contacts(path):
+    """(your name, people, groups). A missing file is empty."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError):
+        return "", [], []
+    if not isinstance(data, dict):
+        return "", [], []
+    contacts = []
+    for row in data.get("contacts") or []:
+        if not isinstance(row, dict):
+            continue
+        contacts.append({
+            "name": str(row.get("name") or "").strip(),
+            "whatsapp": _digits(row.get("whatsapp")),
+            "email": str(row.get("email") or "").strip(),
+            "sms": _digits(row.get("sms")),
+        })
+    groups = []
+    for row in data.get("groups") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name:
+            groups.append({"name": name, "search": str(row.get("search") or name).strip()})
+    return str(data.get("name") or "").strip(), contacts, groups
+
+
+def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
+                     hospital=None, hospital_map=None):
+    """The note sent to emergency contacts. The baseline shape, with gaps left blank.
+
+    `noticed` is what the lab saw, in ordinary words. The sender does not add it.
+    """
+    who = name or "Rohan"
+    detected = noticed or "I could not describe what I saw."
+    backup = _backup_contacts(contacts)
+    if not backup:
+        call = f"Please call {who} now. If no answer in 2 min, call 112."
+    elif " or " in backup:
+        call = f"Please call {who} now. If no answer in 2 min, call {backup}, or 112."
+    else:
+        call = f"Please call {who} now. If no answer in 2 min, call {backup} or 112."
+    return "\n".join([
+        f"Hi, I am Ruby. {who}'s assistant.",
+        "",
+        f"{who} is in an emergency situation and is not able to respond.",
+        f"Detected: {detected}",
+        "",
+        _location_line(who, position, pin),
+        call,
+        "",
+        _department_line(hospital, hospital_map),
+        f"Ruby will message again if {who} responds.",
+    ])
+
+
+def what_ruby_noticed(drill, reason):
+    """The reason for the note, in ordinary words. No measurements."""
+    pose = {
+        "collapse": "His chin stayed down and his hands stayed still.",
+        "shaking": "Both of his hands kept moving fast.",
+    }.get(drill)
+    if reason == "asked" and pose is None:
+        sentences = ["He asked me for help."]
+    elif reason == "asked":
+        sentences = ["He asked me for help.", pose]
+    elif reason == "confirmed" and pose is None:
+        sentences = ["He told me to send this."]
+    elif reason == "confirmed":
+        sentences = ["He told me to send this.", pose]
+    elif reason == "absent":
+        sentences = [pose or "I had started a check.", "He then left the camera and did not answer."]
+    else:
+        sentences = [pose or "I had started a check.", "He stayed like that and did not answer."]
+    return " ".join(sentence for sentence in sentences if sentence)
+
+
+def pose_flags(derived):
+    """(someone is in frame, collapse pose, shaking pose) from one derived frame."""
+    head = derived.head
+    head_visible = head is not None and head.pitch_deg is not None
+    pitch = head.pitch_deg if head_visible else None
+    motions = []
+    for hand in derived.hands:
+        pinching = hand.index_pinch_ratio is not None and hand.index_pinch_ratio < PINCH_ENTER
+        motions.append((hand.speed, pinching))
+    present = head_visible or bool(motions)
+    still = [(speed is None or speed < STILL_SPEED) and not pinching for speed, pinching in motions]
+    collapse = bool(head_visible and pitch is not None and pitch <= COLLAPSE_PITCH and all(still))
+    shaking = bool(len(motions) >= 2 and all(
+        speed is not None and speed >= SHAKE_SPEED and not pinching for speed, pinching in motions))
+    return present, collapse, shaking
+
+
+class SandboxAssist:
+    """The lab scene. `sender` takes one finished job and later reports who received it."""
+
+    def __init__(self, sender, log_dir, contacts_path, places=None):
+        self._sender = sender
+        self._log_dir = Path(log_dir)
+        self._name, self._contacts, self._groups = load_contacts(contacts_path)
+        self._places = places if places is not None else _QuietPlaces()
+        self.phase = "idle"  # idle, checkin, help, sending, opened
+        self.drill = None
+        self.banner = None
+        self._since = {}
+        self._pose_since = None
+        self._broken = None
+        self._lost = False
+        self._absent_since = None
+        self._incident = None
+        self._jobs = 0
+        self._reason = None
+
+    def reset(self):
+        if self.phase == "sending" and self._incident:
+            self._sender.cancel(self._incident)
+        self.phase = "idle"
+        self.drill = None
+        self.banner = None
+        self._since.clear()
+        self._pose_since = None
+        self._broken = None
+        self._lost = False
+        self._absent_since = None
+        self._incident = None
+        self._reason = None
+
+    def prepare(self):
+        """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
+        self._places.start()
+
+    def step(self, now, *, armed, present, collapse, shaking):
+        """Advance the pose. Armed is false until the lab has finished naming a hand."""
+        if self.phase == "sending":
+            report = self._sender.take_report(self._incident)
+            if report is None:
+                return []
+            return self._accept(report)
+        if self.phase == "idle":
+            if not armed:
+                return []
+            collapsed = self._held(now, "collapse", collapse, COLLAPSE_HOLD_S)
+            shook = self._held(now, "shaking", shaking and not collapse, SHAKE_HOLD_S)
+            if collapsed:
+                return self._begin("collapse", now)
+            if shook:
+                return self._begin("shaking", now)
+            return []
+        if self.phase != "checkin":
+            return []
+        if not present:
+            self._pose_since = None
+            self._broken = None
+            if self._absent_since is None:
+                self._absent_since = now
+            if now - self._absent_since >= ABSENT_SEND_S - 1e-6 and self.phase != "opened":
+                return self._enter_help(now, send=True, reason="absent")
+            if self._lost:
+                return []
+            self._lost = True
+            return [self._say("I can't see you.")]
+        self._lost = False
+        self._absent_since = None
+        performing = collapse if self.drill == "collapse" else shaking
+        if performing:
+            self._broken = None
+            if self._pose_since is None:
+                self._pose_since = now
+            hold = COLLAPSE_CONTINUE_S if self.drill == "collapse" else SHAKE_CONTINUE_S
+            if now - self._pose_since >= hold - 1e-6:
+                return self._enter_help(now, send=True, reason="stayed")
+            return []
+        if self._broken is None:
+            self._broken = now
+            return []
+        if now - self._broken >= BREAK_S - 1e-6:
+            return self._end(now, "You moved. I'll keep watching.", "cancelled")
+        return []
+
+    def answer(self, kind, now):
+        """`okay`, `help`, or `confirm` from Ruby."""
+        if self.phase == "sending":
+            if kind == "okay":
+                self._sender.cancel(self._incident)
+                return [self._say("All right. I'll stop the contacts that have not been reached.")]
+            return [self._say("The alert is still going out.")]
+        if kind == "okay":
+            if self.phase == "idle":
+                return [self._say("I'm glad. I'm watching.")]
+            return self._end(now, "All right. I'm here.", "okay")
+        if kind == "help":
+            if self.phase == "opened":
+                return [self._say("The alert has already been sent.")]
+            self.drill = self.drill or "manual"
+            return self._enter_help(now, send=True, reason="asked")
+        if kind == "confirm":
+            if self.phase not in ("checkin", "help", "opened"):
+                return [self._say("Tell me that you need help first.")]
+            if self.phase == "opened":
+                return [self._say("The alert has already been sent.")]
+            if self.phase == "checkin":
+                return self._enter_help(now, send=True, reason="confirmed")
+            self._reason = "confirmed"
+            return self._open(now)
+        return []
+
+    def _held(self, now, key, active, seconds):
+        if not active:
+            self._since.pop(key, None)
+            return False
+        started = self._since.setdefault(key, now)
+        if now - started >= seconds - 1e-6:
+            self._since.pop(key, None)
+            return True
+        return False
+
+    def _begin(self, drill, now):
+        self.phase = "checkin"
+        self.drill = drill
+        self._pose_since = now
+        self._broken = None
+        self._lost = False
+        self._absent_since = None
+        self._since.clear()
+        self._places.start()
+        self._record("checkin", drill=drill)
+        return [self._say(_CHECKIN[drill])]
+
+    def _enter_help(self, now, *, send, reason):
+        self.phase = "help"
+        self._reason = reason
+        self._pose_since = None
+        self._record("help", drill=self.drill)
+        lines = [self._say(_HELP[self.drill or "manual"])]
+        if send and self.phase != "opened":
+            lines.extend(self._open(now))
+        return lines
+
+    def _open(self, now):
+        if self.phase == "opened":
+            return [self._say("The alert has already been sent.")]
+        if self.phase == "sending":
+            return [self._say("The alert is still going out.")]
+        facts = self._places.wait_facts()
+        self._jobs += 1
+        incident = f"lab-{self.drill or 'manual'}-{self._jobs}"
+        noticed = what_ruby_noticed(self.drill, self._reason)
+        job = job_from_contacts(
+            incident,
+            practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
+                             contacts=self._contacts, hospital=facts.get("hospital"),
+                             hospital_map=facts.get("hospital_map")),
+            self._contacts, self._groups)
+        state = self._sender.submit(job)
+        if state == "duplicate":
+            self.phase = "opened"
+            return [self._say("The alert has already been sent.")]
+        self._incident = incident
+        self.phase = "sending"
+        ready = self._sender.take_report(incident)
+        if ready is not None:
+            return self._accept(ready)
+        self._record("sending", drill=self.drill, incident=incident, noticed=noticed, recipients=[
+            {"name": person.name, "channels": [route.channel for route in person.routes]}
+            for person in job.recipients
+        ])
+        return [self._say("I'm sending the alert.")]
+
+    def _accept(self, report):
+        self.phase = "opened"
+        self._record("opened", drill=self.drill, incident=report.incident_id, attempts=[
+            {"name": item.name, "channel": item.channel, "status": item.status, "detail": item.detail}
+            for item in report.attempts
+        ])
+        return [self._say(report.spoken())]
+
+    def _end(self, now, text, event):
+        self._record(event, drill=self.drill)
+        self.reset()
+        return [self._say(text)]
+
+    def _say(self, text):
+        self.banner = text
+        return text
+
+    def _record(self, event, **fields):
+        try:
+            self._log_dir.mkdir(parents=True, exist_ok=True)
+            row = {"sandbox": True, "event": event, **fields}
+            with (self._log_dir / "sandbox.jsonl").open("a", encoding="utf-8") as log:
+                log.write(json.dumps(row) + "\n")
+        except OSError:
+            return
+
+
+class _QuietPlaces:
+    """Used when a test does not want a live location lookup."""
+
+    def start(self):
+        return None
+
+    def wait_facts(self, timeout=8):
+        return {"position": "", "pin": "", "hospital": None, "hospital_map": ""}
+
+
+def _location_line(who, position, pin):
+    if position and pin:
+        return f"{who}'s location: {position}\n{pin}"
+    if position or pin:
+        return f"{who}'s location: {position or pin}"
+    return f"{who}'s location: not available."
+
+
+def _department_line(hospital, hospital_map=None):
+    if hospital and hospital.get("name"):
+        parts = [hospital["name"]]
+        phone = str(hospital.get("phone") or "").strip()
+        if phone:
+            parts.append(phone)
+        meters = hospital.get("meters")
+        if meters is not None:
+            parts.append(distance_text(meters))
+        return "Nearest emergency department: " + ", ".join(parts) + "."
+    if hospital_map:
+        return f"Nearest emergency department: {hospital_map}"
+    return "Nearest emergency department: not available."
+
+
+def _backup_contacts(contacts):
+    """The people to call if Rohan does not answer. A missing number is left out."""
+    parts = []
+    for contact in contacts or []:
+        name = str(contact.get("name") or "").strip()
+        number = _phone_display(contact.get("whatsapp") or contact.get("sms"))
+        if name and number:
+            parts.append(f"{name}, {number}")
+        elif name:
+            parts.append(name)
+        elif number:
+            parts.append(number)
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    return ", or ".join(parts)
+
+
+def _phone_display(digits):
+    digits = "".join(character for character in str(digits or "") if character.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        local = digits[2:]
+        return f"+91 {local[:5]} {local[5:]}"
+    if digits:
+        return f"+{digits}"
+    return ""
+
+
+def _digits(value):
+    return "".join(character for character in str(value or "") if character.isdigit())

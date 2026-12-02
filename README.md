@@ -258,20 +258,26 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Stop GestureLayer | “Ruby, kill off the gesture control” or “Ruby, deactivate gesture control” |
 | Enable V3 | “Ruby, activate two-hand mode” or “Ruby, give me access to both hands” |
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
+| Medical layer | “Ruby, start the medical layer” or “Ruby, open the lab”. The camera comes on, the cursor stays still, and the preview marks wrists, knuckles, fingertips, nose and chin. Ruby names each region and tells you if you should move closer, back, or toward the middle. |
+| Control and medical together | “Ruby, start combined mode” or “Ruby, watch me while I work” |
 | Hear session analysis | “Ruby, give me the analysis” or “How did my last session go, Ruby?” |
+| Lab assist | In the lab, after Ruby has named your hand: hold your chin down with both hands still, or shake both hands. She asks if you need help. Staying in the pose, leaving the picture, or “Ruby, I need help” hands her note to the sender agent. The agent delivers it on WhatsApp, then email, then text message, one contact at a time, and tells her who received it. A voice call and a call to 112 are skills on that same agent, disarmed until a later phase. “Ruby, I am okay” stops contacts that have not been reached. |
 
 Phrases such as “Could you open GestureLayer, Ruby?”, “Turn both hands on, Ruby” and
 “Ruby, go back to single-hand mode” map to the same actions as their equivalents above.
 You can add “please” or “for me” to a request.
 
-When Ruby hears a new phrase addressed to her, she repeats what she heard and asks what it
-should do. For example, if she hears “Ruby, fire up hand tracking,” reply **“Ruby, teach start
-gesture control.”** You can teach any of the five actions above by using its command after
-“Ruby, teach.” Ruby saves the phrase without running the action, and you can use it on the next
-request. Say **“Ruby, cancel lesson”** to discard a pending phrase, or let the lesson expire
-after 45 seconds. Ruby keeps confirmed phrases between restarts in
-`models/ruby/learned-phrases.json`. She saves only confirmed phrases and their actions. She
-does not save audio or transcripts of conversations.
+After Ruby replies, you have about 15 seconds to follow up without saying her name.
+Try “Ruby, would one hand be easier for this edit?” while GestureLayer is active, then
+say “Yes, do that” after Bella asks. Ruby checks the current controller state before
+applying the proposal. Say “Never mind” to cancel. Press **Return in Ruby’s Terminal**
+to interrupt Bella and speak again.
+
+To add a shortcut, say **“Ruby, learn the phrase fire up hand tracking”** and then
+**“Ruby, teach start gesture control.”** Ruby saves the confirmed phrase in
+`models/ruby/learned-phrases.json`. Say **“Ruby, cancel lesson”** to clear it.
+Say **“Ruby, call me Rohan”** or **“Ruby, keep routine replies short”** to save a local preference.
+See [Ruby's local model and evaluation commands](docs/RUBY_CONVERSATION.md).
 
 A voice stop releases held controls, closes the camera and closes the GestureLayer Terminal.
 Ruby stays in its original Terminal and listens for the next start command. Ruby sessions

@@ -66,7 +66,7 @@ class WakeDetection(unittest.TestCase):
                 self.assertIn("quoted form of", args[2])
                 self.assertIn(str(command), args[2])
                 script = command.read_text()
-                self.assertIn("-m gesture_control --ruby --ruby-woken", script)
+                self.assertIn("-m gesture_control --ruby --ruby-woken < /dev/tty", script)
                 self.assertIn('printf \'%s\\n\' "$!"', script)
                 self.assertNotIn('"$$"', script)
                 (command.parent / "pid").write_text("123\n", encoding="ascii")

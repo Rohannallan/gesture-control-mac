@@ -38,18 +38,21 @@ class KokoroSpeaker:
         """Generate a fresh PCM waveform for a reply."""
         return self._model.create(text, voice=self._voice, lang=self._language)
 
-    def speak(self, text, stop, muted):
-        """Play PCM in short blocks so shutdown and dictation can interrupt it."""
+    def speak(self, text, stop, muted, *, on_start=None):
+        """Play PCM in short blocks. Return whether the whole segment played."""
         if stop.is_set() or muted.is_set():
-            return
+            return False
         audio, rate = self.render(text)
         if stop.is_set() or muted.is_set() or not audio.size:
-            return
+            return False
         block = rate // 20
         with self._audio.OutputStream(samplerate=rate, channels=1, dtype="float32") as stream:
             for start in range(0, len(audio), block):
                 if stop.is_set() or muted.is_set():
                     stream.abort()
-                    return
+                    return False
                 chunk = audio[start:start + block].astype("float32", copy=False)
                 stream.write(chunk.reshape(-1, 1))
+                if start == 0 and on_start is not None:
+                    on_start()
+        return not stop.is_set() and not muted.is_set()

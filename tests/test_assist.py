@@ -1,0 +1,334 @@
+"""Lab-only assist. A pose or a spoken request hands Ruby's note to the sender."""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from gesture_control.assist import (
+    ABSENT_SEND_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, SHAKE_HOLD_S, SandboxAssist, load_contacts,
+    pose_flags, practice_message, what_ruby_noticed,
+)
+from gesture_control.ruby import Command, CommandInterpreter
+from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
+from v0_harness import OPEN, hand, run_v0, script
+
+
+class _RecordingSender:
+    """Finishes inside submit, so the lab can read the report on the same frame."""
+
+    def __init__(self):
+        self.jobs = []
+        self.cancelled = []
+        self._report = None
+
+    def submit(self, job):
+        self.jobs.append(job)
+        if not str(job.message or "").strip():
+            self._report = DeliveryReport(job.incident_id, (), len(job.recipients), refused="empty")
+            return "refused"
+        if not job.recipients:
+            self._report = DeliveryReport(job.incident_id, (), 0)
+            return "empty"
+        attempts = tuple(
+            Attempt(person.name, person.routes[0].channel, "sent", "") for person in job.recipients)
+        self._report = DeliveryReport(job.incident_id, attempts, len(job.recipients))
+        return "queued"
+
+    def take_report(self, incident_id):
+        report = self._report
+        self._report = None
+        if report is not None and report.incident_id == incident_id:
+            return report
+        return None
+
+    def cancel(self, incident_id):
+        self.cancelled.append(incident_id)
+
+
+def _box(folder, contacts=None, sender=None):
+    path = Path(folder) / "contacts.json"
+    path.write_text(json.dumps({"name": "Rohan", "contacts": contacts or []}), encoding="utf-8")
+    recorder = sender or _RecordingSender()
+    return SandboxAssist(recorder, Path(folder) / "log", path), recorder
+
+
+def _step(box, now, **flags):
+    values = {"armed": True, "present": True, "collapse": False, "shaking": False}
+    values.update(flags)
+    return box.step(now, **values)
+
+
+class Scene(unittest.TestCase):
+    def test_a_collapse_asks_then_opens_the_map_if_the_pose_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            self.assertEqual(_step(box, 0, armed=False, collapse=True), [])
+            self.assertEqual(_step(box, COLLAPSE_HOLD_S, armed=False, collapse=True), [])
+            self.assertEqual(box.phase, "idle")
+            self.assertEqual(_step(box, 0, collapse=True), [])
+            asked = _step(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertEqual(asked, ["Are you okay? Do you need help?"])
+            self.assertEqual(opened.jobs, [])
+            shown = _step(box, COLLAPSE_HOLD_S + COLLAPSE_CONTINUE_S, collapse=True)
+            self.assertIn("112", shown[0])
+            self.assertIn("Nothing was sent", shown[-1])
+            self.assertEqual(opened.jobs[0].recipients, ())
+            log = Path(folder, "log", "sandbox.jsonl").read_text(encoding="utf-8")
+            self.assertIn('"sandbox": true', log)
+
+    def test_leaving_the_pose_cancels_the_question(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            _step(box, COLLAPSE_HOLD_S + 0.2, collapse=False)
+            ended = _step(box, COLLAPSE_HOLD_S + 1.2, collapse=False)
+            self.assertEqual(ended, ["You moved. I'll keep watching."])
+            self.assertEqual(box.phase, "idle")
+            self.assertEqual(opened.jobs, [])
+
+    def test_losing_the_picture_does_not_advance_the_scene(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertEqual(_step(box, COLLAPSE_HOLD_S + 1, present=False, collapse=False),
+                             ["I can't see you."])
+            self.assertEqual(_step(box, COLLAPSE_HOLD_S + 1 + 10, present=False), [])
+            self.assertEqual(box.phase, "checkin")
+            self.assertEqual(opened.jobs, [])
+            sent = _step(box, COLLAPSE_HOLD_S + 1 + ABSENT_SEND_S, present=False)
+            self.assertIn("Nothing was sent", sent[-1])
+            self.assertEqual(box.phase, "opened")
+            self.assertIn("left the camera", opened.jobs[0].message)
+            self.assertIn("chin stayed down", opened.jobs[0].message)
+
+    def test_shaking_both_hands_asks_and_one_hand_does_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, _opened = _box(folder)
+            self.assertEqual(_step(box, 0, shaking=True), [])
+            asked = _step(box, SHAKE_HOLD_S, shaking=True)
+            self.assertIn("shaking", asked[0])
+            quiet, _opened = _box(folder)
+            self.assertEqual(_step(quiet, 0, shaking=False), [])
+            self.assertEqual(_step(quiet, SHAKE_HOLD_S + 1, shaking=False), [])
+            self.assertEqual(quiet.phase, "idle")
+
+    def test_saying_you_need_help_opens_the_map_and_send_opens_the_message(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, [{"name": "Ada", "whatsapp": "+91 98 000", "email": ""}])
+            told = box.answer("help", 1)
+            self.assertIn("112", told[0])
+            self.assertIn("I've sent the alert", told[-1])
+            note = practice_message(
+                "Rohan", "He asked me for help.",
+                hospital={"name": "City Hospital", "phone": "+91 40 0000 0000", "meters": 400},
+            )
+            self.assertIn("Hi, I am Ruby. Rohan's assistant.", note)
+            self.assertIn("Detected: He asked me for help.", note)
+            self.assertIn("Nearest emergency department: City Hospital, +91 40 0000 0000, 400 m.", note)
+            located = practice_message(
+                "Rohan", "He asked me for help.",
+                position="17.56320, 78.47572",
+                pin="https://www.google.com/maps?q=17.56320,78.47572&z=17",
+                hospital_map="https://www.google.com/maps/search/hospital/@17.56320,78.47572,15z",
+            )
+            self.assertIn("Rohan's location: 17.56320, 78.47572", located)
+            self.assertIn("https://www.google.com/maps?q=17.56320,78.47572&z=17", located)
+            self.assertIn("search/hospital/@17.56320,78.47572,15z", located)
+            self.assertNotIn("approx", located)
+            self.assertNotIn("near+me", note)
+            self.assertEqual(len(opened.jobs), 1)
+            job = opened.jobs[0]
+            noticed = what_ruby_noticed("manual", "asked")
+            self.assertEqual(job.message, practice_message(
+                "Rohan", noticed, contacts=[{"name": "Ada", "whatsapp": "9198000"}]))
+            self.assertIn("He asked me for help.", job.message)
+            self.assertIn("call Ada, +9198000 or 112.", job.message)
+            self.assertEqual(job.recipients[0].name, "Ada")
+            self.assertEqual(job.recipients[0].routes[0].channel, "whatsapp")
+            self.assertEqual(job.recipients[0].routes[0].address, "9198000")
+
+    def test_okay_ends_the_scene_without_opening_anything(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertEqual(box.answer("okay", 7), ["All right. I'm here."])
+            self.assertEqual(box.phase, "idle")
+            self.assertEqual(opened.jobs, [])
+
+    def test_pose_flags_notice_a_dropped_chin_and_ignore_a_pinch(self):
+        head = SimpleNamespace(pitch_deg=-30.0)
+        still = SimpleNamespace(speed=0.0, index_pinch_ratio=1.0)
+        derived = SimpleNamespace(head=head, hands=(still,))
+        self.assertEqual(pose_flags(derived), (True, True, False))
+        shaking = SimpleNamespace(speed=2.0, index_pinch_ratio=0.1)
+        derived.hands = (shaking, shaking)
+        self.assertEqual(pose_flags(derived)[2], False)
+        shaking.index_pinch_ratio = 1.0
+        self.assertEqual(pose_flags(derived)[2], True)
+
+    def test_the_draft_gives_the_reason_without_measurements(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, [{"name": "Ada", "whatsapp": "9198000"}])
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            _step(box, COLLAPSE_HOLD_S + COLLAPSE_CONTINUE_S, collapse=True)
+            message = opened.jobs[0].message
+            self.assertIn("Hi, I am Ruby. Rohan's assistant.", message)
+            self.assertIn(
+                "Detected: His chin stayed down and his hands stayed still. "
+                "He stayed like that and did not answer.",
+                message,
+            )
+            self.assertNotIn("degree", message)
+            self.assertNotIn("speed", message)
+            self.assertIn("Rohan's location: not available.", message)
+            self.assertNotIn("approx", message)
+            self.assertIn("Nearest emergency department: not available.", message)
+            self.assertIn("Ruby will message again if Rohan responds.", message)
+
+    def test_asking_for_help_during_a_check_keeps_the_pose_that_started_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, [{"name": "Ada", "whatsapp": "9198000"}])
+            _step(box, 0, shaking=True)
+            _step(box, SHAKE_HOLD_S, shaking=True)
+            box.answer("help", SHAKE_HOLD_S + 1)
+            message = opened.jobs[0].message
+            self.assertIn("He asked me for help.", message)
+            self.assertIn("Both of his hands kept moving fast.", message)
+            self.assertNotIn("degree", message)
+            self.assertNotIn("speed", message)
+
+
+class Recipients(unittest.TestCase):
+    def test_a_named_group_is_on_the_same_send_as_the_people(self):
+        note = practice_message("Rohan")
+        job = job_from_contacts(
+            "lab-1", note,
+            [{"name": "Amma", "whatsapp": "919800011111", "email": ""}],
+            [{"name": "DEVLOK🕉️🧿", "search": "DEVLOK"}],
+        )
+        self.assertEqual(job.message, note)
+        self.assertEqual(
+            [(person.name, person.routes[0].channel, person.routes[0].address, person.routes[0].search)
+             for person in job.recipients],
+            [("Amma", "whatsapp", "919800011111", ""), ("DEVLOK🕉️🧿", "whatsapp_group", "DEVLOK🕉️🧿", "DEVLOK")],
+        )
+
+    def test_the_saved_list_includes_devlok(self):
+        path = Path(__file__).resolve().parents[1] / "gesture_control" / "assist_contacts.json"
+        if not path.is_file():
+            self.skipTest("local contact list is not in the repo")
+        _name, people, groups = load_contacts(path)
+        self.assertEqual([person["name"] for person in people], ["Nana", "Amma"])
+        self.assertEqual([group["name"] for group in groups], ["DEVLOK🕉️🧿"])
+
+    def test_a_contact_can_carry_a_text_number(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "contacts.json"
+            path.write_text(json.dumps({
+                "name": "Rohan",
+                "contacts": [{"name": "Nana", "whatsapp": "", "email": "", "sms": "+91 98000 11111"}],
+            }), encoding="utf-8")
+            _name, people, _groups = load_contacts(path)
+            self.assertEqual(people[0]["sms"], "919800011111")
+
+
+class Sending(unittest.TestCase):
+    def test_a_slow_sender_is_reported_on_a_later_frame(self):
+        with tempfile.TemporaryDirectory() as folder:
+            class Slow:
+                def __init__(self):
+                    self.job = None
+                    self._ready = None
+
+                def submit(self, job):
+                    self.job = job
+                    return "queued"
+
+                def take_report(self, incident_id):
+                    report = self._ready
+                    self._ready = None
+                    if report is not None and report.incident_id == incident_id:
+                        return report
+                    return None
+
+                def cancel(self, incident_id):
+                    return None
+
+            slow = Slow()
+            box, _sender = _box(folder, [{"name": "Ada", "whatsapp": "9198000", "email": ""}], slow)
+            told = box.answer("help", 1)
+            self.assertEqual(told[-1], "I'm sending the alert.")
+            self.assertEqual(box.phase, "sending")
+            self.assertEqual(_step(box, 2), [])
+            slow._ready = DeliveryReport(
+                slow.job.incident_id, (Attempt("Ada", "whatsapp", "sent", ""),), 1)
+            done = _step(box, 3)
+            self.assertEqual(done, ["I've sent the alert to Ada on WhatsApp."])
+            self.assertEqual(box.phase, "opened")
+
+    def test_okay_while_sending_stops_the_contacts_still_waiting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            class Waiting:
+                def submit(self, job):
+                    return "queued"
+
+                def take_report(self, incident_id):
+                    return None
+
+                def cancel(self, incident_id):
+                    self.cancelled = incident_id
+
+            waiting = Waiting()
+            box, _sender = _box(folder, [{"name": "Ada", "whatsapp": "9198000"}], waiting)
+            box.answer("help", 1)
+            self.assertEqual(
+                box.answer("okay", 2),
+                ["All right. I'll stop the contacts that have not been reached."],
+            )
+            self.assertEqual(waiting.cancelled, "lab-manual-1")
+            self.assertEqual(box.phase, "sending")
+
+
+class Commands(unittest.TestCase):
+    def test_the_lab_answers_are_exact_phrases(self):
+        parser = CommandInterpreter()
+        self.assertIs(parser.accept({"text": "Ruby, I am okay"}, 1), Command.OKAY)
+        self.assertIs(parser.accept({"text": "Ruby, I'm okay"}, 1), Command.OKAY)
+        self.assertIs(parser.accept({"text": "Ruby, I need help"}, 1), Command.HELP)
+        self.assertIs(parser.accept({"text": "Ruby, send the alert"}, 1), Command.CONFIRM)
+
+    def test_help_outside_the_lab_does_not_open_a_map(self):
+        frames = script((8, hand(**OPEN)))
+        with tempfile.TemporaryDirectory() as bridge:
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def send():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(f"{Command.HELP.name}\n")
+
+            run_v0(frames, argv=["--unified", "--ruby-session", bridge], keys={2: send})
+            self.assertIn("That is for the medical layer, sir.", Path(bridge, "replies").read_text(encoding="utf-8"))
+
+    def test_okay_in_the_lab_is_answered(self):
+        frames = script((8, hand(**OPEN)))
+        with tempfile.TemporaryDirectory() as bridge:
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def send():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(f"{Command.OKAY.name}\n")
+
+            run_v0(frames, argv=["--vertical", "medical", "--ruby-session", bridge], keys={2: send})
+            self.assertIn("I'm glad. I'm watching.", Path(bridge, "replies").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

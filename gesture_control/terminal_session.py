@@ -10,7 +10,14 @@ import tempfile
 import time
 from pathlib import Path
 
-from gesture_control.ruby import Command, RubyAsleep
+from gesture_control.ruby import Command, CommandRequest, RubyAsleep
+from gesture_control.vertical import Vertical
+
+_SPOKEN = {
+    Vertical.CONTROL: ("Yes, sir. Starting gesture control.", "Gesture control is off, sir."),
+    Vertical.MEDICAL: ("Yes, sir. Starting the medical layer.", "The medical layer is off, sir."),
+    Vertical.COMBINED: ("Yes, sir. Starting gesture control and the medical layer.", "Gesture control is off, sir."),
+}
 
 _OPEN = """
 on run argv
@@ -96,7 +103,8 @@ class SessionCommands:
     def take_commands(self):
         if not self.folder.is_dir():
             return (Command.STOP,)
-        return tuple(Command[line.strip()] for line in self._commands)
+        return tuple(CommandRequest.decode(line) if line.startswith("{") else Command[line.strip()]
+                     for line in self._commands)
 
     def reply(self, text):
         try:
@@ -104,6 +112,9 @@ class SessionCommands:
                 replies.write(json.dumps(text) + "\n")
         except FileNotFoundError:  # Ruby has already shut down.
             pass
+
+    def reply_action(self, request, outcome, text, state):
+        self.reply({"id": request.turn, "outcome": outcome, "say": text, "state": state})
 
     def mute_for_dictation(self, active):
         marker = self.folder / "dictating"
@@ -124,10 +135,15 @@ def _shell_alive(path):
     return True
 
 
-def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
+def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertical=Vertical.CONTROL):
     """Forward Ruby commands until the dedicated Terminal job exits."""
     folder = Path(tempfile.mkdtemp(prefix="gesturelayer-"))
     leave_running = False
+    launch = getattr(ruby, "launch_request", None)
+    if not isinstance(launch, CommandRequest):
+        launch = None
+    stop_request = None
+    awaiting = {}
     try:
         wrapper = folder / "session.sh"
         wrapper.write_text(_WRAPPER, encoding="utf-8")
@@ -144,16 +160,37 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
         if not tty.startswith("/dev/"):
             raise TerminalError("Terminal did not report the new session's TTY.")
         ruby.status_path = folder / "status.json"
-        ruby.speak("Yes, sir. Starting gesture control.")
+        ruby.speak(_SPOKEN[vertical][0])
         status, pid = folder / "status", folder / "pid"
         deadline = time.monotonic() + 15
         stop_requested = muted = False
         try:
             with commands.open("a", encoding="ascii", buffering=1) as stream, \
                     replies.open(encoding="utf-8") as responses:
-                while not status.exists():
+                def read_receipts():
                     for response in responses:
-                        ruby.speak(json.loads(response))
+                        message = json.loads(response)
+                        if isinstance(message, dict):
+                            if awaiting.pop(message["id"], None) is not None:
+                                ruby.action_result(message["id"], message["outcome"],
+                                                   message["say"], message["state"])
+                        else:
+                            ruby.speak(message)
+
+                while True:
+                    read_receipts()
+                    if status.exists():
+                        read_receipts()
+                        break
+                    if launch is not None:
+                        state = ruby.gesture_status()
+                        if state.get("gesture_layer") == "running" and state.get("camera") == "active":
+                            enabled = state.get("vertical") == "medical" or state.get("mouse_control") == "on"
+                            text = ("The medical layer is running." if state.get("vertical") == "medical"
+                                    else "Gesture control is running.") if enabled else (
+                                "The camera is running, but mouse control needs Accessibility.")
+                            ruby.action_result(launch.turn, "applied" if enabled else "blocked", text, state)
+                            launch = None
                     if pid.exists():
                         if not _shell_alive(pid):
                             break
@@ -164,19 +201,30 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
                         if dictating != muted:
                             ruby.mute_for_dictation(dictating)
                             muted = dictating
-                        for command in ruby.take_commands():
+                        for entry in ruby.take_commands():
+                            request = entry if isinstance(entry, CommandRequest) else None
+                            command = request.command if request else entry
                             if command == Command.SLEEP:
                                 leave_running = True
                                 break
                             if command == Command.REPORT:
-                                ruby.review(record_path.parent)
+                                if request:
+                                    ruby.review(record_path.parent, request.turn)
+                                else:
+                                    ruby.review(record_path.parent)
                                 continue
                             if command == Command.STATUS:
-                                ruby.speak_status()
+                                if request:
+                                    ruby.speak_status(request.turn)
+                                else:
+                                    ruby.speak_status()
                                 continue
-                            stream.write(f"{command.name}\n")
-                            if command == Command.STOP:
+                            stream.write((request.encode() if request else command.name) + "\n")
+                            if request:
+                                awaiting[request.turn] = request
+                            if command == Command.STOP and (request is None or request.expected is None):
                                 stop_requested = True
+                                stop_request = request
                     if leave_running:
                         break
                     time.sleep(0.05)
@@ -206,9 +254,25 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand):
             ruby.dismiss()
             raise RubyAsleep()
         result = int(status.read_text()) if status.exists() else None
-        if stop_requested and result == 0:
-            ruby.speak("Gesture control is off, sir.")
+        if launch is not None:
+            ruby.action_result(launch.turn, "failed", "GestureLayer didn't finish starting.",
+                               {"gesture_layer": "unknown"})
+            launch = None
+        if stop_request is not None:
+            awaiting.pop(stop_request.turn, None)
+            ruby.action_result(stop_request.turn, "applied" if result == 0 else "failed",
+                               _SPOKEN[vertical][1] if result == 0 else "GestureLayer ended with an error.",
+                               {"gesture_layer": "stopped"})
+        elif stop_requested and result == 0:
+            ruby.speak(_SPOKEN[vertical][1])
         return result
     finally:
+        ruby.status_path = None
+        if launch is not None:
+            ruby.action_result(launch.turn, "failed", "GestureLayer couldn't start.",
+                               {"gesture_layer": "unknown"})
         if not leave_running:
+            for request in awaiting.values():
+                ruby.action_result(request.turn, "failed", "GestureLayer ended before I could verify that change.",
+                                   {"gesture_layer": "unknown"})
             shutil.rmtree(folder, ignore_errors=True)

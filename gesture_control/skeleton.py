@@ -1,0 +1,161 @@
+"""The lab exoskeleton: name the points already tracked, and say when the picture is a poor fit.
+
+Control and combined sessions do not draw this and do not speak it. The medical layer does.
+Distances are fractions of the camera frame, not centimetres.
+"""
+
+import cv2
+
+from gesture_control.perception import (
+    CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, WRIST,
+)
+
+# Apparent hand size is wrist-to-middle-knuckle, divided by the frame height.
+HAND_FAR = 0.12  # below this the hand is small in the picture
+HAND_NEAR = 0.45  # above this the hand fills the picture
+SIDE_MARGIN = 0.18  # a point this close to either edge is off to the side
+# Apparent head distance is frame heights per face. Larger means farther away.
+HEAD_FAR = 8.0
+HEAD_NEAR = 1.8
+HOLD_S = 0.4
+REPEAT_S = 8.0
+GAP_S = 2.5
+
+_TIPS = ((4, "thumb"), (8, "index"), (12, "middle"), (16, "ring"), (20, "little"))
+_KNUCKLES = (5, 9, 13, 17)
+_BONE = (80, 220, 255)
+_WRIST = (0, 140, 255)
+_KNUCKLE = (0, 220, 255)
+_TIP = (255, 255, 255)
+_FACE = (255, 200, 0)
+_FACE_NAMES = ((NOSE, "nose"), (FOREHEAD, "brow"), (CHIN, "chin"), (FACE_LEFT, "side"), (FACE_RIGHT, "side"))
+
+
+class LabNarration:
+    """One spoken line at a time: fix the picture first, then name each region once."""
+
+    def __init__(self):
+        self.latest = None
+        self._said = set()
+        self._hold = {}
+        self._framing = None
+        self._framing_since = None
+        self._framing_spoken_at = None
+        self._next = None
+
+    def update(self, now, hands, derived, *, head_enabled):
+        """The next sentence, or None. `now` is seconds on the session clock."""
+        advice = _framing(hands, derived, head_enabled=head_enabled, head_waiting="hand" in self._said)
+        if advice is not None:
+            if advice != self._framing:
+                self._framing, self._framing_since, self._framing_spoken_at = advice, now, None
+            elif _held(now, self._framing_since) and self._due(now) and (
+                    self._framing_spoken_at is None or now - self._framing_spoken_at >= REPEAT_S):
+                self._framing_spoken_at = now
+                return self._speak(advice, now)
+            return None
+        self._framing = self._framing_since = self._framing_spoken_at = None
+        for key, sentence in _tour(hands, derived, head_enabled=head_enabled):
+            if key in self._said:
+                continue
+            started = self._hold.setdefault(key, now)
+            if _held(now, started) and self._due(now):
+                self._said.add(key)
+                self._hold.pop(key, None)
+                return self._speak(sentence, now)
+            return None
+        return None
+
+    @property
+    def watching(self):
+        """True after a hand has been named, which is when a pose may open the assist scene."""
+        return "hand" in self._said
+
+    def _due(self, now):
+        return self._next is None or now >= self._next
+
+    def _speak(self, sentence, now):
+        self.latest = sentence
+        self._next = now + GAP_S
+        return sentence
+
+
+def _held(now, started):
+    """True once a condition has lasted HOLD_S. A tiny margin keeps binary time from missing it."""
+    return now - started >= HOLD_S - 1e-6
+
+
+def _scales(hands, derived):
+    by_id = {hand.track_id: hand.hand_scale for hand in derived.hands if hand.hand_scale is not None}
+    return [by_id[hand.track_id] for hand in hands if hand.track_id in by_id]
+
+
+def _framing(hands, derived, *, head_enabled, head_waiting):
+    if not hands and (derived.head is None or not head_enabled):
+        return "Step into view of the camera."
+    scales = _scales(hands, derived)
+    if scales and max(scales) < HAND_FAR:
+        return "Move closer. Your hand is small in the picture."
+    if scales and min(scales) > HAND_NEAR:
+        return "Move back a little. Your hand fills the picture."
+    if hands:
+        center = sum(hand.image_landmarks[WRIST].x for hand in hands) / len(hands)
+        if center < SIDE_MARGIN or center > 1.0 - SIDE_MARGIN:
+            return "Shift toward the middle of the picture."
+    head = derived.head if head_enabled else None
+    if head is not None and head.relative_distance is not None:
+        if head.relative_distance > HEAD_FAR:
+            return "Move closer. Your head is small in the picture."
+        if head.relative_distance < HEAD_NEAR:
+            return "Move back a little. Your head fills the picture."
+        if head.center_x is not None and (head.center_x < SIDE_MARGIN or head.center_x > 1.0 - SIDE_MARGIN):
+            return "Shift so your head is nearer the middle."
+    if head_enabled and head_waiting and head is None:
+        return "Face the camera. I can't see your head."
+    return None
+
+
+def _tour(hands, derived, *, head_enabled):
+    if hands:
+        yield "hand", "I can see your hand. Wrist, knuckles and fingertips are marked."
+    if len(hands) >= 2:
+        yield "both", "Both hands are in view."
+    if head_enabled and derived.head is not None:
+        yield "head", "I can see your head. Nose, chin and the sides of the face are marked."
+
+
+def draw_exoskeleton(frame, hands, head):
+    """Draw named joints over a camera frame. `head` is a HeadObservation, or None."""
+    height, width = frame.shape[:2]
+
+    def place(point):
+        return int(point.x * width), int(point.y * height)
+
+    for hand in hands:
+        points = hand.image_landmarks
+        if len(points) < 21:
+            continue
+        placed = [place(point) for point in points]
+        who = hand.handedness_label or ""
+        for start, end in HAND_CONNECTIONS:
+            cv2.line(frame, placed[start], placed[end], _BONE, 2)
+        cv2.circle(frame, placed[WRIST], 7, _WRIST, 2)
+        _label(frame, placed[WRIST], f"{who} wrist".strip(), _WRIST, below=True)
+        for index in _KNUCKLES:
+            cv2.circle(frame, placed[index], 4, _KNUCKLE, -1)
+        for index, name in _TIPS:
+            cv2.circle(frame, placed[index], 4, _TIP, -1)
+            _label(frame, placed[index], name, _TIP, below=False)
+    if head is not None and head.valid and head.face_landmarks and len(head.face_landmarks) > FACE_RIGHT:
+        face = [place(point) for point in head.face_landmarks]
+        cv2.line(frame, face[FOREHEAD], face[CHIN], _FACE, 1)
+        cv2.line(frame, face[FACE_LEFT], face[FACE_RIGHT], _FACE, 1)
+        for index, name in _FACE_NAMES:
+            cv2.circle(frame, face[index], 3, _FACE, -1)
+            _label(frame, face[index], name, _FACE, below=index == CHIN)
+
+
+def _label(frame, point, text, color, *, below):
+    x, y = point
+    y = y + 14 if below else y - 8
+    cv2.putText(frame, text, (x + 6, max(12, y)), cv2.FONT_HERSHEY_SIMPLEX, 0.38, color, 1)

@@ -24,6 +24,7 @@ import json
 import signal
 import threading
 import time
+from time import monotonic
 from datetime import datetime
 from pathlib import Path
 
@@ -36,7 +37,7 @@ from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, s
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
-from gesture_control.interaction import DictationShortcut, Drag, Move, Press
+from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release
 from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
@@ -45,28 +46,43 @@ from gesture_control.perception import FaceLandmarker, HandLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
-    Command, MODEL_PATH as VOICE_MODEL_PATH, RubyAsleep, RubyListener, RubyUnavailable,
+    Command, CommandRequest, MODEL_PATH as VOICE_MODEL_PATH, RubyAsleep, RubyListener, RubyUnavailable,
 )
-from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns
+from gesture_control.assist import SandboxAssist, pose_flags
+from gesture_control.sender import SenderAgent
+from gesture_control.places import NearbyPlaces
+from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns, to_seconds
+from gesture_control.skeleton import LabNarration, draw_exoskeleton
 from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session
+from gesture_control.vertical import Vertical, parse_vertical
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 RECORDINGS_DIR = ROOT / "recordings"
+CONTACTS_PATH = Path(__file__).resolve().parent / "assist_contacts.json"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
-def publish_gesture_status(folder, pipeline, hands_detected, camera_active):
-    """Write the facts Ruby may read. She does not invent this state."""
-    payload = {
+
+
+def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed):
+    return {
+        "session_id": session_id,
+        "revision": revision,
+        "updated_at": monotonic(),
         "gesture_layer": "running",
+        "vertical": vertical.value,
         "camera": "active" if camera_active else "stalled",
         "hands_detected": hands_detected,
         "interaction_mode": "two_hand" if pipeline.two_hand else "single_hand",
-        "mouse_control": "on" if pipeline.control else "off",
+        "mouse_control": "on" if pipeline.control and events_allowed else "off",
         "clicking": "on" if pipeline.clicking else "off",
         "drag": "on" if pipeline.drag else "off",
     }
+
+
+def publish_gesture_status(folder, payload):
+    """Atomically publish the controller state for Ruby."""
     path = Path(folder) / "status.json"
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(payload), encoding="utf-8")
@@ -86,6 +102,43 @@ EDITS_TARGET_STATUS = {
     "trim_start": "trim clip start on release", "trim_end": "trim clip end on release",
 }
 MOVEMENT_MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement"}
+_VERTICAL_REPLY = {
+    Vertical.CONTROL: ("Gesture control is on, sir.", "Gesture control is already on, sir."),
+    Vertical.MEDICAL: ("The medical layer is on, sir. The cursor stays still.",
+                       "The medical layer is already on, sir."),
+    Vertical.COMBINED: ("Gesture control and the medical layer are on, sir.",
+                        "Gesture control and the medical layer are already on, sir."),
+}
+
+
+def session_arguments(name, *, record, vertical, label=None, notes=None):
+    """The GestureLayer process Ruby starts for one vertical."""
+    arguments = ["--record" if record else "--analyze", name]
+    if label is not None:
+        arguments.append(f"--label={label}")
+    if notes is not None:
+        arguments.append(f"--notes={notes}")
+    if vertical is Vertical.MEDICAL:
+        return ["--vertical", "medical", *arguments]
+    if vertical is Vertical.COMBINED:
+        return ["--unified", "--vertical", "combined", *arguments]
+    return ["--unified", *arguments]
+
+
+def _release_only(command):
+    """A command that lets go of something already held. The medical layer may still post these."""
+    if isinstance(command, Release):
+        return True
+    if isinstance(command, DictationShortcut) and command.key_down is False:
+        return True
+    return isinstance(command, ClipTransform) and command.phase in ("end", "cancel")
+
+
+def commands_for_vertical(vertical, commands):
+    """Drop pointer, click, scroll and new shortcuts while the medical layer owns the session."""
+    if vertical is not Vertical.MEDICAL:
+        return commands
+    return tuple(command for command in commands if _release_only(command))
 # Ways the program is told to stop other than q or Ctrl-C: `kill`, and the terminal window closing.
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
 PREVIEW_IDLE_S = 0.05  # with no new frame to show, how long the preview waits before it looks at the keys anyway
@@ -144,6 +197,8 @@ def main(argv=None):
                         help="use both hands on Edits' preview and timeline")
     parser.add_argument("--unified", action="store_true",
                         help="start V2 and Wispr Flow with system-wide V3 gestures")
+    parser.add_argument("--vertical", choices=[item.value for item in Vertical], default=Vertical.CONTROL.value,
+                        help="control, medical (camera on, cursor still), or combined")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--voice-model", type=Path, help="path to Ruby's local Vosk model")
@@ -153,9 +208,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.ruby_woken and not args.ruby:
         parser.error("--ruby-woken requires --ruby.")
-    if args.ruby_session is not None and (args.ruby or not args.unified):
+    if args.ruby_session is not None and (args.ruby or (args.vertical == "control" and not args.unified)):
         parser.error("--ruby-session is for Ruby's GestureLayer Terminal.")
     args.unified |= args.ruby
+    if args.vertical == "medical" and (args.unified or args.control_on or args.wispr_flow
+                                       or args.two_hand_transform or args.two_hand_lab):
+        parser.error("the medical layer keeps the cursor still and runs on its own.")
     if args.voice_model and not args.ruby:
         parser.error("--voice-model requires --ruby.")
     if args.ruby_voice and not args.ruby:
@@ -204,6 +262,11 @@ def run_ruby(args, base_name):
             while True:
                 two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce)
                 announce = False
+                if not isinstance(two_hand, bool):
+                    two_hand = False
+                vertical = getattr(getattr(ruby, "launch", None), "vertical", Vertical.CONTROL)
+                if vertical not in Vertical:
+                    vertical = Vertical.CONTROL
                 if base_name:
                     name = base_name if number == 1 else f"{base_name}-{number}"
                     while (RECORDINGS_DIR / name).exists():
@@ -212,13 +275,11 @@ def run_ruby(args, base_name):
                 else:
                     name = datetime.now().strftime("gesture-%Y%m%d-%H%M%S-%f")
                 record_path = RECORDINGS_DIR / name
-                arguments = ["--unified", "--record" if args.record else "--analyze", name]
-                if args.label is not None:
-                    arguments.append(f"--label={args.label}")
-                if args.notes is not None:
-                    arguments.append(f"--notes={args.notes}")
+                arguments = session_arguments(name, record=bool(args.record), vertical=vertical,
+                                              label=args.label, notes=args.notes)
                 try:
-                    status = run_terminal_session(ruby, ROOT, record_path, arguments, two_hand=two_hand)
+                    status = run_terminal_session(ruby, ROOT, record_path, arguments,
+                                                  two_hand=two_hand, vertical=vertical)
                 except TerminalError as error:
                     print(f"Ruby could not manage the GestureLayer Terminal: {error}", flush=True)
                 except RubyAsleep:
@@ -240,9 +301,11 @@ def run_ruby(args, base_name):
 
 def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     """Run one camera session. Voice commands arrive from Ruby’s Terminal."""
+    vertical = parse_vertical(args.vertical)
     wispr_flow = args.wispr_flow or args.unified
     desktop_transform = args.two_hand_transform or args.unified
-    system_mode = not args.observe and (args.two_hand_lab in (None, "aim") or wispr_flow)
+    system_mode = vertical is not Vertical.MEDICAL and not args.observe and (
+        args.two_hand_lab in (None, "aim") or wispr_flow)
     events_allowed = system_mode and ensure_event_access()
     if system_mode and not events_allowed:
         print("WARNING: no Accessibility permission, so cursor/click events will be ignored.\n"
@@ -267,7 +330,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     frames = LatestFrame(cap)
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
-    pipeline = Pipeline(output.display, wispr_flow=wispr_flow, control_on=args.control_on or args.unified,
+    narration = LabNarration()
+    agent = SenderAgent()
+    assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, NearbyPlaces())
+    pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
+                        control_on=vertical is not Vertical.MEDICAL and (args.control_on or args.unified),
                         lab_mode=args.two_hand_lab, desktop_transform=desktop_transform,
                         two_hand=two_hand or not args.unified, steady_pointer=args.unified)
     edits = transforms = None
@@ -287,61 +354,158 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     stop = threading.Event()
     preview = LatestPreview()
     failure = []  # the exception that ended the processing thread, if one did
+    tracked_stop = None
+    revision = 0
+    control_state = None
+    visible_hands = None
+    camera_active = False
+
+    def current_state():
+        nonlocal revision, control_state
+        flags = (vertical, pipeline.two_hand, pipeline.control, pipeline.clicking,
+                 pipeline.drag, events_allowed)
+        if flags != control_state:
+            revision += 1
+            control_state = flags
+        return gesture_status(pipeline, visible_hands, camera_active, vertical, ruby.folder.name,
+                              revision, events_allowed)
+
+    def cursor_locked():
+        return args.observe or vertical is Vertical.MEDICAL
 
     def toggle(name):
-        if args.observe and name == "control":
+        if name == "control" and cursor_locked():
             return
         send(pipeline.toggle(name))
         if recorder:
             recorder.toggle(last_ns or 0, name)  # recording carries on whatever control does
+        if isinstance(ruby, SessionCommands):
+            current_state()
 
     def set_two_hand(requested):
         if requested is not None and requested != pipeline.two_hand:
             toggle("two_hand")
             print("V3 two-hand mode" if requested else "V2 single-hand mode", flush=True)
 
+    def set_vertical(requested):
+        """Switch vertical. Entering the medical layer lets go of anything the cursor is holding."""
+        nonlocal vertical, events_allowed, hotkey, narration
+        if requested is vertical:
+            return "already_set", _VERTICAL_REPLY[requested][1]
+        if requested is Vertical.MEDICAL:
+            narration = LabNarration()
+            assist.reset()
+            turning_off = pipeline.control
+            releases = pipeline.set_flag("control", False) if turning_off else ()
+            vertical = requested
+            send(releases or ())
+            if recorder is not None and turning_off:
+                recorder.toggle(last_ns or 0, "control")
+            assist.prepare()
+            print("Medical layer. The cursor stays still.", flush=True)
+            return "applied", _VERTICAL_REPLY[requested][0]
+        if not events_allowed:
+            events_allowed = ensure_event_access()
+        assist.reset()
+        vertical = requested
+        if hotkey is None and not args.observe:
+            hotkey = GlobalHotkey(voice_control=True)
+            if not hotkey.available:
+                print(f"{SHORTCUT_NAME} is not available: macOS refused the keyboard listener.", flush=True)
+        if events_allowed and not pipeline.control:
+            releases = pipeline.set_flag("control", True)
+            send(releases or ())
+            if recorder is not None:
+                recorder.toggle(last_ns or 0, "control")
+        print("Gesture control and the medical layer." if requested is Vertical.COMBINED
+              else "Gesture control.", flush=True)
+        if events_allowed:
+            return "applied", _VERTICAL_REPLY[requested][0]
+        return "blocked", "Gesture control needs Accessibility before the cursor can move, sir."
+
     def shortcuts():
         """Apply pending controls and return True if Ruby asked to stop the session."""
-        if hotkey is not None:
+        nonlocal tracked_stop
+        if hotkey is not None and vertical is not Vertical.MEDICAL:
             for _ in range(hotkey.pressed()):
                 toggle("control")
                 print(f"Mouse control {'ON' if pipeline.control else 'off'} ({SHORTCUT_NAME})")
-            if args.unified:
+            if args.unified or vertical is Vertical.COMBINED:
                 set_two_hand(hotkey.requested_mode())
-        if ruby is not None:
-            for command in ruby.take_commands():
-                if command == Command.STOP:
-                    return True
-                if command == Command.START:
-                    if not pipeline.control:
-                        toggle("control")
-                        print("GestureLayer resumed.", flush=True)
-                        ruby.reply("Gesture control is back on, sir.")
-                    else:
-                        ruby.reply("Gesture control is already running, sir.")
-                elif command in VOICE_MODES:
-                    name, requested, done, already = VOICE_MODES[command]
-                    if args.observe and name == "control":
-                        continue
+        if ruby is None:
+            return False
+        for entry in ruby.take_commands():
+            request = entry if isinstance(entry, CommandRequest) else None
+            command = request.command if request else entry
+            if request is not None and request.expected is not None:
+                state = current_state()
+                if request.expected != (state["session_id"], state["revision"]):
+                    ruby.reply_action(request, "blocked", "GestureLayer changed. Please ask again.", state)
+                    continue
+            if command == Command.STOP:
+                tracked_stop = request if request and request.expected is not None else None
+                return True
+            if command in (Command.OKAY, Command.HELP, Command.CONFIRM):
+                if vertical is not Vertical.MEDICAL:
+                    ruby.reply("That is for the medical layer, sir.")
+                else:
+                    kind = {Command.OKAY: "okay", Command.HELP: "help", Command.CONFIRM: "confirm"}[command]
+                    for line in assist.answer(kind, to_seconds(last_ns or 0)):
+                        print(line, flush=True)
+                        ruby.reply(line)
+                continue
+            if command in (Command.MEDICAL, Command.COMBINED) or (
+                    command is Command.START and vertical is not Vertical.CONTROL):
+                requested = {Command.MEDICAL: Vertical.MEDICAL, Command.COMBINED: Vertical.COMBINED,
+                             Command.START: Vertical.CONTROL}[command]
+                outcome, text = set_vertical(requested)
+            elif command is Command.START:
+                if not events_allowed:
+                    outcome, text = "blocked", "Gesture control needs Accessibility before the cursor can move, sir."
+                elif not pipeline.control:
+                    toggle("control")
+                    print("GestureLayer resumed.", flush=True)
+                    outcome, text = "applied", "Gesture control is back on, sir."
+                else:
+                    outcome, text = "already_set", "Gesture control is already running, sir."
+            elif command in VOICE_MODES:
+                name, requested, done, already = VOICE_MODES[command]
+                if name == "control" and requested and (cursor_locked() or not events_allowed):
+                    outcome = "blocked"
+                    text = ("The medical layer keeps the cursor still, sir." if vertical is Vertical.MEDICAL
+                            else "This session can't move the pointer.")
+                else:
                     releases = pipeline.set_flag(name, requested)
                     if releases is None:
-                        ruby.reply(already)
+                        outcome, text = "already_set", already
                     else:
                         send(releases)
                         if recorder:
                             recorder.toggle(last_ns or 0, name)
                         print(f"{name} {'ON' if getattr(pipeline, name) else 'off'}", flush=True)
-                        ruby.reply(done)
-                else:
-                    requested = command == Command.TWO_HAND_ON
-                    set_two_hand(requested)
-                    ruby.reply("You have access to both hands now, sir." if requested
-                               else "Single-hand mode is on, sir.")
+                        outcome, text = "applied", done
+            elif command in (Command.TWO_HAND_ON, Command.TWO_HAND_OFF):
+                requested = command is Command.TWO_HAND_ON
+                already = requested == pipeline.two_hand
+                set_two_hand(requested)
+                outcome = "already_set" if already else "applied"
+                text = "You have access to both hands now, sir." if requested else "Single-hand mode is on, sir."
+            else:
+                continue
+            if request:
+                state = current_state()
+                ruby.reply_action(request, outcome, text, state)
+                try:
+                    publish_gesture_status(ruby.folder, state)
+                except OSError as error:
+                    print(f"Ruby status was not written: {error}", flush=True)
+            else:
+                ruby.reply(text)
         return False
 
     def send(commands, transform_token=None):
         nonlocal sent
-        for command in commands:
+        for command in commands_for_vertical(vertical, commands):
             if isinstance(command, ClipTransform):
                 if not stop.is_set() or command.phase in ("end", "cancel"):
                     if transforms is not None:
@@ -380,6 +544,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
+        nonlocal visible_hands, camera_active
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -389,6 +554,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 print("No camera frames arriving (camera permission?).")
                 return False
             metrics.stalls += 1
+            if isinstance(ruby, SessionCommands) and camera_active:
+                camera_active, visible_hands = False, None
+                try:
+                    publish_gesture_status(ruby.folder, current_state())
+                except OSError as error:
+                    print(f"Ruby status was not written: {error}", flush=True)
             if last_ns is not None:
                 # A camera that has stopped delivering is a hand that cannot be seen: the
                 # usual grace periods run out and anything held is let go.
@@ -422,18 +593,22 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             transform_ready = transform_token is not None
         result = pipeline.step(raw, transform_ready=transform_ready)
         send(result.commands, transform_token)
-        if ruby is not None and getattr(ruby, "folder", None) is not None and seq % 10 == 0:
-            try:
-                publish_gesture_status(ruby.folder, pipeline, len(raw.hands), True)
-            except OSError as error:
-                print(f"Ruby status was not written: {error}", flush=True)
+        if isinstance(ruby, SessionCommands):
+            first_frame = not camera_active
+            camera_active, visible_hands = True, len(raw.hands)
+            if seq % 10 == 0 or first_frame:
+                try:
+                    publish_gesture_status(ruby.folder, current_state())
+                except OSError as error:
+                    print(f"Ruby status was not written: {error}", flush=True)
 
         if record_path and recorder is None and not recorder_failed:
             try:
                 recorder = SessionRecorder(record_path, new_manifest(
                     session_name, camera, output.display, models, args.label, args.notes,
                     wispr_flow=wispr_flow, control_on=pipeline.control, lab_mode=args.two_hand_lab,
-                    desktop_transform=desktop_transform, two_hand=pipeline.two_hand, steady_pointer=args.unified))
+                    desktop_transform=desktop_transform, two_hand=pipeline.two_hand, steady_pointer=args.unified,
+                    vertical=vertical.value))
             except OSError as error:
                 recorder_failed = True
                 print(f"Recording could not start: {error}")
@@ -462,6 +637,31 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             recording = (f"{session_name} FAILED to start", 0, 0)
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
+        body = None
+        if vertical is Vertical.MEDICAL:
+            def say(text):
+                print(text, flush=True)
+                if ruby is not None:
+                    ruby.reply(text)
+
+            if assist.phase == "idle":
+                spoken = narration.update(to_seconds(last_ns), raw.hands, result.derived,
+                                          head_enabled=head is not None and head.error is None)
+                if spoken is not None:
+                    say(spoken)
+            present, collapse, shaking = pose_flags(result.derived)
+            for line in assist.step(to_seconds(last_ns), armed=narration.watching, present=present,
+                                    collapse=collapse, shaking=shaking):
+                say(line)
+            if assist.phase == "idle":
+                lines.append(f"Lab: {narration.latest or 'watching'}")
+            else:
+                lines.append(f"Assist: {assist.phase}")
+                lines.append("Sandbox. Call 112 from your phone.")
+            fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
+            body = (raw.hands, fresh)
+        if vertical is not Vertical.CONTROL:
+            lines.append(f"Vertical: {vertical.value}")
         if args.unified:
             mode = "V3 two-hand" if pipeline.two_hand else "V2 single-hand"
             lines = [*lines, f"{mode} mode"]
@@ -482,8 +682,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         owner = result.intent.pointer_owner_track_id
         states = {state.track_id: state for state in result.hands}
         hands = [(seen.image_landmarks, states[seen.track_id], seen.track_id == owner) for seen in raw.hands]
-        banner = control_banner(pipeline.control, events_allowed) if system_mode else None
-        return frame, hands, lines, banner, result.lab
+        show_controls = vertical is not Vertical.MEDICAL and not args.observe and (
+            args.two_hand_lab in (None, "aim") or wispr_flow)
+        banner = control_banner(pipeline.control, events_allowed) if show_controls else None
+        return frame, hands, lines, banner, result.lab, body
 
     def process():
         """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""
@@ -506,6 +708,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             preview.close()
 
     print(__doc__)
+    if vertical is Vertical.MEDICAL:
+        assist.prepare()
+        print("Medical layer started. The cursor stays still.", flush=True)
     if args.unified:
         name = "V3 two-hand mode" if pipeline.two_hand else "V2 single-hand mode"
         print(f"GestureLayer started in {name}. Control+Option+Command+U/J switches modes.", flush=True)
@@ -535,8 +740,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if shown is None and preview.closed:
                 break
             if shown is not None:
-                frame, hands, lines, banner, lab = shown
+                frame, hands, lines, banner, lab, body = shown
                 draw_overlay(frame, hands, lines, banner)
+                if body is not None:
+                    draw_exoskeleton(frame, body[0], body[1])
                 if lab is not None:
                     frame = render_lab(frame, lab)
                 cv2.imshow("GestureLayer", frame)
@@ -557,7 +764,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         preview.close()
         if worker.ident is not None:
             worker.join(CAMERA_GIVE_UP_S)
+        agent.close()
         send(pipeline.shutdown())
+        if tracked_stop is not None:
+            ruby.reply_action(tracked_stop, "applied", "Gesture control is off, sir.",
+                              {"gesture_layer": "stopped"})
         if edits is not None:
             edits.close()
         if hotkey is not None:
