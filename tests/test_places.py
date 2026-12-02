@@ -32,6 +32,13 @@ class Ranking(unittest.TestCase):
         hospital = nearest_hospital(ranked)
         self.assertEqual(hospital["name"], "Near Hospital")
         self.assertEqual(hospital["phone"], "+91 11 0000 0000")
+        unnamed_first = [
+            {"kind": "hospital", "name": "Hospital", "phone": "", "meters": 100},
+            {"kind": "hospital", "name": "Surekha Hospital", "phone": "040 1;040 2", "meters": 200},
+        ]
+        chosen = nearest_hospital(unnamed_first)
+        self.assertEqual(chosen["name"], "Surekha Hospital")
+        self.assertEqual(chosen["phone"], "040 1")
         self.assertIn("q=28.60000,77.20000", location_pin(*origin))
 
     def test_a_failed_name_list_still_has_maps_centered_on_his_position(self):

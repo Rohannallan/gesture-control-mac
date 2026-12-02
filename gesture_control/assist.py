@@ -96,6 +96,17 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
     ])
 
 
+def follow_up_message(name):
+    """The note sent after he responds. It does not repeat the emergency."""
+    who = name or "Rohan"
+    return "\n".join([
+        f"Hi, I am Ruby. {who}'s assistant.",
+        "",
+        f"{who} has responded. He says he is okay.",
+        "Please calm down, there is no need to panic and there is no need to call 112.",
+    ])
+
+
 def what_ruby_noticed(drill, reason):
     """The reason for the note, in ordinary words. No measurements."""
     pose = {
@@ -153,6 +164,10 @@ class SandboxAssist:
         self._incident = None
         self._jobs = 0
         self._reason = None
+        self._reached = ()
+        self._followed = False
+        self._wants_follow_up = False
+        self._sending_follow_up = False
 
     def reset(self):
         if self.phase == "sending" and self._incident:
@@ -167,6 +182,10 @@ class SandboxAssist:
         self._absent_since = None
         self._incident = None
         self._reason = None
+        self._reached = ()
+        self._followed = False
+        self._wants_follow_up = False
+        self._sending_follow_up = False
 
     def prepare(self):
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
@@ -178,6 +197,8 @@ class SandboxAssist:
             report = self._sender.take_report(self._incident)
             if report is None:
                 return []
+            if self._sending_follow_up:
+                return self._accept_follow_up(report)
             return self._accept(report)
         if self.phase == "idle":
             if not armed:
@@ -223,13 +244,18 @@ class SandboxAssist:
     def answer(self, kind, now):
         """`okay`, `help`, or `confirm` from Ruby."""
         if self.phase == "sending":
+            if self._sending_follow_up:
+                return [self._say("I'm telling your contacts that you are okay.")]
             if kind == "okay":
                 self._sender.cancel(self._incident)
+                self._wants_follow_up = True
                 return [self._say("All right. I'll stop the contacts that have not been reached.")]
             return [self._say("The alert is still going out.")]
         if kind == "okay":
             if self.phase == "idle":
                 return [self._say("I'm glad. I'm watching.")]
+            if self.phase == "opened" and self._reached and not self._followed:
+                return self._send_follow_up()
             return self._end(now, "All right. I'm here.", "okay")
         if kind == "help":
             if self.phase == "opened":
@@ -311,11 +337,52 @@ class SandboxAssist:
 
     def _accept(self, report):
         self.phase = "opened"
+        self._reached = tuple(dict.fromkeys(
+            item.name for item in report.attempts if item.status == "sent"))
         self._record("opened", drill=self.drill, incident=report.incident_id, attempts=[
             {"name": item.name, "channel": item.channel, "status": item.status, "detail": item.detail}
             for item in report.attempts
         ])
-        return [self._say(report.spoken())]
+        lines = [self._say(report.spoken())]
+        if self._wants_follow_up and self._reached and not self._followed:
+            lines.extend(self._send_follow_up())
+        return lines
+
+    def _send_follow_up(self):
+        """Tell the people who received the alert that he has responded."""
+        if self._followed:
+            return [self._say("I've already told your contacts that you are okay.")]
+        reached = set(self._reached)
+        people = [person for person in self._contacts if person["name"] in reached]
+        groups = [group for group in self._groups if group["name"] in reached]
+        self._jobs += 1
+        incident = f"lab-okay-{self._jobs}"
+        job = job_from_contacts(incident, follow_up_message(self._name), people, groups)
+        state = self._sender.submit(job)
+        if state == "duplicate":
+            self._followed = True
+            return [self._say("I've already told your contacts that you are okay.")]
+        self._incident = incident
+        self._sending_follow_up = True
+        self.phase = "sending"
+        ready = self._sender.take_report(incident)
+        if ready is not None:
+            return self._accept_follow_up(ready)
+        self._record("followup", drill=self.drill, incident=incident)
+        return [self._say("I'm telling your contacts that you are okay.")]
+
+    def _accept_follow_up(self, report):
+        sent = any(item.status == "sent" for item in report.attempts)
+        self._record("followed", drill=self.drill, incident=report.incident_id, attempts=[
+            {"name": item.name, "channel": item.channel, "status": item.status}
+            for item in report.attempts
+        ])
+        self._sending_follow_up = False
+        self.phase = "opened"
+        self.reset()
+        if sent:
+            return [self._say("I've told your contacts that you are okay.")]
+        return [self._say("I couldn't tell your contacts that you are okay.")]
 
     def _end(self, now, text, event):
         self._record(event, drill=self.drill)

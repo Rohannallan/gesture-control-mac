@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from gesture_control.assist import (
-    ABSENT_SEND_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, SHAKE_HOLD_S, SandboxAssist, load_contacts,
-    pose_flags, practice_message, what_ruby_noticed,
+    ABSENT_SEND_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, SHAKE_HOLD_S, SandboxAssist, follow_up_message,
+    load_contacts, pose_flags, practice_message, what_ruby_noticed,
 )
 from gesture_control.ruby import Command, CommandInterpreter
 from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
@@ -159,6 +159,28 @@ class Scene(unittest.TestCase):
             self.assertEqual(box.answer("okay", 7), ["All right. I'm here."])
             self.assertEqual(box.phase, "idle")
             self.assertEqual(opened.jobs, [])
+
+    def test_saying_you_are_okay_after_the_alert_tells_the_contacts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, [{"name": "Ada", "whatsapp": "919800011111", "email": ""}])
+            box.answer("help", 1)
+            told = box.answer("okay", 2)
+            self.assertEqual(told, ["I've told your contacts that you are okay."])
+            self.assertEqual(len(opened.jobs), 2)
+            self.assertEqual(opened.jobs[1].message, follow_up_message("Rohan"))
+            self.assertNotIn("emergency situation", opened.jobs[1].message)
+            self.assertEqual(opened.jobs[1].recipients[0].name, "Ada")
+            self.assertEqual(box.phase, "idle")
+            self.assertEqual(box.answer("okay", 3), ["I'm glad. I'm watching."])
+            self.assertEqual(len(opened.jobs), 2)
+
+    def test_okay_after_nothing_was_sent_does_not_message_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            box.answer("help", 1)
+            self.assertEqual(box.phase, "opened")
+            self.assertEqual(box.answer("okay", 2), ["All right. I'm here."])
+            self.assertEqual(len(opened.jobs), 1)
 
     def test_pose_flags_notice_a_dropped_chin_and_ignore_a_pinch(self):
         head = SimpleNamespace(pitch_deg=-30.0)

@@ -29,6 +29,8 @@ PHRASES = (
 )
 MIN_CONFIDENCE = 0.65
 MAX_LEADING_NOISE_S = 0.15
+# The small model often ends a result in the middle of the sentence.
+PHRASE_WINDOW_S = 5.0
 # Include partial and negative phrases so the restricted decoder has ways to reject them.
 GRAMMAR = json.dumps([*PHRASES, "[unk]", "ruby", "wake up", "ruby [unk]", "[unk] ruby",
                       "don't say ruby wake up", "don't wake up ruby", "ruby don't wake up",
@@ -75,6 +77,38 @@ def wake_rejection(result):
     return None
 
 
+def phrase_span(words):
+    """A wake phrase these words form in order, or None. `[unk]` is ignored."""
+    kept = [word for word in words if word.get("word") not in (None, "[unk]")]
+    tokens = [word["word"] for word in kept]
+    for phrase in sorted(PHRASES, key=lambda item: len(item.split()), reverse=True):
+        parts = phrase.split()
+        size = len(parts)
+        if len(tokens) < size:
+            continue
+        for start in range(len(tokens) - size + 1):
+            if tokens[start:start + size] != parts:
+                continue
+            span = kept[start:start + size]
+            if all(word.get("conf", 0) >= MIN_CONFIDENCE for word in span):
+                return phrase
+    return None
+
+
+def embeds_phrase(text):
+    """True when a longer sentence mentions a wake phrase in order to refuse it."""
+    words = [word for word in text.split() if word != "[unk]"]
+    if not any(word in words for word in ("don't", "not", "yesterday", "if", "told")):
+        return False
+    for phrase in PHRASES:
+        parts = phrase.split()
+        size = len(parts)
+        for start in range(len(words) - size + 1):
+            if words[start:start + size] == parts and len(words) > size:
+                return True
+    return False
+
+
 class MicrophoneChanged(Exception):
     """The default input changed while a stream was already open."""
 
@@ -91,6 +125,7 @@ def listen_once(model, audio):
     stream, device_rate = open_speech_input(audio)
     stream.start()
     matched = False
+    recent = []
     try:
         print(f'Ruby Wake is listening on {device_name}.', flush=True)
         while True:
@@ -105,12 +140,14 @@ def listen_once(model, audio):
                     raise RuntimeError("Microphone returned silence. Check Ruby Wake’s Microphone permission.")
             if overflowed:
                 decoder.Reset()
+                recent.clear()
                 continue
             if accept_waveform(decoder, data):
                 result = json.loads(decoder.Result())
-                if is_wake(result):
+                heard = _accepted_phrase(result, recent)
+                if heard:
                     matched = True
-                    print(f"Heard {result.get('text', '')!r}.", flush=True)
+                    print(f"Heard {heard!r}.", flush=True)
                     return
                 if result.get("text"):
                     print(f"Heard {result['text']!r} — {wake_rejection(result)}", flush=True)
@@ -126,6 +163,28 @@ def listen_once(model, audio):
         threading.Thread(target=_close_stream, args=(stream,), daemon=True).start()
         if matched:
             time.sleep(0.2)
+
+
+def _accepted_phrase(result, recent):
+    """The wake phrase in this result, or in the last few seconds of short pieces."""
+    if is_wake(result):
+        recent.clear()
+        return _phrase_text(result.get("text", ""))
+    text, words = _drop_edge_unknown(result.get("text", ""), result.get("result", ()))
+    if not text or embeds_phrase(text):
+        recent.clear()
+        return None
+    now = time.monotonic()
+    for word in words:
+        if word.get("word") in (None, "[unk]"):
+            continue
+        recent.append((now, word))
+    cutoff = now - PHRASE_WINDOW_S
+    recent[:] = [item for item in recent if item[0] >= cutoff]
+    phrase = phrase_span([word for _, word in recent])
+    if phrase:
+        recent.clear()
+    return phrase
 
 
 def _close_stream(stream):

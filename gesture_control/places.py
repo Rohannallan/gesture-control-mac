@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 OVERPASS_URLS = (
+    "https://overpass.openstreetmap.fr/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 )
@@ -79,12 +80,22 @@ def location_pin(lat, lng):
 
 
 def nearest_hospital(ranked):
-    """The closest hospital, or None. Phone is included only when the place listed one."""
-    hospitals = [place for place in ranked if place["kind"] == "hospital"]
-    if not hospitals:
-        return None
-    place = hospitals[0]
-    return {"name": place["name"], "phone": place.get("phone") or "", "meters": place["meters"]}
+    """The closest named hospital, or None. A phone is included only when that place listed one."""
+    for place in ranked:
+        if place["kind"] != "hospital":
+            continue
+        name = (place.get("name") or "").strip()
+        if not name or name == "Hospital":
+            continue
+        return {"name": name, "phone": _first_phone(place.get("phone")), "meters": place["meters"]}
+    return None
+
+
+def _first_phone(value):
+    text = str(value or "").strip()
+    for separator in (";", ","):
+        text = text.split(separator)[0].strip()
+    return text
 
 
 def distance_text(meters):
@@ -112,6 +123,7 @@ def overpass_elements(lat, lng, radius=SEARCH_RADIUS_M, timeout=8):
 [out:json][timeout:{timeout}];
 (
   nwr["amenity"="hospital"](around:{radius},{lat},{lng});
+  nwr["healthcare"="hospital"](around:{radius},{lat},{lng});
   nwr["amenity"="pharmacy"](around:{radius},{lat},{lng});
   nwr["shop"="chemist"](around:{radius},{lat},{lng});
 );

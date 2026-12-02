@@ -44,6 +44,28 @@ class WakeDetection(unittest.TestCase):
         result["result"][0]["end"] = 0.18
         self.assertFalse(ruby_wake.is_wake(result))
 
+    def test_short_pieces_of_one_phrase_wake_when_kept_together(self):
+        words = []
+        for text in ("it's time", "to wake", "up ruby"):
+            words.extend({"word": word, "conf": 0.9} for word in text.split())
+        self.assertEqual(ruby_wake.phrase_span(words), "it's time to wake up ruby")
+        self.assertIsNone(ruby_wake.phrase_span([
+            {"word": "ruby", "conf": 0.9}, {"word": "wake", "conf": 0.4}, {"word": "up", "conf": 0.9},
+        ]))
+        self.assertTrue(ruby_wake.embeds_phrase("don't say ruby wake up"))
+        self.assertFalse(ruby_wake.embeds_phrase("wake up"))
+        recent = []
+        self.assertIsNone(ruby_wake._accepted_phrase(
+            {"text": "it's time", "result": [{"word": "it's", "conf": 0.9}, {"word": "time", "conf": 0.9}]},
+            recent,
+        ))
+        self.assertEqual(ruby_wake._accepted_phrase(
+            {"text": "to wake up ruby", "result": [
+                {"word": word, "conf": 0.9} for word in ("to", "wake", "up", "ruby")]},
+            recent,
+        ), "it's time to wake up ruby")
+        self.assertEqual(recent, [])
+
     def test_eight_kilohertz_audio_is_resampled_to_sixteen(self):
         from gesture_control.ruby import SPEECH_RATE, resample_pcm
         import numpy as np
