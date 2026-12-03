@@ -51,7 +51,7 @@ from gesture_control.perception import FaceLandmarker, HandLandmarker, PoseLandm
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
-    Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
+    EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
 from gesture_control.assist import SandboxAssist, pose_flags
 from gesture_control.sender import SenderAgent
@@ -503,7 +503,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 return True
             if command in (Command.OKAY, Command.HELP, Command.CONFIRM):
                 if vertical is not Vertical.MEDICAL:
-                    ruby.reply("That is for the medical layer, sir.")
+                    ruby.reply(EMERGENCY_REPLY if command is Command.HELP else "That is for the medical layer, sir.")
                 else:
                     kind = {Command.OKAY: "okay", Command.HELP: "help", Command.CONFIRM: "confirm"}[command]
                     for line in assist.answer(kind, to_seconds(last_ns or 0)):

@@ -17,7 +17,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from datetime import datetime
 
 from gesture_control.ruby import (
-    Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson, RubyAsleep,
+    EMERGENCY_REPLY, Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson, RubyAsleep,
     RubyListener, SpokenReply, echoes_playback, exit_command, greeting, is_stop_phrase,
 )
 from gesture_control.vertical import SessionLaunch, Vertical
@@ -481,6 +481,39 @@ class RubyLearning(unittest.TestCase):
         self.assertIsNone(listener._pending_task)
         self.assertEqual(listener._replies[-1].text, "Clicking is off.")
 
+    def test_status_questions_never_change_a_control(self):
+        listener = RubyListener()
+        listener.gesture_status = lambda: {"gesture_layer": "running", "session_id": "test", "revision": 7,
+                                           "drag": "on", "mouse_control": "off"}
+        self.assertIsNone(self.route(listener, "ruby is drag on", 1))
+        self.assertEqual(listener._replies[-1].text, "Dragging is on.")
+        for question in ("ruby is drag on", "ruby is mouse control off", "ruby why is drag off",
+                         "huh ruby is drag on"):
+            self.assertIsNone(self.route(listener, question, 1), question)
+            self.assertFalse(listener._commands)
+
+    def test_call_me_takes_only_a_name_and_an_ambulance_is_help(self):
+        listener = RubyListener()
+        with tempfile.TemporaryDirectory() as folder:
+            preferences = Path(folder) / "preferences.json"
+            with mock.patch("gesture_control.ruby.PREFERENCES_PATH", preferences):
+                for text in ("ruby call me an ambulance", "ruby call me a doctor", "call an ambulance ruby"):
+                    self.assertIs(self.route(listener, text, 1), Command.HELP, text)
+                self.route(listener, "ruby call me later", 2)
+                self.assertFalse(preferences.exists())
+                self.route(listener, "ruby call me sam", 3)
+        self.assertEqual(listener._preferences["name"], "Sam")
+
+    def test_overheard_or_asked_exit_phrases_do_not_end_anything(self):
+        self.assertIsNone(exit_command("why did you stop gesture control"))
+        self.assertIsNone(exit_command("ruby did you stop gesture control"))
+        self.assertIsNone(exit_command("my friend said goodbye to me"))
+        self.assertIs(exit_command("ruby kill the gesture control"), Command.STOP)
+        self.assertIs(exit_command("uh kill the gesture control"), Command.STOP)
+        self.assertIs(exit_command("ruby i want you to stop gesture control now"), Command.STOP)
+        self.assertIs(exit_command("okay goodbye ruby"), Command.SLEEP)
+        self.assertIs(exit_command("goodbye"), Command.SLEEP)
+
     def test_preference_is_explicit_and_reloaded(self):
         listener = RubyListener()
         with tempfile.TemporaryDirectory() as folder:
@@ -786,6 +819,16 @@ class RubyLaunch(unittest.TestCase):
         self.assertIn("STOP", seen["commands"])
         ruby.dismiss.assert_called_once_with()
         ruby.speak.assert_any_call("Gesture control is off, sir.")
+
+    def test_lab_answers_while_idle_are_answered(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.extend((Command.HELP, Command.OKAY, Command.CONFIRM, Command.START))
+        with mock.patch.object(voice, "speak") as speak, mock.patch("builtins.print"):
+            self.assertFalse(voice.wait_for_start())
+        self.assertEqual(speak.call_args_list, [
+            mock.call(EMERGENCY_REPLY), mock.call("Good to hear, sir."),
+            mock.call("There's no alert waiting to send.")])
 
     def test_stop_leaves_later_commands_for_the_next_session(self):
         voice = RubyListener()

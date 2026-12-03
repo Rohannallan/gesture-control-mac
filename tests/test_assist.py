@@ -11,7 +11,7 @@ from gesture_control.assist import (
     SandboxAssist, follow_up_message,
     load_contacts, pose_flags, practice_message, what_ruby_noticed,
 )
-from gesture_control.ruby import Command, CommandInterpreter
+from gesture_control.ruby import EMERGENCY_REPLY, Command, CommandInterpreter
 from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
 from v0_harness import OPEN, hand, run_v0, script
 
@@ -360,7 +360,9 @@ class Commands(unittest.TestCase):
                     stream.write(f"{Command.HELP.name}\n")
 
             run_v0(frames, argv=["--unified", "--ruby-session", bridge], keys={2: send})
-            self.assertIn("That is for the medical layer, sir.", Path(bridge, "replies").read_text(encoding="utf-8"))
+            # Help outside the lab used to get "That is for the medical layer". It now gets
+            # the emergency line, because a person asking for help should never hear a refusal.
+            self.assertIn(EMERGENCY_REPLY, Path(bridge, "replies").read_text(encoding="utf-8"))
 
     def test_okay_in_the_lab_is_answered(self):
         frames = script((8, hand(**OPEN)))

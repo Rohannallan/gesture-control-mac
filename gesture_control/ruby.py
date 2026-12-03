@@ -99,7 +99,9 @@ def _phrases():
         phrases[phrase] = Command.COMBINED
     for phrase in ("i am okay", "i m okay", "im okay", "i am fine", "i m fine"):
         phrases[phrase] = Command.OKAY
-    for phrase in ("i need help", "i need assistance", "help me"):
+    for phrase in ("i need help", "i need assistance", "help me", "get help", "get me help",
+                   "call me an ambulance", "call an ambulance", "call me a doctor", "call a doctor",
+                   "get me a doctor"):
         phrases[phrase] = Command.HELP
     for phrase in ("send the alert", "confirm send", "send it"):
         phrases[phrase] = Command.CONFIRM
@@ -182,6 +184,17 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
+# A sentence that asks about a control. It names the control without asking for a change.
+_ASKING = re.compile(r"^(?:what|why|how|when|where|who|which|is|are|am|was|were|did|does|do|has|have|will|should)\b")
+EMERGENCY_REPLY = "I can't call anyone myself. If you need an ambulance, call 112 from your phone."
+_IDLE_ASSIST = {
+    Command.HELP: EMERGENCY_REPLY,
+    Command.OKAY: "Good to hear, sir.",
+    Command.CONFIRM: "There's no alert waiting to send.",
+}
+# "Call me ..." sets a name only when what follows can be one.
+_NOT_NAMES = {"a", "an", "the", "back", "later", "again", "now", "soon", "tomorrow", "tonight",
+              "when", "if", "after", "before", "sometime", "maybe", "please"}
 _MENTION = re.compile(r"\b(?:hypothetically|what if|in the example|as an example|pretend|imagine|"
                       r"if i (?:say|said|asked)|manual says|checklist says|said to|told (?:me|him|her|them)|"
                       r"he (?:said|says)|she (?:said|says)|they (?:said|say)|"
@@ -270,17 +283,22 @@ def exit_command(text):
     addressed, phrase = _request(cleaned)
     if not phrase or _NEGATION.search(phrase) or _MENTION.search(phrase):
         return None
-    command = _known_command(phrase)
+    trimmed = " ".join(word for word in phrase.split() if word not in _LEAD_IN)
+    command = _known_command(phrase) or _known_command(trimmed)
     # "bye" alone is ordinary speech. "bye bye" and "goodbye" end the session
     # even when the recognizer drops her name.
-    if command is Command.SLEEP and phrase == "bye" and not addressed:
+    if command is Command.SLEEP and trimmed == "bye" and not addressed:
         command = None
     if command in (Command.STOP, Command.SLEEP):
         return command
+    # Inside a longer sentence: a question is not a request, and an overheard
+    # goodbye is not one either unless it was said to her.
+    if _ASKING.match(phrase):
+        return None
     found, length = None, 0
     padded = f" {phrase} "
     for known, action in _PHRASES.items():
-        if action is Command.SLEEP and known == "bye" and not addressed:
+        if action is Command.SLEEP and not addressed:
             continue
         if action in (Command.STOP, Command.SLEEP) and f" {known} " in padded and len(known) > length:
             found, length = action, len(known)
@@ -426,7 +444,7 @@ def _contained_command(phrase):
     if not phrase or _NEGATION.search(phrase) or _MENTION.search(phrase):
         return None
     words = [word for word in phrase.split() if word not in _LEAD_IN]
-    if not words:
+    if not words or _ASKING.match(" ".join(words)):
         return None
     exact = _known_command(" ".join(words))
     if exact is not None:
@@ -754,6 +772,9 @@ class RubyListener:
             if command == Command.STATUS:
                 self.speak_status(request.turn if request else None)
                 continue
+            if command in _IDLE_ASSIST:
+                self.speak(_IDLE_ASSIST[command])
+                continue
             if command == Command.REPORT and recordings_dir is not None:
                 if request:
                     self.review(recordings_dir, request.turn)
@@ -975,8 +996,9 @@ class RubyListener:
             changes, reply = {"brief": False}, "I'll give you more detail."
         elif phrase in {"stop calling me sir", "don t call me sir", "drop the sir"}:
             changes, reply = {"name": "", "no_honorific": True}, "Understood."
-        elif match := re.fullmatch(r"call me ([a-z ]{1,32})", phrase):
-            name = match[1].strip().title()
+        elif ((match := re.fullmatch(r"call me ([a-z]+(?: [a-z]+){0,2})", phrase))
+              and len(match[1]) <= 32 and match[1].split()[0] not in _NOT_NAMES):
+            name = match[1].title()
             changes, reply = {"name": name, "no_honorific": False}, f"All right, {name}."
         else:
             return None
