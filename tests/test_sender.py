@@ -214,7 +214,9 @@ class Routes(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(person.returncode, 0, person.stderr)
         self.assertIn("chatButton", _GROUP_SCRIPT)
-        self.assertNotIn("buttons of entire contents", _GROUP_SCRIPT)
+        # WhatsApp answers `entire contents` with nothing, so the chat list is walked level by level.
+        self.assertNotIn("entire contents", _GROUP_SCRIPT)
+        self.assertIn("character id 8206", _GROUP_SCRIPT)
 
     def test_email_without_a_saved_account_is_not_sent(self):
         with tempfile.TemporaryDirectory() as folder:

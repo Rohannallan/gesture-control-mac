@@ -407,30 +407,66 @@ end run
 
 
 # `chatButton` is the variable on purpose. `button` is an AppleScript class name and will not compile.
+# The chat list is walked one level at a time: WhatsApp answers `entire contents` with
+# nothing, so a search through it never finds the chat. Each level's roles and labels are
+# read in one request, and only containers are opened, or the walk takes over 20 seconds.
+# Labels can start with an invisible left-to-right mark, which is removed before comparing.
+# `reopen` brings the window back when WhatsApp is running with its window closed.
 _GROUP_SCRIPT = """
+on withoutMarks(label)
+    set previousDelimiters to AppleScript's text item delimiters
+    set AppleScript's text item delimiters to {character id 8206, character id 8207}
+    set pieces to text items of label
+    set AppleScript's text item delimiters to ""
+    set kept to pieces as text
+    set AppleScript's text item delimiters to previousDelimiters
+    return kept
+end withoutMarks
+
+on findChat(parentElement, chatName, query, depth)
+    if depth > 20 then return missing value
+    tell application "System Events"
+        try
+            set kids to UI elements of parentElement
+            set kidRoles to role of UI elements of parentElement
+            set kidLabels to description of UI elements of parentElement
+        on error
+            return missing value
+        end try
+        repeat with position from 1 to count of kids
+            set kidRole to item position of kidRoles as text
+            if kidRole is "AXButton" then
+                set chatTitle to my withoutMarks(item position of kidLabels as text)
+                if chatTitle is chatName or chatTitle starts with query then return item position of kids
+            else if kidRole is in {"AXGroup", "AXScrollArea", "AXList", "AXOutline", "AXTable", "AXRow", "AXCell", "AXSplitGroup", "AXLayoutArea"} then
+                set found to my findChat(item position of kids, chatName, query, depth + 1)
+                if found is not missing value then return found
+            end if
+        end repeat
+    end tell
+    return missing value
+end findChat
+
 on run argv
     set chatName to item 1 of argv
     set query to item 2 of argv
     set noteText to item 3 of argv
-    tell application "WhatsApp" to activate
+    tell application "WhatsApp"
+        reopen
+        activate
+    end tell
     delay 0.6
     tell application "System Events"
         tell process "WhatsApp"
             set frontmost to true
-            set matched to false
-            repeat with chatButton in entire contents of window 1
-                try
-                    if role of chatButton as text is "AXButton" then
-                        set chatTitle to description of chatButton as text
-                        if chatTitle is chatName or chatTitle starts with query then
-                            click chatButton
-                            set matched to true
-                            exit repeat
-                        end if
-                    end if
-                end try
+            repeat 20 times
+                if (count of windows) > 0 then exit repeat
+                delay 0.2
             end repeat
-            if matched is false then error "WhatsApp chat was not in the list: " & chatName
+            if (count of windows) is 0 then error "WhatsApp has no window open."
+            set chatButton to my findChat(window 1, chatName, query, 0)
+            if chatButton is missing value then error "WhatsApp chat was not in the list: " & chatName
+            click chatButton
             delay 0.8
         end tell
     end tell
