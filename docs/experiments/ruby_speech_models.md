@@ -1,7 +1,8 @@
 # Experiment R1: a speech model for Ruby
 
-**Date:** 3 December 2026 · **Code:** branch `ruby` after `e56069b` · **Decision: PENDING the owner's recordings.
-Whisper large-v3-turbo behind Silero VAD leads on synthetic speech. Parakeet and the command-word prompt are REJECTED.**
+**Date:** 3 December 2026 · **Code:** branch `ruby` after `e56069b` · **Decision: ADOPT Whisper large-v3-turbo
+behind Silero VAD as Ruby's default hearing, at the owner's request before their own recordings;
+Vosk stays as the fallback. Parakeet and the command-word prompt are REJECTED.**
 
 ## Why
 
@@ -59,10 +60,19 @@ formatting difference). Vosk's errors included "turn on the mars control", "turn
    in one of three identical runs of the same 55 clips it returned only `<unk>` tokens for 7 clips.
    That is parakeet-mlx 0.8.0's fault, not the audio's. It is not acceptable in a voice assistant.
 
+## In Ruby
+
+`gesture_control/whisper_ear.py`: a sentence starts after 64 ms of speech, keeps 0.3 s from just
+before it, and ends after 0.5 s below the VAD's quiet threshold. Whisper runs in its own process
+and on its own thread, so the microphone loop never waits. Played in real time through the real
+ear, the 26 Rishi clips gave text 0.92 s (median, 1.17 s at most) after speech ended, against
+Vosk's 1.42 s median before decoding; no sentence was split; the three quiet clips produced
+nothing. Whisper writes "two hand mode" as "to hand mode", which `correct_hearing` now repairs.
+
 ## Not yet known
 
 - **The owner's voice, microphone and room.** Synthetic voices are clean and evenly paced. Record
-  with `experiments/ruby_record_voice.py` and repeat the comparison before any change to Ruby.
+  with `experiments/ruby_record_voice.py` and repeat the comparison to confirm the switch.
 - **Whisper beside Qwen 3.5 9B on the GPU.** Both use the M5's GPU and the 16 GB of shared memory.
   Whisper large-v3-turbo adds about 1.6 GB; removing Vosk frees about 1.5 GB.
 - **The end-of-speech pause.** 0.5 s is the plan. The owner's recordings show how long their pauses

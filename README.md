@@ -309,7 +309,21 @@ place `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` in `models/kokoro/` when set
 fresh checkout. Ruby speaks its English replies using the selected voice.
 
 For a fresh checkout, install the pinned requirements using the setup above.
-Commands are recognized by the local Indian English Vosk model in `models/vosk-model-en-in-0.5`.
+Ruby hears with Whisper large-v3-turbo on the GPU, behind Silero VAD, which finds where each
+sentence starts and ends and keeps silence and noise away from Whisper. Set it up once:
+
+```sh
+uv venv --python 3.12 .venv-ear
+uv pip install --python .venv-ear/bin/python mlx-whisper
+mkdir -p models/vad
+curl -L -o models/vad/silero_vad.onnx \
+  https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx
+HF_HUB_DISABLE_TELEMETRY=1 .venv-ear/bin/python -c "import mlx_whisper, numpy; mlx_whisper.transcribe(numpy.zeros(16000, 'float32'), path_or_hf_repo='mlx-community/whisper-large-v3-turbo')"
+```
+
+The last line downloads the model once; Ruby then runs it offline. Without `.venv-ear`, or with
+`RUBY_EAR=vosk`, she uses the local Indian English Vosk model in `models/vosk-model-en-in-0.5`.
+Her Terminal's first line says which one is listening.
 While her Terminal is closed, openWakeWord listens for the wake phrase. Train that
 model with `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.
 

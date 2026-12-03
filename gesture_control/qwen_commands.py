@@ -18,7 +18,7 @@ LABELS = {"START", "STOP", "TWO_HAND_ON", "TWO_HAND_OFF", "MOUSE_ON", "MOUSE_OFF
           "CLICK_ON", "CLICK_OFF", "DRAG_ON", "DRAG_OFF", "REPORT", "STATUS", "SLEEP", "NONE"}
 
 
-class _Lines:
+class ProcessLines:
     """A child's output lines, read on their own thread.
 
     select() on the pipe misses a line that readline() has already pulled into
@@ -67,7 +67,7 @@ class QwenCommands:
             text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
                                        "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
         )
-        self._lines = _Lines(self._process.stdout)
+        self._lines = ProcessLines(self._process.stdout)
         # The 1.5B model can take longer than a short command to load on this Mac.
         ready = self._read(45)
         if ready != "ready":
@@ -169,7 +169,7 @@ class IntentParser:
             text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
                                        "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
         )
-        self._lines = _Lines(self._process.stdout)
+        self._lines = ProcessLines(self._process.stdout)
         ready = self._read(60)
         if ready != "ready":
             self.close()

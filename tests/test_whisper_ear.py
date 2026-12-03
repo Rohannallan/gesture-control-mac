@@ -1,0 +1,124 @@
+"""Ruby's Whisper hearing: where sentences start and end, and that the microphone never waits."""
+
+import json
+import os
+import threading
+import time
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from gesture_control import whisper_ear
+from gesture_control.ruby import _confident_request, correct_hearing
+from gesture_control.speech_vad import FRAME, RATE
+from gesture_control.whisper_ear import END_S, PREROLL_S, WhisperEar
+
+
+class LoudIsSpeech:
+    """A stand-in for Silero VAD: a frame with any sound is speech."""
+
+    def reset(self):
+        pass
+
+    def score(self, frame):
+        return 0.9 if np.abs(frame).max() > 0 else 0.0
+
+
+def audio(seconds, loud):
+    return (np.full(int(seconds * RATE), 1000 if loud else 0, dtype=np.int16)).tobytes()
+
+
+def feed(ear, data, block=1333 * 2):
+    """Feed audio the way Ruby's microphone loop does; return each result Ruby would read."""
+    results = []
+    for start in range(0, len(data), block):
+        if ear.AcceptWaveform(data[start:start + block]):
+            results.append(json.loads(ear.Result())["text"])
+    return results
+
+
+def settle(ear, results, seconds=2.0):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and not results:
+        results.extend(feed(ear, audio(0.05, loud=False)))
+        time.sleep(0.01)
+    return results
+
+
+class WhisperEarTest(unittest.TestCase):
+    def test_a_sentence_ends_after_half_a_second_of_quiet(self):
+        heard = []
+
+        def transcribe(pcm):
+            heard.append(len(pcm) // 2)
+            return "Ruby, start gesture control."
+
+        ear = WhisperEar(transcribe, LoudIsSpeech())
+        results = feed(ear, audio(0.5, False) + audio(1.0, True) + audio(END_S - 0.1, False))
+        time.sleep(0.2)
+        self.assertEqual(results + feed(ear, audio(0.05, False)), [])
+        results = settle(ear, feed(ear, audio(0.2, False)))
+        self.assertEqual(results, ["Ruby, start gesture control."])
+        # The words, the quiet that ended them, and a little from just before.
+        self.assertGreater(heard[0], RATE * (1.0 + END_S))
+        self.assertLess(heard[0], RATE * (1.0 + END_S + PREROLL_S + 0.2))
+
+    def test_silence_and_a_click_are_never_sent_to_whisper(self):
+        transcribe = mock.Mock(return_value="Thank you.")
+        ear = WhisperEar(transcribe, LoudIsSpeech())
+        click = np.zeros(RATE, dtype=np.int16)
+        click[100:120] = 2000  # shorter than one 32 ms frame of speech
+        feed(ear, audio(2.0, False) + click.tobytes() + audio(1.0, False))
+        time.sleep(0.2)
+        transcribe.assert_not_called()
+
+    def test_the_microphone_does_not_wait_for_whisper(self):
+        release = threading.Event()
+
+        def slow(pcm):
+            release.wait(2)
+            return "Ruby, turn off the drag."
+
+        ear = WhisperEar(slow, LoudIsSpeech())
+        started = time.monotonic()
+        feed(ear, audio(1.0, True) + audio(END_S + 0.2, False) + audio(1.0, False))
+        self.assertLess(time.monotonic() - started, 0.5)
+        release.set()
+        self.assertEqual(settle(ear, []), ["Ruby, turn off the drag."])
+
+    def test_reset_drops_a_sentence_still_being_written_down(self):
+        release = threading.Event()
+
+        def slow(pcm):
+            release.wait(2)
+            return "Ruby, kill the gesture control."
+
+        ear = WhisperEar(slow, LoudIsSpeech())
+        feed(ear, audio(1.0, True) + audio(END_S + 0.1, False))
+        ear.Reset()  # Ruby resets after her own speech and while dictation has the microphone
+        release.set()
+        self.assertEqual(settle(ear, [], seconds=0.5), [])
+
+    def test_a_long_sentence_is_sent_without_a_pause(self):
+        transcribe = mock.Mock(return_value="a long one")
+        ear = WhisperEar(transcribe, LoudIsSpeech())
+        self.assertEqual(settle(ear, feed(ear, audio(whisper_ear.MAX_S + 0.5, True))), ["a long one"])
+
+    def test_vosk_can_be_chosen_instead(self):
+        with mock.patch.dict(os.environ, {"RUBY_EAR": "vosk"}):
+            self.assertIsNone(whisper_ear.open_whisper_ear())
+
+
+class WhisperText(unittest.TestCase):
+    def test_whisper_spelling_of_two_hand_mode(self):
+        self.assertEqual(correct_hearing("Ruby, activate to hand mode"), "ruby activate two hand mode")
+        self.assertEqual(correct_hearing("I went to hand it in"), "i went to hand it in")
+
+    def test_a_lesson_without_word_scores_needs_her_name(self):
+        self.assertTrue(_confident_request({"text": "Ruby, learn the phrase fire it up"}))
+        self.assertFalse(_confident_request({"text": "learn the phrase fire it up"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

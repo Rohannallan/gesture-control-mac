@@ -13,13 +13,7 @@ from time import perf_counter
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
-VAD_MODEL = ROOT / "models" / "vad" / "silero_vad.onnx"
-FRAME = 512  # 32 ms at 16 kHz, the frame Silero VAD v5 scores
-CONTEXT = 64  # samples of the previous frame that v5 expects in front of each frame
-SPEECH = 0.5  # a frame above this is speech
-MIN_SPEECH_S = 0.25  # less speech than this in a clip is a click or a breath
-PAD_S = 0.2  # audio kept either side of the speech
+from gesture_control.speech_vad import Vad
 
 ENGINES = {
     "whisper": "mlx-community/whisper-large-v3-turbo",
@@ -36,42 +30,6 @@ def read_wav(path):
             raise ValueError(f"{path} needs mono 16-bit PCM at 16 kHz")
         samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype=np.int16)
     return samples.astype(np.float32) / 32768.0
-
-
-class Vad:
-    """Silero VAD: speech probability per 32 ms frame."""
-
-    def __init__(self):
-        import onnxruntime
-
-        onnxruntime.disable_telemetry_events()
-        options = onnxruntime.SessionOptions()
-        options.intra_op_num_threads = 1
-        options.inter_op_num_threads = 1
-        self._session = onnxruntime.InferenceSession(str(VAD_MODEL), sess_options=options,
-                                                     providers=["CPUExecutionProvider"])
-
-    def probabilities(self, samples):
-        state = np.zeros((2, 1, 128), dtype=np.float32)
-        context = np.zeros(CONTEXT, dtype=np.float32)
-        rate = np.array(16000, dtype=np.int64)
-        scores = []
-        for start in range(0, len(samples) - FRAME + 1, FRAME):
-            frame = samples[start:start + FRAME].astype(np.float32)
-            window = np.concatenate([context, frame])[None, :]
-            out, state = self._session.run(None, {"input": window, "state": state, "sr": rate})
-            scores.append(float(out[0][0]))
-            context = frame[-CONTEXT:]
-        return np.array(scores)
-
-    def speech(self, samples):
-        """The clip trimmed to its speech, or None when it holds no speech."""
-        scores = self.probabilities(samples)
-        voiced = np.flatnonzero(scores > SPEECH)
-        if len(voiced) * FRAME / 16000 < MIN_SPEECH_S:
-            return None
-        pad = int(PAD_S * 16000)
-        return samples[max(0, voiced[0] * FRAME - pad):(voiced[-1] + 1) * FRAME + pad]
 
 
 def transcriber(engine, prompt, vad=None):

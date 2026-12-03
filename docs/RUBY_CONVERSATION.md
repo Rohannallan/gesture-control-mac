@@ -6,7 +6,8 @@ After a normal reply, “make it shorter” works in the same conversation windo
 in Ruby’s Terminal to interrupt speech and ask a follow-up. Use the view’s q or Escape to
 stop the controller independently of the dialogue model.
 
-Ruby uses local Vosk for recognition, MLX for dialogue, and Kokoro for speech. The
+Ruby uses local Whisper behind Silero VAD for recognition (Vosk when Whisper is not set up),
+MLX for dialogue, and Kokoro for speech. The
 controller validates actions against the session and control revision and provides the
 spoken result. Ruby’s Terminal uses its configured microphone. While she is speaking,
 only “kill the gesture control” and “bye bye, Ruby” are heard, and a sentence that is

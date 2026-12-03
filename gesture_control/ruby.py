@@ -19,6 +19,7 @@ from pathlib import Path
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.qwen_commands import open_intent_parser, open_qwen_commands
+from gesture_control.whisper_ear import open_whisper_ear
 
 MODEL_NAME = "vosk-model-en-in-0.5"
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
@@ -369,6 +370,7 @@ def correct_hearing(text):
     text = re.sub(rf"\b(?:turn of|turned off|third of)\b(?= {_TARGET})", "turn off", text)
     text = re.sub(rf"\bturned on\b(?= {_TARGET})", "turn on", text)
     text = re.sub(r"\bkilled\b(?= (?:the )?gesture (?:control|layer)\b)", "kill", text)
+    text = re.sub(r"\b(?:to|too) hands? mode\b", "two hand mode", text)
     return re.sub(rf"\b(?:that|this) (?={_CONTROL}\b)", "the ", text)
 
 
@@ -1081,16 +1083,39 @@ class RubyListener:
         return reply
 
     def _listen(self):
-        """Commands use the local Vosk model."""
+        """Hear with Whisper behind Silero VAD. Without it, with the local Vosk model."""
         try:
             import sounddevice
-            from vosk import KaldiRecognizer, Model, SetLogLevel
         except (ImportError, OSError) as error:
             self._fail(f"Install the pinned voice dependencies in requirements.txt ({error}).")
             return
+        whisper = open_whisper_ear()
+        if whisper is not None:
+            decoder, whisper_process = whisper
+            transcription = None
+            print("Ruby pipeline: Whisper large-v3-turbo behind Silero VAD.", flush=True)
+        else:
+            whisper_process = None
+            opened = self._open_vosk()
+            if opened is None:
+                return
+            decoder, transcription = opened
+        try:
+            self._hear_with(sounddevice, decoder, transcription)
+        finally:
+            if whisper_process is not None:
+                whisper_process.close()
+
+    def _open_vosk(self):
+        """(decoder, transcription) for the local Vosk model, or None after reporting why."""
+        try:
+            from vosk import KaldiRecognizer, Model, SetLogLevel
+        except (ImportError, OSError) as error:
+            self._fail(f"Install the pinned voice dependencies in requirements.txt ({error}).")
+            return None
         if not self._model_path.is_dir():
             self._fail(f"Local speech model missing at {self._model_path}. See Ruby setup in README.md.")
-            return
+            return None
         try:
             SetLogLevel(-1)
             model = Model(model_path=str(self._model_path))
@@ -1107,9 +1132,12 @@ class RubyListener:
                 grammar = False
         except Exception as error:  # Vosk raises plain Exception for a model or decoder failure.
             self._fail(f"Could not load the local speech model ({error}).")
-            return
+            return None
         ear = "command list and open transcription" if grammar else "open transcription"
         print(f"Ruby pipeline: Vosk Indian English. {ear}.", flush=True)
+        return decoder, transcription
+
+    def _hear_with(self, sounddevice, decoder, transcription):
         try:
             self._speaker = KokoroSpeaker(self._voice)
             self._renderer.submit(self._speaker.render, "Ready.")
@@ -1620,6 +1648,8 @@ def _ruby_clear(result):
 
 def _confident_request(result):
     words = result.get("result", ())
+    if not words:  # Whisper gives no word scores. Its sentences come through the VAD.
+        return "ruby" in correct_hearing(result.get("text", "")).split()
     if not any(word.get("word") == "ruby" and word["conf"] >= _MIN_WORD_CONFIDENCE for word in words):
         return False
     # Require a reliable teaching verb or phrase before saving it or dispatching a learned action.
