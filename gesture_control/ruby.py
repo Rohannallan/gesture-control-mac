@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pathlib import Path
 
@@ -746,6 +747,9 @@ class RubyListener:
         self.launch_request = None
         self.launch = SessionLaunch(Vertical.CONTROL, False)
         self._worker = threading.Thread(target=self._listen, name="ruby-voice", daemon=True)
+        # Kokoro's first render on a new thread takes about 0.5 s longer, so every
+        # reply renders on this one long-lived thread instead of its playback thread.
+        self._renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ruby-render")
         self.error = None
 
     def __enter__(self):
@@ -759,6 +763,7 @@ class RubyListener:
             if self._playback_cancel is not None:
                 self._playback_cancel.set()
         self._worker.join(2.0)
+        self._renderer.shutdown(wait=False, cancel_futures=True)
 
     def wait_for_start(self, recordings_dir=None, *, announce=False):
         """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
@@ -983,15 +988,24 @@ class RubyListener:
         elif no_honorific:
             text = re.sub(r",?\s+sir\b", "", text, flags=re.IGNORECASE)
         spoken = []
-        chunks = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text) if len(text) > 130 else [text]
+        # One sentence at a time, so her first words do not wait for the whole reply.
+        # The next sentence renders while this one plays.
+        chunks = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+        renderer = self._renderer
+        upcoming = None
         try:
-            for chunk in chunks:
+            upcoming = renderer.submit(self._speaker.render, chunks[0])
+            for index, chunk in enumerate(chunks):
                 if cancel.is_set() or self._stop.is_set() or self._muted.is_set():
                     break
+                audio = upcoming.result()
+                if index + 1 < len(chunks):
+                    upcoming = renderer.submit(self._speaker.render, chunks[index + 1])
                 # Kokoro reports whether the whole chunk finished.
                 complete = self._speaker.speak(
                     chunk, cancel, self._muted,
                     on_start=(lambda: _mark_timing(reply.turn, "audio_start")) if not spoken else None,
+                    audio=audio,
                 )
                 if not complete:
                     break
@@ -999,6 +1013,9 @@ class RubyListener:
         except (OSError, RuntimeError, ValueError) as error:
             print(f"Ruby could not speak: {error}", flush=True)
         finally:
+            # An interrupted reply must not leave a sentence nobody will hear in the queue.
+            if upcoming is not None:
+                upcoming.cancel()
             with self._condition:
                 if reply.turn is not None and spoken:
                     if user and self._recorded_turn != reply.turn:
@@ -1083,6 +1100,7 @@ class RubyListener:
         print(f"Ruby pipeline: Vosk Indian English. {ear}.", flush=True)
         try:
             self._speaker = KokoroSpeaker(self._voice)
+            self._renderer.submit(self._speaker.render, "Ready.")
         except Exception as error:  # An unavailable output voice must not stop command recognition.
             print(f"Ruby's Kokoro voice is unavailable: {error}", flush=True)
         try:

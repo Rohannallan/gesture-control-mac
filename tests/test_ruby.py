@@ -983,9 +983,35 @@ class RubyLaunch(unittest.TestCase):
             listener.mute_for_dictation(False)
             self.assertIs(listener._play_reply(), thread.return_value)
             thread.return_value.start.assert_called_once()
-            thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
-        listener._speaker.speak.assert_called_once_with(text, listener._playback_cancel, listener._muted,
-                                                       on_start=mock.ANY)
+        # Play it with real threads: playback renders the next sentence on one.
+        thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+        # Every reply is now played sentence by sentence, each rendered ahead of time.
+        self.assertEqual(listener._speaker.speak.call_args_list, [
+            mock.call(sentence, listener._playback_cancel, listener._muted, on_start=mock.ANY,
+                      audio=listener._speaker.render.return_value)
+            for sentence in ("Yes, sir.", "Starting gesture control.")])
+
+    def test_next_sentence_is_rendered_while_the_current_one_plays(self):
+        listener = RubyListener()
+        second_rendered = Event()
+        played = []
+
+        class Speaker:
+            def render(self, text):
+                if text == "Want to try a pinch?":
+                    second_rendered.set()
+                return (text, 24000)
+
+            def speak(self, text, stop, muted, *, on_start=None, audio=None):
+                if text == "It is easy, sir.":
+                    second_rendered.wait(2)
+                played.append((text, audio, second_rendered.is_set()))
+                return True
+
+        listener._speaker = Speaker()
+        listener._speak(SpokenReply("It is easy, sir. Want to try a pinch?"), "", Event())
+        self.assertEqual(played, [("It is easy, sir.", ("It is easy, sir.", 24000), True),
+                                  ("Want to try a pinch?", ("Want to try a pinch?", 24000), True)])
 
     def test_ruby_ignores_ordinary_audio_while_playback_is_active(self):
         listener = RubyListener()
