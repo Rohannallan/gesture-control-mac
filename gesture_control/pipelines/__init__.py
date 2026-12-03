@@ -1,14 +1,6 @@
-"""Wake while Ruby's Terminal is closed.
-
-Commands are recognized by Vosk inside the Terminal. `pump` remains so older
-call sites do nothing: wake does not need a Cocoa run loop.
-"""
+"""Wake while Ruby's Terminal is closed. Commands are recognized by Vosk inside the Terminal."""
 
 from gesture_control.hearing import Hearing
-
-
-def pump(seconds=0.05):
-    del seconds
 
 
 def current():

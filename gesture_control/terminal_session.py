@@ -229,8 +229,7 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                                 stop_request = request
                     if asleep:
                         break
-                    from gesture_control.pipelines import pump
-                    pump()
+                    time.sleep(0.05)
         finally:
             if not status.exists() and _shell_alive(pid):
                 with commands.open("a", encoding="ascii") as stream:

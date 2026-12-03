@@ -722,9 +722,7 @@ class RubyListener:
             noted = datetime.now().astimezone()
             print(f"Ruby noted the time: {noted.strftime('%H:%M')}.", flush=True)
             self.speak(greeting(noted))
-        from gesture_control.pipelines import pump
         while True:
-            pump()
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.05)
                 if self.error:
@@ -859,9 +857,7 @@ class RubyListener:
         """Say goodbye and wait until that reply has been spoken."""
         self.speak("Goodbye, sir.")
         deadline = time.monotonic() + 8
-        from gesture_control.pipelines import pump
         while time.monotonic() < deadline:
-            pump()
             if self._quiet.wait(0.05):
                 return
 
