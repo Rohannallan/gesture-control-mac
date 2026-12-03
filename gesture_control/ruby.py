@@ -130,6 +130,8 @@ def _phrases():
         ("click", Command.CLICK_ON, Command.CLICK_OFF),
         ("drag", Command.DRAG_ON, Command.DRAG_OFF),
         ("the drag", Command.DRAG_ON, Command.DRAG_OFF),
+        ("drag mode", Command.DRAG_ON, Command.DRAG_OFF),
+        ("the drag mode", Command.DRAG_ON, Command.DRAG_OFF),
     ):
         phrases[f"turn on {target}"] = on
         phrases[f"turn {target} on"] = on
@@ -339,6 +341,10 @@ def accept_waveform(decoder, data):
         return False
 
 
+_CONTROL = r"(?:mouse|drag|clicking|click|gesture|two hand|both hands)"
+_TARGET = rf"(?:the |that |this )?{_CONTROL}\b"
+
+
 def correct_hearing(text):
     """Repair the words the recognizer consistently substitutes in a command.
 
@@ -357,7 +363,13 @@ def correct_hearing(text):
         fixed.append(word)
     if any(word in {"gesture", "control"} for word in fixed):
         fixed = ["start" if word in {"starred", "started"} else word for word in fixed]
-    return " ".join(fixed)
+    # Only in front of a control's name: "turn of the mouse control", "third of that
+    # drag mode", "killed the gesture control".
+    text = " ".join(fixed)
+    text = re.sub(rf"\b(?:turn of|turned off|third of)\b(?= {_TARGET})", "turn off", text)
+    text = re.sub(rf"\bturned on\b(?= {_TARGET})", "turn on", text)
+    text = re.sub(r"\bkilled\b(?= (?:the )?gesture (?:control|layer)\b)", "kill", text)
+    return re.sub(rf"\b(?:that|this) (?={_CONTROL}\b)", "the ", text)
 
 
 class HearingCorrections:
@@ -879,12 +891,12 @@ class RubyListener:
                 if question.startswith(prefix) and key in status:
                     speech = f"{title} is {status[key]}."
                     break
-        self._queue_speech(SpokenReply(speech, turn, True, label="STATUS"))
+        self._queue_speech(SpokenReply(speech, turn, label="STATUS"))
 
     def action_result(self, turn, outcome, text, state):
         """Queue a receipt with the state the controller actually reported."""
         label = f"RESULT {outcome} " + json.dumps(state, sort_keys=True)
-        self._queue_speech(SpokenReply(text, turn, True, label=label))
+        self._queue_speech(SpokenReply(text, turn, label=label))
 
     def interrupt(self):
         self._interrupt.set()
@@ -950,7 +962,7 @@ class RubyListener:
             if turn is None:
                 self.speak(text)
             else:
-                self._queue_speech(SpokenReply(text, turn, True, label="REPORT"))
+                self._queue_speech(SpokenReply(text, turn, label="REPORT"))
 
         try:
             result = latest_spoken_summary(recordings_dir)
@@ -1395,10 +1407,13 @@ class RubyListener:
         parser._awake_until = 0.0
         if not phrase or not (directed or now < self._conversation_until):
             return None
+        # Not said to her: a word or two is room noise unless it answers her question.
+        if (not directed and len(phrase.split()) < 3
+                and phrase not in _CONFIRM_WORDS and phrase not in _CANCEL_WORDS):
+            return None
         pending = self._pending
         self._cancel_turn()
         self._turn_text = text
-        self._conversation_until = now + _CONVERSATION_S
         _mark_timing(self._turn, "transcript", now)
         if phrase in _CANCEL_WORDS:
             if pending is not None:
@@ -1447,6 +1462,9 @@ class RubyListener:
                 speech += " Want me to switch?"
             self._queue_speech(SpokenReply(speech, self._turn, True, proposal))
             return None
+        # Only a conversation with her keeps the window open. A command needs no follow-up.
+        if directed:
+            self._conversation_until = now + _CONVERSATION_S
         self._pending_task = (self._turn, text, "quoted " + phrase if quoted else phrase,
                               directed, list(self._history),
                               self.gesture_status(), dict(self._preferences))
@@ -1474,7 +1492,7 @@ class RubyListener:
                     if (phrase.startswith("quoted ") or _NEGATION.search(phrase)
                             or _MENTION.search(phrase)):
                         return
-                    self._queue_speech(SpokenReply(sentence, early_turn, True))
+                    self._queue_speech(SpokenReply(sentence, early_turn, directed))
 
                 try:
                     answer = commands.reply(
@@ -1545,7 +1563,7 @@ class RubyListener:
                 else:
                     speech = f"Do you want me to {action.value}?"
                     proposal = (action, stamp)
-        self._queue_speech(SpokenReply(speech, turn, True, proposal, label))
+        self._queue_speech(SpokenReply(speech, turn, directed or proposal is not None, proposal, label))
 
     def _lesson_request(self, result, now, lesson):
         text = result.get("text", "")

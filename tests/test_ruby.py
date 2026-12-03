@@ -18,7 +18,7 @@ from datetime import datetime
 
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson, RubyAsleep,
-    RubyListener, SpokenReply, echoes_playback, exit_command, greeting, is_stop_phrase,
+    RubyListener, SpokenReply, correct_hearing, echoes_playback, exit_command, greeting, is_stop_phrase,
 )
 from gesture_control.vertical import SessionLaunch, Vertical
 from test_dual_pinch import _EditsOutput
@@ -536,6 +536,54 @@ class RubyLearning(unittest.TestCase):
         self.assertIs(exit_command("ruby i want you to stop gesture control now"), Command.STOP)
         self.assertIs(exit_command("okay goodbye ruby"), Command.SLEEP)
         self.assertIs(exit_command("goodbye"), Command.SLEEP)
+
+    def test_live_session_log_reaches_qwen_only_when_meant_for_her(self):
+        """The owner's session of 3 December 2026, 18:03: noise went to Qwen, mishearings did not run."""
+        from time import monotonic
+        listener = RubyListener()
+        state = {"gesture_layer": "running", "session_id": "test", "revision": 1}
+        listener.gesture_status = lambda: dict(state)
+        start = monotonic()
+        outcomes = []
+        for offset, heard in enumerate((
+                "honey", "return of the mouse control", "job", "the third last control of",
+                "ravi turn of the mouse control", "through the turn of the drag mode", "we turn on the drag mode",
+                "ruby turned off that drag mode", "ruby third of that drag mode", "ruby killed the gesture control")):
+            # Each line arrives just after the receipt for the line before it.
+            listener.action_result(listener._turn, "applied", "Done, sir.", state)
+            self.play(listener)
+            command = self.route(listener, correct_hearing(heard), start + offset)
+            asked = listener._pending_task is not None
+            listener._pending_task = None
+            outcomes.append(("qwen" if asked else command.command.name if isinstance(command, CommandRequest)
+                             else command.name if command else None))
+        self.assertEqual(outcomes, [None, None, None, None, "MOUSE_OFF", "DRAG_OFF", "DRAG_ON",
+                                    "DRAG_OFF", "DRAG_OFF", "STOP"])
+
+    def test_hearing_repairs_apply_only_before_a_control(self):
+        self.assertEqual(correct_hearing("ruby turned off that drag mode"), "ruby turn off the drag mode")
+        self.assertEqual(correct_hearing("ruby killed the gesture control"), "ruby kill the gesture control")
+        for ordinary in ("a third of the cake", "i turned off the light", "that was killed in the film",
+                         "is that right", "the turn of the century"):
+            self.assertEqual(correct_hearing(ordinary), ordinary)
+
+    def test_unaddressed_followups_need_her_reply_and_do_not_keep_the_window_open(self):
+        listener = RubyListener()
+        self.assertIsNone(self.route(listener, "ruby what are my options", 1))
+        listener._pending_task = None
+        listener._respond(listener._turn, "what are my options", True, listener.gesture_status(),
+                          {"say": "You can try one hand or both.", "label": "NONE"})
+        self.play(listener)
+        window = listener._conversation_until
+        self.assertIsNone(self.route(listener, "honey", 2))
+        self.assertIsNone(listener._pending_task)
+        self.assertIsNone(self.route(listener, "make it shorter", 3))
+        self.assertIsNotNone(listener._pending_task)
+        self.assertEqual(listener._conversation_until, window)
+        listener._respond(listener._turn, "make it shorter", False, listener.gesture_status(),
+                          {"say": "One hand or both.", "label": "NONE"})
+        self.play(listener)
+        self.assertEqual(listener._conversation_until, window)
 
     def test_preference_is_explicit_and_reloaded(self):
         listener = RubyListener()
