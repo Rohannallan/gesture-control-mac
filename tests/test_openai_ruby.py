@@ -65,9 +65,22 @@ class OpenAIRubyTest(unittest.TestCase):
         self.assertIs(body["stream"], True)
         self.assertEqual(body["reasoning"], {"effort": "low"})
         self.assertIn("Controller state", body["instructions"])
-        self.assertIn("DO line first", body["instructions"])
+        self.assertIn("The first line is the action", body["instructions"])
         self.assertEqual(body["input"][-1], {"role": "user", "content": "hello"})
         self.assertEqual(timeout, openai_ruby.REPLY_S)
+
+    def test_an_open_incident_reaches_the_conversation(self):
+        opener = Opener(stream_of("DO: NONE\n", "I'm here."))
+        incident = {"phase": "alert delivered", "noticed": "He asked me for help.", "reached": ["Ada"]}
+        OpenAIRuby("sk-test", opener).reply("who did you tell", status={"incident": incident, "secret": 1})
+        instructions = json.loads(opener.requests[0][0].data)["instructions"]
+        self.assertIn('"reached": ["Ada"]', instructions)
+        self.assertNotIn("secret", instructions)
+
+    def test_watch_and_the_medical_layer_are_labels(self):
+        for label in ("WATCH", "MEDICAL", "COMBINED"):
+            answer = OpenAIRuby("sk-test", Opener(stream_of(f"DO: {label}\n", "Shall I?"))).reply("x")
+            self.assertEqual(answer["label"], label)
 
     def test_an_unknown_label_is_not_acted_on(self):
         self.assertIsNone(OpenAIRuby("sk-test", Opener(stream_of("Sure.\nDO: OPEN_SAFARI"))).reply("x"))
@@ -97,12 +110,11 @@ class OpenAIRubyTest(unittest.TestCase):
                            return_value=mock.Mock(returncode=44, stdout="")):
             self.assertEqual(openai_ruby.api_key(), "")
 
-    def test_without_a_key_the_local_model_is_used(self):
+    def test_without_a_key_there_is_no_dialogue_model(self):
         with mock.patch("gesture_control.openai_ruby.api_key", return_value=""), \
-                mock.patch("gesture_control.qwen_commands.open_qwen_commands", return_value="qwen") as local, \
-                mock.patch("builtins.print"):
-            self.assertEqual(openai_ruby.open_dialogue_model(), "qwen")
-        local.assert_called_once()
+                mock.patch("builtins.print") as printed:
+            self.assertIsNone(openai_ruby.open_dialogue_model())
+        self.assertIn("README", str(printed.call_args))
         with mock.patch("gesture_control.openai_ruby.api_key", return_value="sk-test"), \
                 mock.patch("builtins.print"):
             self.assertIsInstance(openai_ruby.open_dialogue_model(), OpenAIRuby)

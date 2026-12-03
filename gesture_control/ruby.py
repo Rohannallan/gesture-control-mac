@@ -33,6 +33,7 @@ class Command(Enum):
     TWO_HAND_OFF = "deactivate two-hand mode"
     MEDICAL = "start the medical layer"
     COMBINED = "start combined mode"
+    WATCH = "keep an eye on you"  # the medical layer, beside gesture control when that is running
     OKAY = "i am okay"
     HELP = "i need help"
     CONFIRM = "send the alert"
@@ -97,6 +98,9 @@ def _phrases():
     for phrase in ("start combined mode", "start the combined mode", "watch me while i work",
                    "start gesture control and the medical layer", "open combined mode"):
         phrases[phrase] = Command.COMBINED
+    for phrase in ("keep an eye on me", "keep an eye out for me", "watch over me", "watch me",
+                   "look after me", "keep watch over me", "monitor me"):
+        phrases[phrase] = Command.WATCH
     for phrase in ("i am okay", "i m okay", "im okay", "i am fine", "i m fine"):
         phrases[phrase] = Command.OKAY
     for phrase in ("i need help", "i need assistance", "help me", "get help", "get me help",
@@ -155,8 +159,6 @@ _WAKE_WINDOW_S = 3.0
 _ATTENTION_S = 10.0
 _SPEECH_ECHO_S = 0.2
 _CONVERSATION_S = 15.0
-# The dialogue model is closed after this long without a conversation turn (local Qwen holds about 6 GB).
-MODEL_REST_S = 60.0
 _STATUS_AGE_S = 2.0
 _QUOTED = re.compile(r"""(?<!\w)(?:"[^"]+"|“[^”]+”|‘[^’]+’|'[^']+')(?!\w)""")
 _CONFIRM_WORDS = {"yes", "yes please", "yes do that", "do that", "go ahead", "yes go ahead",
@@ -169,7 +171,7 @@ _CANCEL_WORDS = {"no", "no thanks", "never mind", "nevermind", "cancel", "cancel
 _READS = {Command.STATUS, Command.REPORT}
 _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_OFF,
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
-            Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED}
+            Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -196,7 +198,7 @@ _STATUS_WORDS = {"what mode am i in", "what mode is active", "am i in two hand m
                  "is the camera on", "how many hands can you see", "how many hands are detected"}
 _HAND_ADVICE = re.compile(r"(?:would|with|is) (?:using )?(one hand|a single hand|single hand|two hands|both hands)"
                           r" (?:be )?(?:easier|calmer|better|simpler)(?: .*)?")
-_QWEN_CONTROL = {
+_MODEL_CONTROL = {
     "START": Command.START,
     "STOP": Command.STOP,
     "TWO_HAND_ON": Command.TWO_HAND_ON,
@@ -209,8 +211,13 @@ _QWEN_CONTROL = {
     "DRAG_OFF": Command.DRAG_OFF,
     "REPORT": Command.REPORT,
     "SLEEP": Command.SLEEP,
+    "MEDICAL": Command.MEDICAL,
+    "COMBINED": Command.COMBINED,
+    "WATCH": Command.WATCH,
 }
 _LESSON_WINDOW_S = 45.0
+# Actions that can begin with nothing running. Others need a session.
+_LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH}
 _NEGATION = re.compile(r"\b(?:not|never|don t|dont|don’t|can t|cannot|cant|won t|wont|do nothing)\b")
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
@@ -504,13 +511,12 @@ class PhraseLesson:
         return f'I heard "{phrase}". What should that do?'
 
     def assign(self, action):
-        """Remember the held sentence as this action, and keep it for the next training run."""
+        """Remember the held sentence as this action."""
         if self._pending is None:
             return None
         learned, _ = self._pending
         self._save(learned, action)
         self._pending = None
-        remember_example(learned, action)
         return f'Learned. "{learned}" means {action.value}.'
 
     def clear(self):
@@ -530,17 +536,6 @@ class PhraseLesson:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
         self.aliases = aliases
-
-
-def remember_example(phrase, action):
-    """Append one taught sentence to the command training set. Failure must not stop listening."""
-    root = Path.home() / "Library" / "Application Support" / "GestureLayer" / "ruby-intent" / "qwen-1.5b"
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        with (root / "commands.jsonl").open("a", encoding="utf-8") as commands:
-            commands.write(json.dumps({"text": phrase, "label": action.name}, ensure_ascii=False) + "\n")
-    except OSError as error:
-        print(f"Ruby could not store that sentence for training: {error}", flush=True)
 
 
 class CommandInterpreter:
@@ -718,9 +713,9 @@ class RubyListener:
             if command == Command.STOP:
                 self.speak("Gesture control is already off, sir.")
                 continue
-            if command in (Command.START, Command.TWO_HAND_ON, Command.MEDICAL, Command.COMBINED):
+            if command in (Command.START, Command.TWO_HAND_ON, Command.MEDICAL, Command.COMBINED, Command.WATCH):
                 vertical = Vertical.CONTROL
-                if command is Command.MEDICAL:
+                if command in (Command.MEDICAL, Command.WATCH):  # nothing else is running to sit beside
                     vertical = Vertical.MEDICAL
                 elif command is Command.COMBINED:
                     vertical = Vertical.COMBINED
@@ -1223,40 +1218,23 @@ class RubyListener:
         return None
 
     def _model_loop(self):
-        """Answer conversation turns with OpenAI, or the local Qwen model when no key is set up.
-
-        After MODEL_REST_S without a turn the model is closed. That gives back about 6 GB
-        when it is the local Qwen 3.5, and the next turn opens it again (about 5 s for Qwen).
-        A model that never started is not retried.
-        """
+        """Answer conversation turns with OpenAI. Without a key, Ruby keeps her exact phrases."""
         commands = None
         try:
             try:
                 commands = open_dialogue_model()
             except OSError:
                 commands = None
-            available = commands is not None
-            if not available:
+            if commands is None:
                 print("Ruby's dialogue model is unavailable. Exact phrases are ready.", flush=True)
             while not self._stop.is_set():
                 with self._condition:
-                    waiting = self._condition.wait_for(
-                        lambda: self._pending_task is not None or self._stop.is_set(), MODEL_REST_S)
+                    self._condition.wait_for(lambda: self._pending_task is not None or self._stop.is_set())
                     if self._stop.is_set():
                         break
-                    if not waiting:
-                        if commands is not None:
-                            commands.close()
-                            commands = None
-                        continue
                     task, self._pending_task = self._pending_task, None
                 turn, text, phrase, directed, history, status, preferences = task
                 _mark_timing(turn, "model_start")
-                if available and (commands is None or not commands.running()):
-                    try:
-                        commands = open_dialogue_model()
-                    except OSError:
-                        commands = None
                 def speak_early(sentence, early_turn=turn):
                     if (phrase.startswith("quoted ") or _NEGATION.search(phrase)
                             or _MENTION.search(phrase)):
@@ -1296,7 +1274,7 @@ class RubyListener:
                 if not rest:
                     return
                 speech = rest
-            action = _QWEN_CONTROL.get(answer["label"])
+            action = _MODEL_CONTROL.get(answer["label"])
             if answer["label"] == "STATUS":
                 self.speak_status(turn, phrase)
                 return
@@ -1322,10 +1300,13 @@ class RubyListener:
                     speech = "Say my name and tell me what to change."
                 elif stamp is None or stamp != controller_stamp(self.gesture_status()):
                     speech = "I can't verify the current controls. Try asking again."
-                elif stamp == ("idle",) and action not in {Command.START, Command.SLEEP}:
+                elif stamp == ("idle",) and action not in _LAUNCHES:
                     speech = "Gesture control is off."
                 else:
-                    speech = f"Do you want me to {action.value}?"
+                    # Her own offer is the question, so one yes carries it out. A reply that
+                    # asks nothing could sound like the change is done, so it gets the plain question.
+                    if not speech.rstrip().endswith("?"):
+                        speech = f"Do you want me to {action.value}?"
                     proposal = (action, stamp)
         self._queue_speech(SpokenReply(speech, turn, directed or proposal is not None, proposal, label))
 

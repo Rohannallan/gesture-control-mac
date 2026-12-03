@@ -60,6 +60,22 @@ class MedicalLayer(unittest.TestCase):
             self.assertIn("The medical layer is on, sir. The cursor stays still.",
                           Path(bridge, "replies").read_text())
 
+    def test_keep_an_eye_on_me_during_gesture_control_adds_the_medical_layer_beside_it(self):
+        for argv, reply in ((["--unified"], "Gesture control and the medical layer are on, sir."),
+                            (["--vertical", "medical"], "The medical layer is already on, sir.")):
+            with self.subTest(argv=argv), tempfile.TemporaryDirectory() as bridge:
+                commands = Path(bridge) / "commands"
+                commands.touch()
+
+                def send():
+                    with commands.open("a", encoding="ascii") as stream:
+                        stream.write(f"{Command.WATCH.name}\n")
+
+                run = run_v0(_pinch(), argv=[*argv, "--ruby-session", bridge], keys={4: send})
+                self.assertIn(reply, Path(bridge, "replies").read_text())
+                if argv == ["--unified"]:
+                    self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+
     def test_a_request_to_move_the_cursor_is_refused_in_the_medical_layer(self):
         with tempfile.TemporaryDirectory() as bridge:
             commands = Path(bridge) / "commands"

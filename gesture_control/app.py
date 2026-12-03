@@ -71,8 +71,9 @@ CONTACTS_PATH = Path(__file__).resolve().parent / "assist_contacts.json"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
-def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed):
-    return {
+def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
+                   incident=None):
+    status = {
         "session_id": session_id,
         "revision": revision,
         "updated_at": monotonic(),
@@ -85,6 +86,9 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
         "clicking": "on" if pipeline.clicking else "off",
         "drag": "on" if pipeline.drag else "off",
     }
+    if incident is not None:
+        status["incident"] = incident
+    return status
 
 
 def publish_gesture_status(folder, payload):
@@ -424,7 +428,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             revision += 1
             control_state = flags
         return gesture_status(pipeline, visible_hands, camera_active, vertical, ruby.folder.name,
-                              revision, events_allowed)
+                              revision, events_allowed, assist.summary())
 
     def cursor_locked():
         return args.observe or vertical is Vertical.MEDICAL
@@ -510,6 +514,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         print(line, flush=True)
                         ruby.reply(line)
                 continue
+            if command is Command.WATCH:  # beside gesture control, or the layer already watching
+                command = Command.MEDICAL if vertical is Vertical.MEDICAL else Command.COMBINED
             if command in (Command.MEDICAL, Command.COMBINED) or (
                     command is Command.START and vertical is not Vertical.CONTROL):
                 requested = {Command.MEDICAL: Vertical.MEDICAL, Command.COMBINED: Vertical.COMBINED,

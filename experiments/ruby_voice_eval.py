@@ -1,4 +1,7 @@
-"""Evaluate Ruby's router, local dialogue models, and recorded speech separately."""
+"""Evaluate Ruby's router, her OpenAI dialogue model, and recorded speech separately.
+
+The `model` check calls OpenAI and is billed: about $0.001 a case on gpt-6.2-sol.
+"""
 
 import argparse
 from collections import Counter
@@ -6,18 +9,27 @@ import json
 import math
 from pathlib import Path
 import re
-import select
-import sys
 from statistics import median
 import subprocess
-from threading import Event, Thread
-from unittest.mock import patch
+from threading import Event
 from time import monotonic, perf_counter
 import wave
 
-from experiments.ruby_conversation_data import CONTROLS, STATE
-from experiments.ruby_qwen_serve import classify
+from gesture_control.openai_ruby import MODEL, OpenAIRuby, api_key
 from gesture_control.ruby import Command, CommandInterpreter, RubyListener
+
+CONTROLS = {
+    "TWO_HAND_OFF": "switch to one hand",
+    "TWO_HAND_ON": "enable both hands",
+    "MOUSE_OFF": "turn off pointer control",
+    "MOUSE_ON": "turn on pointer control",
+    "CLICK_OFF": "disable clicking",
+    "CLICK_ON": "enable clicking",
+    "DRAG_OFF": "disable dragging",
+    "DRAG_ON": "enable dragging",
+}
+STATE = {"gesture_layer": "running", "vertical": "control", "camera": "active", "hands_detected": 2,
+         "interaction_mode": "two_hand", "mouse_control": "on", "clicking": "on", "drag": "off"}
 
 
 # These phrases are separate from the supervised data templates.
@@ -54,7 +66,7 @@ CANCEL = ("no", "no thanks", "never mind", "cancel", "forget it")
 
 # A small auditable smoke check. Word anchors are indicative and full responses are logged for review.
 MODEL_CASES = (
-    ("Ruby, what is 27 times 16? Show a quick way.", "NONE", ("432",), ()),
+    ("Ruby, what is 27 times 16? Show a quick way.", "NONE", (("432", "four hundred thirty-two", "four hundred and thirty-two"),), ()),
     ("Ruby, how is a two-hand mode different from two detected hands?", "NONE", ("mode", "detect"), ()),
     ("Ruby, check whether the pointer is currently enabled.", "STATUS", (), ()),
     ("Ruby, read back the latest session findings.", "REPORT", (), ()),
@@ -67,7 +79,7 @@ MODEL_CASES = (
     ("Ruby, make the line shorter.", "NONE", ("presentation",),
      ({"role": "user", "content": "Write a note saying tomorrow’s presentation starts at nine."},
       {"role": "assistant", "content": "SAY: Just a quick note that tomorrow's presentation begins at nine in the morning.\nDO: NONE"})),
-    ("Ruby, sorry, I meant 12 times 13.", "NONE", ("156",),
+    ("Ruby, sorry, I meant 12 times 13.", "NONE", (("156", "one hundred fifty-six", "one hundred and fifty-six"),),
      ({"role": "user", "content": "Can you calculate 11 times 13?"},
       {"role": "assistant", "content": "SAY: That's 143.\nDO: NONE"})),
     ("Ruby, could you take the pointer offline for this voiceover?", "MOUSE_OFF", (), ()),
@@ -101,7 +113,12 @@ AUDIO_LINES = (
 
 
 class Playback:
-    def speak(self, text, stop, muted, *, on_start=None):
+    """Kokoro's surface without audio: render a sentence, then play it."""
+
+    def render(self, text):
+        return None
+
+    def speak(self, text, stop, muted, *, on_start=None, audio=None):
         return not stop.is_set() and not muted.is_set()
 
 
@@ -134,7 +151,7 @@ def fresh_listener():
 
 def router():
     failures, groups = [], Counter()
-    for label, (action, *_rest) in CONTROLS.items():
+    for label, action in CONTROLS.items():
         for template in NEGATIVE_SCENARIOS:
             text = "ruby " + template.format(action=action)
             listener, _ = fresh_listener()
@@ -167,98 +184,29 @@ def stats(times):
             "p95": round(sorted(times)[math.ceil(len(times) * .95) - 1], 3)}
 
 
-def sample_replay(recording, stop, ready, samples):
-    """Time only gesture processing at 30 FPS, with recorded landmarks and no OS events."""
-    from gesture_control import replay
-    from gesture_control.pipeline import Pipeline
-
-    deadline = perf_counter()
-
-    class TimedPipeline(Pipeline):
-        def step(self, *args, **kwargs):
-            nonlocal deadline
-            if stop.is_set():
-                return super().step(*args, **kwargs)
-            stop.wait(max(0, deadline - perf_counter()))
-            start = perf_counter()
-            value = super().step(*args, **kwargs)
-            samples.append((perf_counter() - start) * 1000)
-            deadline = start + 1 / 30
-            return value
-
-    with patch.object(replay, "Pipeline", TimedPipeline):
-        ready.set()
-        while not stop.is_set():
-            replay.replay(recording)
-
-
-def replay_worker(recording_path):
-    from gesture_control.recording import load as load_recording
-
-    recording = load_recording(recording_path)
-    if not recording.events:
-        raise ValueError("supply a recording with landmark frames")
-    stop, ready = Event(), Event()
-    samples = []
-    thread = Thread(target=sample_replay, args=(recording, stop, ready, samples))
-    thread.start()
-    try:
-        if not ready.wait(3):
-            raise RuntimeError("gesture replay did not start")
-        print("ready", flush=True)
-        sys.stdin.readline()
-    finally:
-        stop.set()
-        thread.join()
-    print(json.dumps({"frames": len(samples), **stats(samples)} if samples else None))
-
-
-def measure_replay(recording, task):
-    python = Path(__file__).resolve().parent.parent / ".venv" / "bin" / "python"
-    with subprocess.Popen([str(python), "-B", "-m", "experiments.ruby_voice_eval",
-                           "replay-worker", str(recording)], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True) as worker:
-        try:
-            if not select.select([worker.stdout], [], [], 8)[0] or worker.stdout.readline().strip() != "ready":
-                raise RuntimeError("gesture replay process did not start")
-            task()
-        finally:
-            try:
-                result, _ = worker.communicate("stop\n", timeout=12)
-            except subprocess.TimeoutExpired:
-                worker.kill()
-                worker.wait()
-                raise
-    if worker.returncode:
-        raise RuntimeError(f"gesture replay process exited with status {worker.returncode}")
-    return json.loads(result)
-
 def evaluate_model(args):
-    from mlx_lm import load
-
-    model, tokenizer = load(str(args.model), adapter_path=str(args.adapter) if args.adapter else None)
-    classify(model, tokenizer, "Ruby, hello.")
-    if args.replay:
-        baseline = measure_replay(args.replay, lambda: Event().wait(6))
-        result = {}
-        during = measure_replay(args.replay, lambda: result.update(score_model(model, tokenizer)))
-        result["replay_ms"] = {"baseline": baseline, "during_model": during}
-    else:
-        result = score_model(model, tokenizer)
-    print(json.dumps(result))
+    key = api_key()
+    if not key:
+        print("No OpenAI key is set up. See Ruby setup in README.md.")
+        return 1
+    print(json.dumps(score_model(OpenAIRuby(key, model=args.model))))
+    return 0
 
 
-def score_model(model, tokenizer):
+def score_model(dialogue):
     times, first_times = [], []
     scores = Counter()
     for number, (prompt, expected, anchors, history) in enumerate(MODEL_CASES, 1):
         start = perf_counter()
         first = []
-        speech, label = classify(model, tokenizer, prompt, history, STATE,
-                                 first_token=lambda: first.append(perf_counter() - start))
+        answer = dialogue.reply(prompt, history, STATE,
+                                on_sentence=lambda _sentence: first.append(perf_counter() - start))
+        speech, label = (answer["say"], answer["label"]) if answer else ("", "NONE")
         times.append(perf_counter() - start)
         first_times.extend(first)
-        found = all(anchor in speech.casefold() for anchor in anchors)
+        # An anchor is a word, or a tuple of ways to say it (Ruby says numbers aloud as words).
+        found = all(any(way in speech.casefold() for way in ((anchor,) if isinstance(anchor, str) else anchor))
+                    for anchor in anchors)
         scores.update(valid=bool(speech), label=label == expected, anchors_checked=bool(anchors),
                       anchors_matched=bool(anchors) and bool(speech) and found,
                       false_mutations=expected == "NONE" and label in Command.__members__
@@ -266,7 +214,7 @@ def score_model(model, tokenizer):
         print(json.dumps({"case": number, "expected": expected, "label": label, "speech": speech,
                           "anchors_match": found, "generate_s": round(times[-1], 3)}, ensure_ascii=False))
     return {"cases": len(MODEL_CASES), **scores, "utterance_s": stats(times),
-            "first_token_s": stats(first_times) if first_times else None}
+            "first_sentence_s": stats(first_times) if first_times else None}
 
 
 def tokens(text):
@@ -360,12 +308,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="check", required=True)
     sub.add_parser("router")
-    replay = sub.add_parser("replay-worker", help=argparse.SUPPRESS)
-    replay.add_argument("recording", type=Path)
-    model = sub.add_parser("model")
-    model.add_argument("model", type=Path)
-    model.add_argument("--adapter", type=Path)
-    model.add_argument("--replay", type=Path, help="time gesture processing on a local landmark recording")
+    model = sub.add_parser("model", help="score Ruby's OpenAI replies (billed)")
+    model.add_argument("--model", default=MODEL, help="an OpenAI model id, such as gpt-6-luna")
     audio = sub.add_parser("make-audio")
     audio.add_argument("directory", type=Path)
     audio.add_argument("--voices", nargs="+", default=["Samantha"])
@@ -385,8 +329,6 @@ def main():
         return router()
     if args.check == "model":
         return evaluate_model(args)
-    if args.check == "replay-worker":
-        return replay_worker(args.recording)
     if args.check == "make-audio":
         return audio_fixtures(args)
     if bool(args.whisper) != bool(args.weights):

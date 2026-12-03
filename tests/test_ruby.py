@@ -3,7 +3,6 @@
 import json
 import os
 import shlex
-import sys
 import tempfile
 import threading
 import time
@@ -30,7 +29,7 @@ from gesture_control.terminal_session import SessionCommands
 
 class SpokenIntent(unittest.TestCase):
     def test_reply_parses_a_sentence_and_a_label(self):
-        from experiments.ruby_qwen_serve import parse_reply
+        from gesture_control.openai_ruby import parse_reply
         from gesture_control.ruby import describe_status
         self.assertEqual(parse_reply("SAY: Mouse control is on, sir.\nDO: MOUSE_ON"),
                          ("Mouse control is on, sir.", "MOUSE_ON"))
@@ -112,6 +111,8 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, close the medical layer", Command.STOP),
             ("Ruby, start combined mode", Command.COMBINED),
             ("Ruby, watch me while I work", Command.COMBINED),
+            ("Ruby, keep an eye on me", Command.WATCH),
+            ("Ruby, watch over me", Command.WATCH),
         ):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
@@ -225,7 +226,7 @@ class RubyLearning(unittest.TestCase):
 
     def test_explicit_phrase_lesson_survives_restart(self):
         listener = RubyListener()
-        with tempfile.TemporaryDirectory() as folder, mock.patch("gesture_control.ruby.remember_example") as remember:
+        with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "learned.json"
             lesson = PhraseLesson(path)
             self.assertIsNone(self.route(listener, "ruby learn the phrase fire up hand tracking", 1, lesson=lesson))
@@ -234,7 +235,6 @@ class RubyLearning(unittest.TestCase):
 
             self.assertIsNone(self.route(listener, "ruby teach start gesture control", 2, lesson=lesson))
             self.assertEqual(json.loads(path.read_text()), {"fire up hand tracking": "START"})
-            remember.assert_called_once_with("fire up hand tracking", Command.START)
             lesson = PhraseLesson(path)
             self.assertEqual(self.route(listener, "fire up hand tracking ruby", 3, lesson=lesson).command,
                              Command.START)
@@ -267,13 +267,12 @@ class RubyLearning(unittest.TestCase):
 
     def test_conversation_is_not_stored_as_a_command(self):
         listener = RubyListener()
-        listener._qwen = mock.Mock()
         parser = CommandInterpreter(session=True)
         lesson = mock.Mock(aliases={})
         lesson.pending.return_value = None
         overheard = self._result("i will turn the mouse on later")
         self.assertIsNone(listener._command_from_transcript(overheard, 1, lesson, parser))
-        listener._qwen.classify.assert_not_called()
+        self.assertIsNone(listener._pending_task)  # not handed to the dialogue model
         lesson.note.assert_not_called()
 
     def test_ordinary_dialogue_never_starts_a_phrase_lesson(self):
@@ -296,6 +295,15 @@ class RubyLearning(unittest.TestCase):
             request = self.route(listener, "yes do that", 2)
         self.assertEqual(request, CommandRequest(Command.START, listener._turn, ("idle",)))
 
+    def test_one_yes_to_her_own_offer_keeps_an_eye_on_him_with_nothing_running(self):
+        listener = RubyListener()
+        self.assertIsNone(self.route(listener, "ruby i feel a bit dizzy", 1))
+        listener._respond(listener._turn, "i feel a bit dizzy", True, listener.gesture_status(),
+                          {"say": "Sit down for a moment. Shall I keep an eye on you?", "label": "WATCH"})
+        self.assertEqual(self.play(listener).text, "Sit down for a moment. Shall I keep an eye on you?")
+        self.assertEqual(self.route(listener, "yes", 2),
+                         CommandRequest(Command.WATCH, listener._turn, ("idle",)))
+
     def test_everyday_yes_confirms_an_offer(self):
         for answer in ("yeah", "sure ruby", "okay", "yes sir", "do it", "yep go ahead"):
             listener = RubyListener()
@@ -306,8 +314,8 @@ class RubyLearning(unittest.TestCase):
             request = self.route(listener, answer, 2)
             self.assertEqual(request, CommandRequest(Command.START, listener._turn, ("idle",)), answer)
 
-    def test_qwen35_does_not_see_controller_receipts_as_labels(self):
-        from gesture_control.qwen35_ruby import spoken_history
+    def test_the_model_does_not_see_controller_receipts_as_labels(self):
+        from gesture_control.openai_ruby import spoken_history
         history = [{"role": "user", "content": "ruby two hands please"},
                    {"role": "assistant", "content": "Do you want me to activate two-hand mode?"},
                    {"role": "user", "content": "yes"},
@@ -429,7 +437,7 @@ class RubyLearning(unittest.TestCase):
         self.assertIs(exit_command("okay goodbye ruby"), Command.SLEEP)
         self.assertIs(exit_command("goodbye"), Command.SLEEP)
 
-    def test_live_session_log_reaches_qwen_only_when_meant_for_her(self):
+    def test_live_session_log_reaches_the_model_only_when_meant_for_her(self):
         """The owner's session of 3 December 2026, 18:03: noise went to Qwen, mishearings did not run."""
         from time import monotonic
         listener = RubyListener()
@@ -447,7 +455,7 @@ class RubyLearning(unittest.TestCase):
             command = self.route(listener, correct_hearing(heard), start + offset)
             asked = listener._pending_task is not None
             listener._pending_task = None
-            outcomes.append(("qwen" if asked else command.command.name if isinstance(command, CommandRequest)
+            outcomes.append(("model" if asked else command.command.name if isinstance(command, CommandRequest)
                              else command.name if command else None))
         self.assertEqual(outcomes, [None, None, None, None, "MOUSE_OFF", "DRAG_OFF", "DRAG_ON",
                                     "DRAG_OFF", "DRAG_OFF", "STOP"])
@@ -502,8 +510,8 @@ class RubyLearning(unittest.TestCase):
                 self.assertEqual(reloaded._preferences,
                                  {"name": "Rohan", "no_honorific": False, "brief": True})
 
-    def test_qwen35_speaks_early_only_after_saying_nothing_changes(self):
-        from gesture_control.qwen35_ruby import early_sentence, reply_parts
+    def test_ruby_speaks_early_only_after_saying_nothing_changes(self):
+        from gesture_control.openai_ruby import early_sentence, reply_parts
         self.assertEqual(early_sentence("DO: NONE\nSure, sir. Drag holds a pinch."), "Sure, sir.")
         self.assertEqual(early_sentence("DO: NONE\nSAY: Sure, sir. More"), "Sure, sir.")
         for unsafe in ("DO: TWO_HAND_ON\nSwitching to both hands now.", "Switching now.\nDO: TWO_HAND_ON",
@@ -513,57 +521,6 @@ class RubyLearning(unittest.TestCase):
                          ("I can switch to both hands.", "TWO_HAND_ON"))
         self.assertEqual(reply_parts("DO: NONE\nDrag holds a pinch."), ("Drag holds a pinch.", "NONE"))
         self.assertEqual(reply_parts("Drag holds a pinch.\nDO: DRAG_ON"), ("Drag holds a pinch.", "DRAG_ON"))
-
-    def test_qwen_process_round_trip(self):
-        from gesture_control.qwen_commands import QwenCommands
-
-        with tempfile.TemporaryDirectory() as folder:
-            script = Path(folder) / "serve.py"
-            script.write_text(
-                "import json,sys\n"
-                "print('ready', flush=True)\n"
-                "for line in sys.stdin:\n"
-                "    text = json.loads(line)['text']\n"
-                "    label = 'TWO_HAND_ON' if 'both' in text else 'NONE'\n"
-                "    print(json.dumps({'label': label}), flush=True)\n",
-                encoding="utf-8",
-            )
-            commands = QwenCommands(sys.executable, script, folder)
-            self.assertTrue(commands.start())
-            try:
-                self.assertEqual(commands.classify("give me both hands ruby"), "TWO_HAND_ON")
-                self.assertEqual(commands.classify("hello"), "NONE")
-            finally:
-                commands.close()
-
-
-    def test_qwen_reply_written_with_its_first_sentence_is_read_at_once(self):
-        from time import monotonic
-        from gesture_control.qwen_commands import QwenCommands
-
-        with tempfile.TemporaryDirectory() as folder:
-            script = Path(folder) / "serve.py"
-            script.write_text(
-                "import json,sys\n"
-                "print('ready', flush=True)\n"
-                "for line in sys.stdin:\n"
-                "    sys.stdout.write(json.dumps({'sentence': 'Sure, sir.'}) + '\\n'\n"
-                "                     + json.dumps({'say': 'Sure, sir.', 'label': 'NONE'}) + '\\n')\n"
-                "    sys.stdout.flush()\n",
-                encoding="utf-8",
-            )
-            commands = QwenCommands(sys.executable, script, folder)
-            self.assertTrue(commands.start())
-            try:
-                heard = []
-                started = monotonic()
-                answer = commands.reply("hello", on_sentence=heard.append)
-                self.assertLess(monotonic() - started, 5)
-                self.assertEqual(answer, {"say": "Sure, sir.", "label": "NONE", "spoken": "Sure, sir."})
-                self.assertEqual(heard, ["Sure, sir."])
-                self.assertTrue(commands.running())
-            finally:
-                commands.close()
 
 class RubyLaunch(unittest.TestCase):
     def test_ruby_starts_a_separate_terminal_with_automatic_analysis(self):
@@ -619,6 +576,14 @@ class RubyLaunch(unittest.TestCase):
         voice = RubyListener()
         voice._ready.set()
         voice._commands.append(Command.MEDICAL)
+        with mock.patch("builtins.print"):
+            self.assertFalse(voice.wait_for_start())
+        self.assertEqual(voice.launch, SessionLaunch(Vertical.MEDICAL, False))
+
+    def test_keep_an_eye_on_me_with_nothing_running_opens_the_medical_layer(self):
+        voice = RubyListener()
+        voice._ready.set()
+        voice._commands.append(CommandRequest(Command.WATCH, 1))
         with mock.patch("builtins.print"):
             self.assertFalse(voice.wait_for_start())
         self.assertEqual(voice.launch, SessionLaunch(Vertical.MEDICAL, False))
@@ -1032,65 +997,25 @@ class RubyLaunch(unittest.TestCase):
         self.assertFalse(voice._muted.is_set())
 
 
-class DialogueModelRests(unittest.TestCase):
-    """Qwen holds about 6 GB, so it is closed between conversations and loaded for the next."""
-
-    def _run(self, listener, opened):
-        self.enterContext(mock.patch("gesture_control.ruby.open_dialogue_model", side_effect=opened))
-        self.enterContext(mock.patch("gesture_control.ruby.MODEL_REST_S", 0.1))
-        worker = threading.Thread(target=listener._model_loop, daemon=True)
-        worker.start()
-        return worker
-
-    def _ask(self, listener, turn):
-        with listener._condition:
-            listener._turn = turn
-            listener._pending_task = (turn, "how are you", "how are you", True, [], {}, {})
-            listener._condition.notify_all()
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            with listener._condition:
-                if listener._finished_task is not None:
-                    finished, listener._finished_task = listener._finished_task, None
-                    return finished[-1]
-            time.sleep(0.01)
-        return None
-
-    def _model(self):
-        model = mock.Mock()
-        model.running.return_value = True
-        model.reply.return_value = {"say": "I'm well.", "label": "NONE"}
-        return model
-
-    def test_qwen_is_closed_when_idle_and_loaded_again_for_the_next_turn(self):
+class DialogueModel(unittest.TestCase):
+    def test_without_a_dialogue_model_ruby_keeps_her_exact_phrases(self):
         listener = RubyListener()
-        first, second = self._model(), self._model()
-        worker = self._run(listener, [first, second])
-        try:
-            self.assertEqual(self._ask(listener, 1)["say"], "I'm well.")
-            time.sleep(0.3)
-            first.close.assert_called_once()
-            self.assertEqual(self._ask(listener, 2)["say"], "I'm well.")
-            second.reply.assert_called_once()
-        finally:
+        opened = mock.Mock(return_value=None)
+        with mock.patch("gesture_control.ruby.open_dialogue_model", opened), mock.patch("builtins.print"):
+            worker = threading.Thread(target=listener._model_loop, daemon=True)
+            worker.start()
+            with listener._condition:
+                listener._turn = 1
+                listener._pending_task = (1, "how are you", "how are you", True, [], {}, {})
+                listener._condition.notify_all()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and listener._finished_task is None:
+                time.sleep(0.01)
             listener._stop.set()
             with listener._condition:
                 listener._condition.notify_all()
             worker.join(2)
-        second.close.assert_called_once()
-
-    def test_a_model_that_never_started_is_not_retried(self):
-        listener = RubyListener()
-        opened = mock.Mock(return_value=None)
-        with mock.patch("builtins.print"):
-            worker = self._run(listener, opened)
-            try:
-                self.assertIsNone(self._ask(listener, 1))
-            finally:
-                listener._stop.set()
-                with listener._condition:
-                    listener._condition.notify_all()
-                worker.join(2)
+        self.assertEqual(listener._finished_task[-1], None)
         opened.assert_called_once()
 
 

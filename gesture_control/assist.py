@@ -118,14 +118,20 @@ def follow_up_message(name):
     ])
 
 
+_POSE_NOTICED = {
+    "collapse": "His chin stayed down and his hands stayed still.",
+    "shaking": "Both of his hands kept moving fast.",
+    "arms": "Both of his arms stayed up.",
+    "lean": "His shoulders stayed tilted.",
+}
+# The phases of an incident, as Ruby's conversation is told them.
+_PHASE_WORDS = {"checkin": "asking if he is okay", "help": "getting him help",
+                "sending": "sending the alert", "opened": "alert delivered"}
+
+
 def what_ruby_noticed(drill, reason):
     """The reason for the note, in ordinary words. No measurements."""
-    pose = {
-        "collapse": "His chin stayed down and his hands stayed still.",
-        "shaking": "Both of his hands kept moving fast.",
-        "arms": "Both of his arms stayed up.",
-        "lean": "His shoulders stayed tilted.",
-    }.get(drill)
+    pose = _POSE_NOTICED.get(drill)
     if reason == "asked" and pose is None:
         sentences = ["He asked me for help."]
     elif reason == "asked":
@@ -203,6 +209,24 @@ class SandboxAssist:
         self._followed = False
         self._wants_follow_up = False
         self._sending_follow_up = False
+
+    def summary(self):
+        """The open incident, for Ruby's conversation: where it stands, what she noticed, who has it.
+
+        None when nothing is open. Only the alert's own reports name who was reached.
+        """
+        if self.phase == "idle":
+            return None
+        if self.phase == "checkin":
+            noticed = _POSE_NOTICED.get(self.drill, "")
+        else:
+            noticed = what_ruby_noticed(self.drill, self._reason)
+        incident = {"phase": ("telling his contacts he is okay" if self._sending_follow_up
+                              else _PHASE_WORDS[self.phase]),
+                    "noticed": noticed}
+        if self._reached:
+            incident["reached"] = list(self._reached)
+        return incident
 
     def prepare(self):
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""

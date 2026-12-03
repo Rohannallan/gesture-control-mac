@@ -4,11 +4,14 @@ This is the only part of GestureLayer that uses the network. It is asked only fo
 conversation turn: Ruby's words reach it after the wake word, exact commands, the
 lessons and the yes/no answers have all been handled on the Mac. It is sent the
 personality, the controller state, her preferences, the last ten turns and the new
-words. Audio, camera frames, the medical layer and emergency notes never go through it.
+words. The controller state includes an open incident, so she can explain it and stay with
+him: where the alert stands, what the medical layer noticed in words, and who was reached.
+Audio, camera frames and measurements never go through it, and the medical layer and its
+alerts never wait for it.
 
-The reply contract is Qwen 3.5's: the DO line first, then the speech, and the first
-sentence is spoken early only after `DO: NONE`. The controller still confirms and runs
-the label. Without a key, or without a connection, Ruby keeps her exact phrases.
+The model writes its DO line first, then the speech, and the first sentence is spoken
+early only after `DO: NONE`. The controller still confirms and runs the label. Without a
+key, or without a connection, Ruby keeps her exact phrases.
 
 The key is read from OPENAI_API_KEY, or from the macOS Keychain item named
 KEYCHAIN_SERVICE. Responses are not stored by OpenAI (`store: false`).
@@ -16,12 +19,11 @@ KEYCHAIN_SERVICE. Responses are not stored by OpenAI (`store: false`).
 
 import json
 import os
+import re
 import subprocess
 import urllib.error
 import urllib.request
-
-from experiments.ruby_qwen_serve import LABELS, model_messages
-from gesture_control.qwen35_ruby import ORDER, early_sentence, reply_parts, spoken_history
+from pathlib import Path
 
 MODEL = "gpt-6.2-sol"
 URL = "https://api.openai.com/v1/responses"
@@ -30,7 +32,119 @@ KEYCHAIN_SERVICE = "GestureLayer Ruby OpenAI"
 EFFORT = "low"
 # Reasoning tokens count against this, so it is far above a spoken reply.
 MAX_OUTPUT_TOKENS = 2000
-REPLY_S = 18.0  # the same wait Ruby gave Qwen for a whole reply
+REPLY_S = 18.0  # the longest wait for a whole reply
+PERSONALITY = Path(__file__).resolve().parent.parent / "Ruby training" / "personality.txt"
+
+# Used only when Ruby training/personality.txt cannot be read.
+INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak naturally and briefly, "
+               "call him sir, and never invent system state or say a change has already happened.")
+LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
+          "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "COMBINED", "WATCH", "REPORT", "STATUS",
+          "SLEEP", "NONE")
+# How a reply is written. It follows the personality on every turn, so editing the
+# personality cannot break it. The DO line comes first: nothing is spoken early that
+# the controller would then contradict.
+PROTOCOL = """
+
+How to write each reply. The first line is the action, on its own: DO: followed by one label.
+Write DO: NONE when nothing should change. Then write what you say, which is read aloud.
+Choose a label for a change he is asking for now, or for one you are offering him because it
+is in his interest. End what you say with that offer as one short question, such as "Shall I
+keep an eye on you?". His yes carries it out, so never ask again or say it is already done.
+START starts gesture control. STOP stops it. TWO_HAND_ON and TWO_HAND_OFF switch two-hand mode.
+MOUSE_ON, MOUSE_OFF, CLICK_ON, CLICK_OFF, DRAG_ON and DRAG_OFF switch those controls.
+MEDICAL starts the medical layer on its own. COMBINED starts gesture control and the medical layer together.
+WATCH is for when he wants you to keep an eye on him: the controller starts the medical layer,
+beside gesture control when that is running.
+STATUS reads him the current state. REPORT reads him the analysis of his latest session.
+SLEEP ends the conversation and sends you back to listening for your name."""
+_STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
+               "mouse_control", "clicking", "drag", "incident"}
+
+
+def model_messages(text, history=(), status=None, preferences=None):
+    """Her personality and the controller state as instructions, then the last ten turns."""
+    try:
+        instruction = PERSONALITY.read_text(encoding="utf-8").strip()
+    except OSError:
+        instruction = ""
+    instruction = instruction or INSTRUCTION
+    state = {key: value for key, value in (status or {}).items() if key in _STATE_KEYS}
+    if state:
+        instruction += "\nController state: " + json.dumps(state, sort_keys=True)
+    if preferences:
+        instruction += "\nUser preferences: " + json.dumps(preferences, sort_keys=True)
+    return [{"role": "system", "content": instruction}, *list(history)[-10:],
+            {"role": "user", "content": text}]
+
+
+def spoken_history(history):
+    """Past turns in the order the model is asked to answer in: the DO line first.
+
+    Controller receipts (`DO: RESULT ...`) are dropped; they are not labels.
+    """
+    cleaned = []
+    for turn in history:
+        if turn.get("role") == "assistant":
+            speech, _, label = turn.get("content", "").partition("\nDO: ")
+            if not label or label.startswith("RESULT "):
+                label = "NONE"
+            turn = {**turn, "content": f"DO: {label}\n{speech}"}
+        cleaned.append(turn)
+    return cleaned
+
+
+def parse_reply(text):
+    """Ordinary speech, plus one optional last line `DO: LABEL` when a control should change."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines or (len(lines) == 1 and lines[0] in LABELS):
+        return "", "NONE"
+    label = "NONE"
+    if lines[-1].startswith("DO:"):
+        candidate = lines[-1][3:].strip()
+        if candidate not in LABELS:
+            return "", "NONE"
+        label = candidate
+        lines = lines[:-1]
+    if any(line.startswith("DO:") for line in lines):
+        return "", "NONE"
+    speech = []
+    for line in lines:
+        if line.startswith("SAY:"):
+            line = line[4:].strip()
+        if line:
+            speech.append(line)
+    say = " ".join(" ".join(speech).split())
+    if not say:
+        return "", "NONE"
+    return say, label
+
+
+def _plain(text):
+    return re.sub(r"<think>.*?</think>", " ", text or "", flags=re.DOTALL)
+
+
+def early_sentence(text):
+    """The first spoken sentence, only after the reply has said that nothing changes."""
+    plain = _plain(text).lstrip()
+    first, newline, rest = plain.partition("\n")
+    if not newline or first.replace(" ", "") != "DO:NONE":
+        return ""
+    rest = rest.split("DO:", 1)[0].strip()
+    rest = " ".join(rest.removeprefix("SAY:").split())
+    for mark in (".", "?", "!"):
+        at = rest.find(mark)
+        if at >= 0:
+            return rest[:at + 1]
+    return ""
+
+
+def reply_parts(text):
+    """(speech, label) from a reply that may put its DO line first or last."""
+    lines = [line.strip() for line in _plain(text).splitlines() if line.strip()]
+    if lines and lines[0].startswith("DO:"):
+        lines = lines[1:] + lines[:1]
+    return parse_reply("\n".join(lines))
 
 
 def api_key():
@@ -48,10 +162,11 @@ def api_key():
 
 
 class OpenAIRuby:
-    """Same surface as QwenCommands: start, running, reply, close."""
+    """Ruby's dialogue model: start, running, reply, close."""
 
-    def __init__(self, key, opener=urllib.request.urlopen):
+    def __init__(self, key, opener=urllib.request.urlopen, model=MODEL):
         self._key = key
+        self._model = model
         self._open = opener
         self._closed = False
 
@@ -69,8 +184,8 @@ class OpenAIRuby:
         del turn
         messages = model_messages(text, spoken_history(history or ()), status, preferences)
         body = {
-            "model": MODEL,
-            "instructions": messages[0]["content"] + ORDER,
+            "model": self._model,
+            "instructions": messages[0]["content"] + PROTOCOL,
             "input": messages[1:],
             "stream": True,
             "store": False,
@@ -135,12 +250,10 @@ def _events(stream):
 
 
 def open_dialogue_model():
-    """OpenAI when a key is set up; otherwise the local Qwen model, as before."""
+    """OpenAI when a key is set up, or None: Ruby then keeps her exact phrases."""
     key = api_key()
-    if key:
-        print(f"Ruby's conversation: OpenAI {MODEL}.", flush=True)
-        return OpenAIRuby(key)
-    from gesture_control.qwen_commands import open_qwen_commands
-
-    print("No OpenAI key is set up. Ruby's conversation uses the local Qwen model.", flush=True)
-    return open_qwen_commands()
+    if not key:
+        print("No OpenAI key is set up. See Ruby setup in README.md.", flush=True)
+        return None
+    print(f"Ruby's conversation: OpenAI {MODEL}.", flush=True)
+    return OpenAIRuby(key)

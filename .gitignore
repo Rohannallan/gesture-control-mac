@@ -1,9 +1,6 @@
 .venv/
 .venv-moshi/
-.venv-qwen35/
 .venv-ear/
-models/qwen35-sft/
-models/qwen35-adapter/
 __pycache__/
 models/*.task
 models/kokoro/

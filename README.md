@@ -266,6 +266,7 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Return to V2 | “Ruby, deactivate two-hand mode” or “Ruby, cut off two hands access” |
 | Medical layer | “Ruby, start the medical layer” or “Ruby, open the lab”. The camera comes on, the cursor stays still, and the preview marks wrists, knuckles, fingertips, nose, chin, and the shoulders, arms, hips and legs when the pose model is present. Ruby names each region and tells you if you should move closer, back, or toward the middle. |
 | Control and medical together | “Ruby, start combined mode” or “Ruby, watch me while I work” |
+| Keep an eye on you | “Ruby, keep an eye on me” or “Ruby, watch over me”. With nothing running she opens the medical layer; during gesture control she adds the medical layer beside it (combined mode). In conversation she can offer the same when you sound tired or unwell. |
 | Hear session analysis | “Ruby, give me the analysis” or “How did my last session go, Ruby?” |
 | Lab assist | In the lab, after Ruby has named your hand: hold your chin down with both hands still, or shake both hands. She asks if you need help. Staying in the pose, leaving the picture, or “Ruby, I need help” hands her note to the sender agent. The agent delivers it on WhatsApp, then email, then text message, one contact at a time, and tells her who received it. A voice call and a call to 112 are skills on that same agent, disarmed until a later phase. “Ruby, I am okay” before the note goes out stops the contacts who have not been reached. After it has gone out, she tells those contacts that you are okay. |
 
@@ -335,9 +336,10 @@ security add-generic-password -s "GestureLayer Ruby OpenAI" -a ruby -w
 
 `OPENAI_API_KEY` in the environment is used instead when it is set. Only the text of a
 conversation turn is sent, with her personality, the controller state, your preferences and
-the last ten turns; OpenAI is asked not to store it. Exact commands, the wake word, the
-medical layer and emergency alerts never use it. Without a key Ruby falls back to the local
-Qwen model; without a connection she keeps her exact phrases.
+the last ten turns; OpenAI is asked not to store it. During an alert the controller state
+also says, in words, what she noticed and who was reached, so she can explain it to you. Exact
+commands, the wake word, the medical layer and emergency alerts never wait for it. Without a key or a connection she keeps her
+exact phrases.
 While her Terminal is closed, openWakeWord listens for the wake phrase, and Whisper, loaded only
 for that check, confirms the words. Train the wake model with
 `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.

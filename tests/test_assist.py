@@ -79,6 +79,22 @@ class Scene(unittest.TestCase):
             log = Path(folder, "log", "sandbox.jsonl").read_text(encoding="utf-8")
             self.assertIn('"sandbox": true', log)
 
+    def test_ruby_s_conversation_is_told_where_an_incident_stands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, _sender = _box(folder, [{"name": "Ada", "whatsapp": "+91 98 000", "email": ""}])
+            self.assertIsNone(box.summary())
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertEqual(box.summary(), {"phase": "asking if he is okay",
+                                             "noticed": "His chin stayed down and his hands stayed still."})
+            box.answer("help", COLLAPSE_HOLD_S + 1)
+            self.assertEqual(box.summary(), {
+                "phase": "alert delivered",
+                "noticed": "He asked me for help. His chin stayed down and his hands stayed still.",
+                "reached": ["Ada"]})
+            box.answer("okay", COLLAPSE_HOLD_S + 2)
+            self.assertIsNone(box.summary())
+
     def test_leaving_the_pose_cancels_the_question(self):
         with tempfile.TemporaryDirectory() as folder:
             box, opened = _box(folder)

@@ -1,5 +1,9 @@
 # Ruby Conversational Training Corpus — V1
 
+> Kept as a record. Ruby no longer trains or runs Qwen: since 4 December 2026 her dialogue is
+> OpenAI `gpt-6.2-sol` (`gesture_control/openai_ruby.py`), which reads `personality.txt` from
+> this folder as her instructions. The training notes below describe the retired Qwen setup.
+
 Generated: 2026-12-01. Base model: `Qwen/Qwen2.5-1.5B-Instruct`.
 
 ## Dataset size

@@ -22,7 +22,6 @@ from pathlib import Path
 
 import numpy as np
 
-from gesture_control.qwen_commands import ProcessLines
 from gesture_control.speech_vad import FRAME, QUIET, RATE, SPEECH, Vad
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +34,34 @@ REPLY_S = 10.0  # a transcription that takes longer than this is abandoned
 # Whisper holds about 2.3 GB. It is closed after this long with no sentence to write
 # down, and the next sentence loads it again (about 3 s).
 REST_S = 60.0
+
+
+class ProcessLines:
+    """The Whisper server's output lines, read on their own thread.
+
+    select() on the pipe misses a line that readline() has already pulled into
+    Python's buffer, so two lines written together left the second one waiting
+    for the timeout.
+    """
+
+    def __init__(self, stream):
+        self._queue = queue.Queue()
+        threading.Thread(target=self._pump, args=(stream,), name="ruby-whisper-output", daemon=True).start()
+
+    def _pump(self, stream):
+        try:
+            for line in stream:
+                self._queue.put(line.strip())
+        except (OSError, ValueError):  # The stream was closed with the process.
+            pass
+        self._queue.put("")
+
+    def read(self, timeout):
+        """The next line, or "" when the process ended or the timeout passed."""
+        try:
+            return self._queue.get(timeout=timeout)
+        except queue.Empty:
+            return ""
 
 
 class WhisperProcess:
