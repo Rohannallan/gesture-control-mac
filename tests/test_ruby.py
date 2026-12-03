@@ -422,9 +422,9 @@ class RubyLearning(unittest.TestCase):
                    {"role": "assistant", "content": 'Both hands are on, sir.\nDO: RESULT applied {"drag": "off"}'},
                    {"role": "assistant", "content": "Drag is off.\nDO: STATUS"}]
         cleaned = spoken_history(history)
-        self.assertEqual(cleaned[3], {"role": "assistant", "content": "Both hands are on, sir."})
-        self.assertEqual(cleaned[4], history[4])
-        self.assertEqual(cleaned[:3], history[:3])
+        self.assertEqual([turn["content"] for turn in cleaned], [
+            "ruby two hands please", "DO: NONE\nDo you want me to activate two-hand mode?", "yes",
+            "DO: NONE\nBoth hands are on, sir.", "DO: STATUS\nDrag is off."])
 
     def test_followup_after_audio_observes_current_controller_revision(self):
         listener = RubyListener()
@@ -598,6 +598,18 @@ class RubyLearning(unittest.TestCase):
             sleep(0.02)
         stop.set()
         self.assertEqual(done, [({"text": "ruby starred the jester troll"}, "start gesture control")])
+
+    def test_qwen35_speaks_early_only_after_saying_nothing_changes(self):
+        from gesture_control.qwen35_ruby import early_sentence, reply_parts
+        self.assertEqual(early_sentence("DO: NONE\nSure, sir. Drag holds a pinch."), "Sure, sir.")
+        self.assertEqual(early_sentence("DO: NONE\nSAY: Sure, sir. More"), "Sure, sir.")
+        for unsafe in ("DO: TWO_HAND_ON\nSwitching to both hands now.", "Switching now.\nDO: TWO_HAND_ON",
+                       "DO: NONE", "DO: NO"):
+            self.assertEqual(early_sentence(unsafe), "", unsafe)
+        self.assertEqual(reply_parts("DO: TWO_HAND_ON\nI can switch to both hands."),
+                         ("I can switch to both hands.", "TWO_HAND_ON"))
+        self.assertEqual(reply_parts("DO: NONE\nDrag holds a pinch."), ("Drag holds a pinch.", "NONE"))
+        self.assertEqual(reply_parts("Drag holds a pinch.\nDO: DRAG_ON"), ("Drag holds a pinch.", "DRAG_ON"))
 
     def test_qwen_process_round_trip(self):
         from gesture_control.qwen_commands import QwenCommands
