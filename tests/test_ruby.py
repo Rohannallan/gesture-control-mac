@@ -585,6 +585,20 @@ class RubyLearning(unittest.TestCase):
         self.play(listener)
         self.assertEqual(listener._conversation_until, window)
 
+    def test_ignored_speech_says_why(self):
+        listener = RubyListener()
+        with mock.patch("builtins.print") as printed:
+            self.route(listener, "honey", 1)
+            self.route(listener, "ruby yes", 2)
+            with listener._condition:
+                listener._command_from_transcript({"text": "ruby turn of the lights", "result": [
+                    {"word": "ruby", "conf": 0.9}, {"word": "turn", "conf": 0.3}, {"word": "of", "conf": 0.9},
+                    {"word": "the", "conf": 0.9}, {"word": "lights", "conf": 0.9}]}, 3, None,
+                    CommandInterpreter(session=True))
+        self.assertEqual([call.args[0] for call in printed.call_args_list], [
+            "Ignored (not said to Ruby).", "Ignored (no offer is waiting for a yes).",
+            "Ignored (unclear words: turn)."])
+
     def test_preference_is_explicit_and_reloaded(self):
         listener = RubyListener()
         with tempfile.TemporaryDirectory() as folder:

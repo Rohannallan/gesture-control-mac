@@ -1391,6 +1391,8 @@ class RubyListener:
             known = _contained_command(phrase)
         # An exact command is the words themselves. A low score on "the" must not erase it.
         if known is None and ("[unk]" in text or not _content_clear(result, require_ruby=addressed)):
+            unsure = [word["word"] for word in result.get("result", ()) if word.get("conf", 1) < 0.5]
+            _ignored("unclear words: " + ", ".join(unsure) if unsure else "unclear speech")
             return None
         if addressed and not phrase:
             parser._awake_until = now + _WAKE_WINDOW_S
@@ -1406,10 +1408,12 @@ class RubyListener:
         exact = known if session_command else (parser.accept(result, now) if directed and not quoted else None)
         parser._awake_until = 0.0
         if not phrase or not (directed or now < self._conversation_until):
+            _ignored("not said to Ruby")
             return None
         # Not said to her: a word or two is room noise unless it answers her question.
         if (not directed and len(phrase.split()) < 3
                 and phrase not in _CONFIRM_WORDS and phrase not in _CANCEL_WORDS):
+            _ignored("too short without her name")
             return None
         pending = self._pending
         self._cancel_turn()
@@ -1424,6 +1428,8 @@ class RubyListener:
                 if pending.expected == controller_stamp(self.gesture_status()):
                     return CommandRequest(pending.command, self._turn, pending.expected)
                 self._queue_speech(SpokenReply("GestureLayer changed. Please ask again.", self._turn, True))
+            else:
+                _ignored("no offer is waiting for a yes" if pending is None else "the offer expired")
             return None
         if directed and not quoted:
             if lesson is not None and (phrase == "cancel lesson" or phrase.startswith(("teach ", "learn the phrase "))):
@@ -1579,6 +1585,11 @@ class RubyListener:
             reply = "I couldn't save that phrase."
         if reply:
             self._queue_speech(SpokenReply(reply, self._turn, True))
+
+
+def _ignored(reason):
+    """Say in her Terminal why a heard sentence did nothing."""
+    print(f"Ignored ({reason}).", flush=True)
 
 
 def _guard_label(phrase, label):
