@@ -403,6 +403,28 @@ class RubyLearning(unittest.TestCase):
             request = self.route(listener, "yes do that", 2)
         self.assertEqual(request, CommandRequest(Command.START, listener._turn, ("idle",)))
 
+    def test_everyday_yes_confirms_an_offer(self):
+        for answer in ("yeah", "sure ruby", "okay", "yes sir", "do it", "yep go ahead"):
+            listener = RubyListener()
+            self.assertIsNone(self.route(listener, "ruby fire up gesture layer", 1))
+            listener._respond(listener._turn, "fire up gesture layer", True, listener.gesture_status(),
+                              {"say": "Starting.", "label": "START"})
+            self.play(listener)
+            request = self.route(listener, answer, 2)
+            self.assertEqual(request, CommandRequest(Command.START, listener._turn, ("idle",)), answer)
+
+    def test_qwen35_does_not_see_controller_receipts_as_labels(self):
+        from gesture_control.qwen35_ruby import spoken_history
+        history = [{"role": "user", "content": "ruby two hands please"},
+                   {"role": "assistant", "content": "Do you want me to activate two-hand mode?"},
+                   {"role": "user", "content": "yes"},
+                   {"role": "assistant", "content": 'Both hands are on, sir.\nDO: RESULT applied {"drag": "off"}'},
+                   {"role": "assistant", "content": "Drag is off.\nDO: STATUS"}]
+        cleaned = spoken_history(history)
+        self.assertEqual(cleaned[3], {"role": "assistant", "content": "Both hands are on, sir."})
+        self.assertEqual(cleaned[4], history[4])
+        self.assertEqual(cleaned[:3], history[:3])
+
     def test_followup_after_audio_observes_current_controller_revision(self):
         listener = RubyListener()
         state = {"gesture_layer": "running", "session_id": "test", "revision": 7}

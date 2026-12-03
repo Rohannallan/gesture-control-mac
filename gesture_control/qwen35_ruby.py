@@ -17,6 +17,17 @@ from experiments.ruby_qwen_serve import model_messages, parse_reply
 MODEL = "mlx-community/Qwen3.5-9B-4bit"
 
 
+def spoken_history(history):
+    """History without controller receipts. Qwen 3.5 was not trained on `DO: RESULT` lines."""
+    cleaned = []
+    for turn in history:
+        content = turn.get("content", "")
+        if turn.get("role") == "assistant" and "\nDO: RESULT " in content:
+            turn = {**turn, "content": content.split("\nDO: RESULT ", 1)[0]}
+        cleaned.append(turn)
+    return cleaned
+
+
 def _plain(text):
     return re.sub(r"<think>.*?</think>", " ", text or "", flags=re.DOTALL)
 
@@ -49,7 +60,7 @@ def main():
         try:
             payload = json.loads(line)
             messages = model_messages(
-                payload.get("text", ""), payload.get("history") or (),
+                payload.get("text", ""), spoken_history(payload.get("history") or ()),
                 payload.get("status"), payload.get("preferences"))
             brief = bool((payload.get("preferences") or {}).get("brief"))
             prompt = apply_chat_template(

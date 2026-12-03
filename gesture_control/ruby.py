@@ -175,7 +175,10 @@ _CONVERSATION_S = 15.0
 _STATUS_AGE_S = 2.0
 _QUOTED = re.compile(r"""(?<!\w)(?:"[^"]+"|“[^”]+”|‘[^’]+’|'[^']+')(?!\w)""")
 _CONFIRM_WORDS = {"yes", "yes please", "yes do that", "do that", "go ahead", "yes go ahead",
-                  "confirm", "yes switch", "yes switch it", "please do"}
+                  "confirm", "yes switch", "yes switch it", "please do", "yes please do", "please",
+                  "yes sir", "yes do it", "do it", "go for it", "yeah", "yeah do it", "yeah go ahead",
+                  "yep", "yep go ahead", "yup", "sure", "sure go ahead", "okay", "okay do it",
+                  "okay go ahead"}
 _CANCEL_WORDS = {"no", "no thanks", "never mind", "nevermind", "cancel", "cancel that",
                  "stop talking", "forget it", "ignore that"}
 _READS = {Command.STATUS, Command.REPORT}
@@ -472,7 +475,11 @@ def _teaching_command(phrase):
 
 
 def _exchange(say, label):
-    """What she actually said. An action line is kept only when a control was proposed."""
+    """What she actually said, in the training format.
+
+    A read (STATUS, REPORT) or a controller receipt (RESULT ...) keeps its line.
+    An offer keeps none: the controller, not the model, holds the proposed action.
+    """
     if label and label != "NONE":
         return f"{say}\nDO: {label}"
     return say
