@@ -309,7 +309,7 @@ place `kokoro-v1.0.int8.onnx` and `voices-v1.0.bin` in `models/kokoro/` when set
 fresh checkout. Ruby speaks its English replies using the selected voice.
 
 For a fresh checkout, install the pinned requirements using the setup above.
-Commands are recognized by the local Vosk model in `models/vosk-model-small-en-us-0.15`.
+Commands are recognized by the local Indian English Vosk model in `models/vosk-model-en-in-0.5`.
 While her Terminal is closed, openWakeWord listens for the wake phrase. Train that
 model with `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.
 

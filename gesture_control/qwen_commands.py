@@ -51,7 +51,7 @@ class QwenCommands:
     def running(self):
         return self._process is not None and self._process.poll() is None
 
-    def reply(self, text, history=(), status=None, preferences=None, *, turn=None):
+    def reply(self, text, history=(), status=None, preferences=None, *, turn=None, on_sentence=None):
         process = self._process
         if process is None or process.poll() is not None or process.stdin is None:
             return None
@@ -66,21 +66,31 @@ class QwenCommands:
             return None
         # A conversational reply is up to 144 tokens. Six seconds expired mid-answer,
         # killed the model, and the sentence became "I missed that."
-        line = self._read(18)
-        if not line:
-            # The next request must never read a response from a timed-out turn.
-            self.close()
-            return None
-        try:
-            body = json.loads(line)
-        except json.JSONDecodeError:
-            return None
-        if not isinstance(body, dict):
-            return None
-        label, speech = body.get("label"), body.get("say", "")
-        if not isinstance(label, str) or label not in LABELS or not isinstance(speech, str):
-            return None
-        return {"say": speech, "label": label}
+        spoken = None
+        while True:
+            line = self._read(18)
+            if not line:
+                self.close()
+                return None
+            try:
+                body = json.loads(line)
+            except json.JSONDecodeError:
+                return None
+            if not isinstance(body, dict):
+                return None
+            sentence = body.get("sentence")
+            if isinstance(sentence, str) and sentence and spoken is None and on_sentence is not None:
+                spoken = sentence
+                on_sentence(sentence)
+            if "label" not in body:
+                continue
+            label, speech = body.get("label"), body.get("say", "")
+            if not isinstance(label, str) or label not in LABELS or not isinstance(speech, str):
+                return None
+            answer = {"say": speech, "label": label}
+            if spoken:
+                answer["spoken"] = spoken
+            return answer
 
     def close(self):
         process, self._process = self._process, None
@@ -117,8 +127,97 @@ def local_model():
     return MODEL_CACHE / "snapshots" / revision
 
 
+class IntentParser:
+    """LoRA intent JSON only. Set RUBY_INTENT_ADAPTER to a checkpoint directory."""
+
+    def __init__(self, python, script, adapter):
+        self._python = str(python)
+        self._script = str(script)
+        self._adapter = str(adapter)
+        self._process = None
+
+    def start(self):
+        self._process = subprocess.Popen(
+            [self._python, "-u", self._script, self._adapter],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None,
+            text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
+                                       "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
+        )
+        ready = self._read(60)
+        if ready != "ready":
+            self.close()
+            return False
+        return True
+
+    def parse(self, text):
+        process = self._process
+        if process is None or process.poll() is not None or process.stdin is None:
+            return None
+        try:
+            process.stdin.write(text.strip() + "\n")
+            process.stdin.flush()
+        except OSError:
+            self.close()
+            return None
+        line = self._read(12)
+        if not line:
+            self.close()
+            return None
+        try:
+            body = json.loads(line)
+        except json.JSONDecodeError:
+            return None
+        return body if isinstance(body, dict) else None
+
+    def close(self):
+        process, self._process = self._process, None
+        if process is None:
+            return
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        for stream in (process.stdin, process.stdout):
+            if stream is not None:
+                stream.close()
+
+    def _read(self, timeout):
+        stream = None if self._process is None else self._process.stdout
+        if stream is None:
+            return ""
+        ready, _, _ = select.select([stream], [], [], timeout)
+        if not ready:
+            return ""
+        return stream.readline().strip()
+
+
+def open_intent_parser():
+    """Optional Vosk mishear parser. Off unless RUBY_INTENT_ADAPTER points at a LoRA."""
+    selected = os.environ.get("RUBY_INTENT_ADAPTER")
+    if not selected:
+        return None
+    adapter = "-" if selected == "-" else str(Path(selected).expanduser())
+    if adapter != "-" and not (Path(adapter) / "adapters.safetensors").is_file():
+        return None
+    qwen35 = ROOT / ".venv-qwen35" / "bin" / "python"
+    script = ROOT / "gesture_control" / "qwen35_intent.py"
+    if not qwen35.is_file() or not script.is_file():
+        return None
+    parser = IntentParser(qwen35, script, adapter)
+    return parser if parser.start() else None
+
+
 def open_qwen_commands():
-    """Load a pinned local model and adapter, or keep Ruby on exact phrases."""
+    """Load Qwen 3.5 with Ruby's personality, or the 1.5B adapter if it is absent."""
+    qwen35 = ROOT / ".venv-qwen35" / "bin" / "python"
+    script35 = ROOT / "gesture_control" / "qwen35_ruby.py"
+    if qwen35.is_file() and script35.is_file():
+        commands = QwenCommands(qwen35, script35, "-", None)
+        if commands.start():
+            return commands
     python = MODEL_ROOT / "venv" / "bin" / "python"
     selected = os.environ.get("RUBY_ADAPTER_PATH")
     adapter = None if selected == "-" else Path(selected).expanduser() if selected else MODEL_ROOT / "adapter-pattern"

@@ -330,16 +330,69 @@ def _capture_phrase():
 
 def capture():
     """Listen once and exit. Process exit is what releases the microphone."""
+    from vosk import Model, SetLogLevel
+
     from gesture_control.pipelines import current
+    from gesture_control.ruby import MODEL_PATH
 
     signal.signal(signal.SIGTERM, _finish)
+    if not MODEL_PATH.is_dir():
+        print(f"Wake word check needs the Vosk model at {MODEL_PATH}.", flush=True)
+        return
+    SetLogLevel(-1)
+    model = Model(model_path=str(MODEL_PATH))
     pipeline = current()
-    print("Wake pipeline: openWakeWord.", flush=True)
+    print("Wake pipeline: openWakeWord, then Vosk.", flush=True)
     print(f"Ruby Wake is listening on {pipeline.input_name()}.", flush=True)
-    phrase = pipeline.wake(PHRASES)
-    print(f"Heard {phrase!r}.", flush=True)
-    print(f"WAKE {phrase}", flush=True)
-    os._exit(0)
+    while True:
+        audio = pipeline.wake(PHRASES)
+        phrase = _confirm_phrase(model, audio)
+        if phrase:
+            print(f"Heard {phrase!r}.", flush=True)
+            print(f"WAKE {phrase}", flush=True)
+            os._exit(0)
+        print("That sound was not a wake phrase. Still listening.", flush=True)
+
+
+def _wake_grammar():
+    return json.dumps(["[unk]", *PHRASES])
+
+
+def _confirm_phrase(model, audio):
+    """The wake phrase in this audio, or None when the words are something else."""
+    import sounddevice
+    from vosk import KaldiRecognizer
+
+    from gesture_control.ruby import MODEL_PATH, SPEECH_RATE, accept_waveform, open_speech_input, resample_pcm
+
+    grammar = _wake_grammar() if (MODEL_PATH / "graph" / "HCLr.fst").is_file() else None
+    recognizer = KaldiRecognizer(model, SPEECH_RATE, grammar) if grammar else KaldiRecognizer(model, SPEECH_RATE)
+    recognizer.SetWords(True)
+    recent = []
+    heard = _phrase_from(recognizer, recent, audio.astype("int16").tobytes())
+    if heard:
+        return heard
+    stream, rate = open_speech_input(sounddevice)
+    deadline = time.monotonic() + 2.0
+    with stream:
+        while time.monotonic() < deadline:
+            block, overflowed = stream.read(max(1, rate // 10))
+            if overflowed:
+                recognizer.Reset()
+                recent.clear()
+                continue
+            heard = _phrase_from(recognizer, recent, resample_pcm(bytes(block), rate))
+            if heard:
+                return heard
+    return _accepted_phrase(json.loads(recognizer.FinalResult()), recent)
+
+
+def _phrase_from(recognizer, recent, pcm):
+    from gesture_control.ruby import accept_waveform
+
+    if not pcm or not accept_waveform(recognizer, pcm):
+        return None
+    return _accepted_phrase(json.loads(recognizer.Result()), recent)
 
 
 def serve():

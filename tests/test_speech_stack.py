@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from gesture_control import speech_stack
-from gesture_control.hearing import Hearing, _cancel, _canceller
+from gesture_control.hearing import Hearing, _cancel, _canceller, wake_streak
 from gesture_control.pipelines.match import wake_hit
 from gesture_control.playback_reference import PlaybackReference
 
@@ -30,6 +30,17 @@ class SpeechPipelines(unittest.TestCase):
         heard = reference.read(4)
         self.assertTrue(np.allclose(heard, np.ones(4)))
         self.assertEqual(reference.read(4).size, 4)
+
+    def test_a_wake_score_must_hold_and_a_dip_clears_it(self):
+        streak = 0
+        for _ in range(5):
+            streak = wake_streak(streak, True)
+        self.assertLess(streak, 6)
+        self.assertEqual(wake_streak(streak, False), 0)
+        streak = 0
+        for _ in range(6):
+            streak = wake_streak(streak, True)
+        self.assertEqual(streak, 6)
 
     def test_canceller_returns_one_frame_of_audio(self):
         cleaned = _cancel(_canceller(), np.zeros(160, dtype=np.int16))

@@ -17,8 +17,8 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from datetime import datetime
 
 from gesture_control.ruby import (
-    Command, CommandInterpreter, CommandRequest, PhraseLesson, RubyAsleep, RubyListener, SpokenReply,
-    echoes_playback, exit_command, greeting, is_stop_phrase,
+    Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson, RubyAsleep,
+    RubyListener, SpokenReply, echoes_playback, exit_command, greeting, is_stop_phrase,
 )
 from gesture_control.vertical import SessionLaunch, Vertical
 from test_dual_pinch import _EditsOutput
@@ -32,7 +32,11 @@ class SpokenIntent(unittest.TestCase):
         from gesture_control.ruby import describe_status
         self.assertEqual(parse_reply("SAY: Mouse control is on, sir.\nDO: MOUSE_ON"),
                          ("Mouse control is on, sir.", "MOUSE_ON"))
-        for malformed in ("NONE", "START without explanation", "SAY: Okay.\nDO:",
+        self.assertEqual(parse_reply("I can leave the drag as it is, sir. Want me to explain it?"),
+                         ("I can leave the drag as it is, sir. Want me to explain it?", "NONE"))
+        self.assertEqual(parse_reply("START without explanation"),
+                         ("START without explanation", "NONE"))
+        for malformed in ("NONE", "START", "SAY: Okay.\nDO:",
                           "SAY: Okay.\nDO: NONE\nDO: START", "SAY: Okay.\nDO: START now"):
             self.assertEqual(parse_reply(malformed), ("", "NONE"))
         self.assertIn("not running", describe_status({"gesture_layer": "stopped"}))
@@ -44,6 +48,18 @@ class SpokenIntent(unittest.TestCase):
             "gesture_layer": "running", "vertical": "medical", "camera": "active",
             "hands_detected": 2, "interaction_mode": "single_hand", "mouse_control": "off",
         }))
+
+    def test_a_confirmed_mishearing_replaces_the_transcript(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "hearing-corrections.json"
+            path.write_text(json.dumps({
+                "can you turn out the mouse can draw": "turn off the mouse control",
+            }), encoding="utf-8")
+            corrections = HearingCorrections(path)
+            self.assertEqual(corrections.apply("can you turn out the mouse can draw"),
+                             "turn off the mouse control")
+            self.assertEqual(corrections.apply("ruby kill the gesture control"),
+                             "ruby kill the gesture control")
 
     def test_greeting_follows_the_clock_and_sometimes_welcomes_her_back(self):
         self.assertEqual(greeting(datetime(2026, 12, 1, 9, 0)), "Good morning, sir.")
@@ -195,6 +211,37 @@ class RubyLearning(unittest.TestCase):
     @staticmethod
     def _result(text, confidence=0.95):
         return {"text": text, "result": [{"word": word, "conf": confidence} for word in text.split()]}
+
+    def test_rules_keep_a_quote_and_a_question_from_acting(self):
+        listener = RubyListener()
+        listener._turn = 1
+        listener._respond(1, "quoted start gesture control", True,
+                          {"gesture_layer": "stopped", "camera": "off"},
+                          {"say": "I'll get us started, sir.", "label": "START"})
+        self.assertEqual(listener._replies[-1].text, "I'll leave the controls as they are.")
+        self.assertIsNone(listener._replies[-1].proposal)
+        listener._replies.clear()
+        listener._respond(1, "what is drag", True,
+                          {"gesture_layer": "running", "camera": "active"},
+                          {"say": "Drag holds a pinch, sir.", "label": "STATUS"})
+        self.assertEqual(listener._replies[-1].text, "Drag holds a pinch, sir.")
+        self.assertEqual(listener._replies[-1].label, "NONE")
+
+    def test_a_known_command_runs_when_her_name_is_missing(self):
+        listener = RubyListener()
+        command = self.route(listener, "start the gesture control", 10)
+        self.assertIsInstance(command, CommandRequest)
+        self.assertIs(command.command, Command.START)
+        self.assertIsNone(self.route(listener, "don't start the gesture control", 11))
+        unsure = {"text": "ruby can you start the gesture control", "result": [
+            {"word": word, "conf": 0.4 if word == "the" else 0.95}
+            for word in "ruby can you start the gesture control".split()]}
+        with listener._condition:
+            command = listener._command_from_transcript(unsure, 12, None, CommandInterpreter(session=True))
+        self.assertIs(command.command, Command.START)
+        mouse = self.route(listener, "huh ruby can you turn off the mouse control", 13)
+        self.assertIs(mouse.command, Command.MOUSE_OFF)
+        self.assertIsNone(self.route(listener, "who really killed a dutch and job", 14))
 
     def route(self, listener, text, now, parser=None, lesson=None):
         with listener._condition:

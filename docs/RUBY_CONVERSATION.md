@@ -25,7 +25,7 @@ sequence while Ruby is idle.
 .venv/bin/python -m experiments.ruby_voice_eval router
 .venv/bin/python -m experiments.ruby_voice_eval make-audio /tmp/ruby-eval-audio --voices Samantha Rishi
 .venv/bin/python -m experiments.ruby_voice_eval asr /tmp/ruby-eval-audio/manifest.jsonl \
-  --vosk models/vosk-model-small-en-us-0.15 --whisper /path/to/whisper-cli \
+  --vosk models/vosk-model-en-in-0.5 --whisper /path/to/whisper-cli \
   --weights /path/to/ggml-base-q5_1.bin --whisper-cpu --whisper-threads 4
 
 ruby_mlx="$HOME/Library/Application Support/GestureLayer/ruby-intent/qwen-1.5b/venv/bin/python"

@@ -27,6 +27,8 @@ STREAM_DELAY_MS = 0
 # Kokoro checks: the wake phrases score about 1, and the loudest ordinary
 # sentence ("bye bye ruby") stays under 0.5. 0.6 sits in that gap.
 WAKE_THRESHOLD = 0.6
+# One loud frame is not a wake. Six frames is about half a second.
+WAKE_HOLD_FRAMES = 6
 
 
 class Hearing:
@@ -37,33 +39,42 @@ class Hearing:
         return "default microphone"
 
     def wake(self, phrases):
-        """Block until a trained wake phrase scores, then return its name."""
+        """Block until the wake score holds, then return that audio for a word check.
+
+        The score only nominates. A single frame, or a video that resembles the
+        training clips for a moment, is not enough to open Ruby.
+        """
+        del phrases
         model = _wake_model()
         hit = {}
-        seen = {"frames": 0}
+        seen = {"frames": 0, "streak": 0}
+        audio = np.zeros(0, dtype=np.int16)
 
         def callback(indata, _frames, _time, status):
-            if status or "phrase" in hit:
+            nonlocal audio
+            if status or "audio" in hit:
                 return
             seen["frames"] += 1
+            pcm = (np.clip(indata[:, 0], -1, 1) * 32767.0).astype(np.int16)
+            audio = np.concatenate((audio, pcm))
+            if audio.size > RATE * 3:
+                audio = audio[-RATE * 3:]
             # openWakeWord starts with random features. Ignore that warmup.
             if seen["frames"] < 20:
-                model.predict((np.clip(indata[:, 0], -1, 1) * 32767.0).astype(np.int16))
+                model.predict(pcm)
                 return
-            pcm = np.clip(indata[:, 0], -1, 1)
-            pcm = (pcm * 32767.0).astype(np.int16)
             scores = model.predict(pcm)
-            for name, score in scores.items():
-                if score >= WAKE_THRESHOLD:
-                    hit["phrase"] = _phrase_name(name, phrases)
-                    return
+            seen["streak"] = wake_streak(
+                seen["streak"], any(score >= WAKE_THRESHOLD for score in scores.values()))
+            if seen["streak"] >= WAKE_HOLD_FRAMES:
+                hit["audio"] = audio.copy()
 
         import sounddevice
         with sounddevice.InputStream(samplerate=RATE, channels=1, dtype="float32",
                                       blocksize=WAKE_BLOCK, callback=callback):
-            while "phrase" not in hit:
+            while "audio" not in hit:
                 time.sleep(0.05)
-        return hit["phrase"]
+        return hit["audio"]
 
     def session(self, stop, on_utterance):
         """Stream the microphone through the canceller into Sherpa."""
@@ -99,12 +110,9 @@ class Hearing:
                         on_utterance(text)
 
 
-def _phrase_name(model_name, phrases):
-    words = model_name.replace("_", " ").replace("-", " ")
-    for phrase in phrases:
-        if phrase in words or words in phrase:
-            return phrase
-    return phrases[0]
+def wake_streak(streak, hot):
+    """Consecutive frames at or above the wake threshold. A quieter frame starts over."""
+    return streak + 1 if hot else 0
 
 
 def _wake_model():

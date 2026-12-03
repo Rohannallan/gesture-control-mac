@@ -40,13 +40,29 @@ def assistant_turn(say, label):
 
 
 def parse_reply(text):
-    """Accept one speech line and one known label, including at the output limit."""
-    lines = (text or "").strip().splitlines()
-    if len(lines) == 2 and lines[0].startswith("SAY: ") and lines[1].startswith("DO: "):
-        say, label = lines[0][5:].strip(), lines[1][4:].strip()
-        if say and label in LABELS:
-            return say, label
-    return "", "NONE"
+    """Ordinary speech, plus one optional last line `DO: LABEL` when a control should change."""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    if not lines or (len(lines) == 1 and lines[0] in LABELS):
+        return "", "NONE"
+    label = "NONE"
+    if lines[-1].startswith("DO:"):
+        candidate = lines[-1][3:].strip()
+        if candidate not in LABELS:
+            return "", "NONE"
+        label = candidate
+        lines = lines[:-1]
+    if any(line.startswith("DO:") for line in lines):
+        return "", "NONE"
+    speech = []
+    for line in lines:
+        if line.startswith("SAY:"):
+            line = line[4:].strip()
+        if line:
+            speech.append(line)
+    say = " ".join(" ".join(speech).split())
+    if not say:
+        return "", "NONE"
+    return say, label
 
 
 def label_from(text):
@@ -54,7 +70,12 @@ def label_from(text):
 
 
 def model_messages(text, history=(), status=None, preferences=None):
-    instruction = INSTRUCTION
+    personality = Path(__file__).resolve().parents[1] / "Ruby training" / "personality.txt"
+    try:
+        instruction = personality.read_text(encoding="utf-8").strip()
+    except OSError:
+        instruction = ""
+    instruction = instruction or INSTRUCTION
     state = {key: value for key, value in (status or {}).items() if key in {
         "gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode", "mouse_control",
         "clicking", "drag",
