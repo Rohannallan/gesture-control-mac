@@ -59,7 +59,7 @@ Do not introduce Apple Vision, Swift, Electron or a Python/Swift bridge.
 - No service locator.
 - No generic plugin system.
 - No database.
-- No networking.
+- No networking, except Ruby's conversation turns (see Local only).
 - No telemetry.
 - No unnecessary new package.
 - No broad exception swallowing.
@@ -131,6 +131,10 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
 ### Local only
 
 - No network calls, no telemetry, no upload, no remote logs.
+- The one exception, agreed by the owner on 4 December 2026: Ruby's conversation turns go to
+  OpenAI (`gesture_control/openai_ruby.py`), as text, with `store: false`. Audio stays on the
+  Mac. Gesture control, the medical layer, emergency alerts, the wake word and exact commands
+  never send anything to OpenAI or wait for it, and keep working without a connection.
 
 ### Data correctness
 

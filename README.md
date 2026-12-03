@@ -4,8 +4,10 @@ Control the Mac's cursor with one hand in front of the built-in camera: point to
 to click, double pinch to open, pinch and hold to drag, and pinch with the middle finger to
 scroll.
 
-Everything runs on the Mac. No camera frame, hand position, recording or metric is uploaded,
-and the program makes no network connection. Ruby sessions save motion measurements locally.
+Everything runs on the Mac. No camera frame, hand position, recording or metric is uploaded.
+The one exception is a conversation with Ruby: once an OpenAI key is set up, the text of what
+you say to her in conversation is sent to OpenAI for her reply. Your voice is transcribed on
+the Mac and never leaves it. Ruby sessions save motion measurements locally.
 Standalone runs save measurements when you request recording.
 
 This branch is V2, in progress. V1 (one hand, tagged `v1-complete`) is the accepted baseline
@@ -323,6 +325,19 @@ HF_HUB_DISABLE_TELEMETRY=1 .venv-ear/bin/python -c "import mlx_whisper, numpy; m
 
 The last line downloads the model once; Ruby then runs it offline. Without `.venv-ear` or the
 VAD model, her Terminal says so and closes.
+
+Ruby's conversation uses OpenAI `gpt-6.2-sol`. Save your OpenAI API key in the macOS Keychain
+once (it asks for the key and never echoes it):
+
+```sh
+security add-generic-password -s "GestureLayer Ruby OpenAI" -a ruby -w
+```
+
+`OPENAI_API_KEY` in the environment is used instead when it is set. Only the text of a
+conversation turn is sent, with her personality, the controller state, your preferences and
+the last ten turns; OpenAI is asked not to store it. Exact commands, the wake word, the
+medical layer and emergency alerts never use it. Without a key Ruby falls back to the local
+Qwen model; without a connection she keeps her exact phrases.
 While her Terminal is closed, openWakeWord listens for the wake phrase, and Whisper, loaded only
 for that check, confirms the words. Train the wake model with
 `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.

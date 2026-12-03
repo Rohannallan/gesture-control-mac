@@ -5,6 +5,8 @@ import os
 import shlex
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from threading import Event
@@ -1028,6 +1030,68 @@ class RubyLaunch(unittest.TestCase):
         self.assertEqual(voice.take_commands(), ())
         voice.mute_for_dictation(False)
         self.assertFalse(voice._muted.is_set())
+
+
+class DialogueModelRests(unittest.TestCase):
+    """Qwen holds about 6 GB, so it is closed between conversations and loaded for the next."""
+
+    def _run(self, listener, opened):
+        self.enterContext(mock.patch("gesture_control.ruby.open_dialogue_model", side_effect=opened))
+        self.enterContext(mock.patch("gesture_control.ruby.MODEL_REST_S", 0.1))
+        worker = threading.Thread(target=listener._model_loop, daemon=True)
+        worker.start()
+        return worker
+
+    def _ask(self, listener, turn):
+        with listener._condition:
+            listener._turn = turn
+            listener._pending_task = (turn, "how are you", "how are you", True, [], {}, {})
+            listener._condition.notify_all()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            with listener._condition:
+                if listener._finished_task is not None:
+                    finished, listener._finished_task = listener._finished_task, None
+                    return finished[-1]
+            time.sleep(0.01)
+        return None
+
+    def _model(self):
+        model = mock.Mock()
+        model.running.return_value = True
+        model.reply.return_value = {"say": "I'm well.", "label": "NONE"}
+        return model
+
+    def test_qwen_is_closed_when_idle_and_loaded_again_for_the_next_turn(self):
+        listener = RubyListener()
+        first, second = self._model(), self._model()
+        worker = self._run(listener, [first, second])
+        try:
+            self.assertEqual(self._ask(listener, 1)["say"], "I'm well.")
+            time.sleep(0.3)
+            first.close.assert_called_once()
+            self.assertEqual(self._ask(listener, 2)["say"], "I'm well.")
+            second.reply.assert_called_once()
+        finally:
+            listener._stop.set()
+            with listener._condition:
+                listener._condition.notify_all()
+            worker.join(2)
+        second.close.assert_called_once()
+
+    def test_a_model_that_never_started_is_not_retried(self):
+        listener = RubyListener()
+        opened = mock.Mock(return_value=None)
+        with mock.patch("builtins.print"):
+            worker = self._run(listener, opened)
+            try:
+                self.assertIsNone(self._ask(listener, 1))
+            finally:
+                listener._stop.set()
+                with listener._condition:
+                    listener._condition.notify_all()
+                worker.join(2)
+        opened.assert_called_once()
 
 
 if __name__ == "__main__":

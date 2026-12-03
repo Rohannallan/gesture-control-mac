@@ -17,7 +17,7 @@ from pathlib import Path
 
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.vertical import SessionLaunch, Vertical
-from gesture_control.qwen_commands import open_qwen_commands
+from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.whisper_ear import open_whisper_ear
 
 SPEECH_RATE = 16000
@@ -155,6 +155,8 @@ _WAKE_WINDOW_S = 3.0
 _ATTENTION_S = 10.0
 _SPEECH_ECHO_S = 0.2
 _CONVERSATION_S = 15.0
+# The dialogue model is closed after this long without a conversation turn (local Qwen holds about 6 GB).
+MODEL_REST_S = 60.0
 _STATUS_AGE_S = 2.0
 _QUOTED = re.compile(r"""(?<!\w)(?:"[^"]+"|“[^”]+”|‘[^’]+’|'[^']+')(?!\w)""")
 _CONFIRM_WORDS = {"yes", "yes please", "yes do that", "do that", "go ahead", "yes go ahead",
@@ -1221,22 +1223,40 @@ class RubyListener:
         return None
 
     def _model_loop(self):
+        """Answer conversation turns with OpenAI, or the local Qwen model when no key is set up.
+
+        After MODEL_REST_S without a turn the model is closed. That gives back about 6 GB
+        when it is the local Qwen 3.5, and the next turn opens it again (about 5 s for Qwen).
+        A model that never started is not retried.
+        """
         commands = None
         try:
             try:
-                commands = open_qwen_commands()
+                commands = open_dialogue_model()
             except OSError:
                 commands = None
-            if commands is None:
+            available = commands is not None
+            if not available:
                 print("Ruby's dialogue model is unavailable. Exact phrases are ready.", flush=True)
             while not self._stop.is_set():
                 with self._condition:
-                    self._condition.wait_for(lambda: self._pending_task is not None or self._stop.is_set())
+                    waiting = self._condition.wait_for(
+                        lambda: self._pending_task is not None or self._stop.is_set(), MODEL_REST_S)
                     if self._stop.is_set():
                         break
+                    if not waiting:
+                        if commands is not None:
+                            commands.close()
+                            commands = None
+                        continue
                     task, self._pending_task = self._pending_task, None
                 turn, text, phrase, directed, history, status, preferences = task
                 _mark_timing(turn, "model_start")
+                if available and (commands is None or not commands.running()):
+                    try:
+                        commands = open_dialogue_model()
+                    except OSError:
+                        commands = None
                 def speak_early(sentence, early_turn=turn):
                     if (phrase.startswith("quoted ") or _NEGATION.search(phrase)
                             or _MENTION.search(phrase)):
@@ -1250,11 +1270,6 @@ class RubyListener:
                 except (OSError, ValueError):
                     answer = None
                 _mark_timing(turn, "model_end")
-                if commands is not None and not commands.running():
-                    try:
-                        commands = open_qwen_commands()
-                    except OSError:
-                        commands = None
                 with self._condition:
                     if turn == self._turn and not self._stop.is_set():
                         self._finished_task = (turn, phrase, directed, status, answer)

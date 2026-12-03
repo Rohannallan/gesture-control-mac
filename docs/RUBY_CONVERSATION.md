@@ -6,11 +6,19 @@ After a normal reply, “make it shorter” works in the same conversation windo
 in Ruby’s Terminal to interrupt speech and ask a follow-up. Use the view’s q or Escape to
 stop the controller independently of the dialogue model.
 
-Ruby uses local Whisper behind Silero VAD for recognition, MLX for dialogue, and Kokoro for speech. The
+Ruby uses local Whisper behind Silero VAD for recognition, OpenAI `gpt-6.2-sol` for dialogue
+(local MLX Qwen when no OpenAI key is set up), and Kokoro for speech. The
 controller validates actions against the session and control revision and provides the
 spoken result. Ruby’s Terminal uses its configured microphone. While she is speaking,
 only “kill the gesture control” and “bye bye, Ruby” are heard, and a sentence that is
 just her own line is ignored. Return still interrupts her and opens the next turn.
+
+To keep memory free on a 16 GB Mac, both models are closed when unused. Whisper (about
+2.3 GB) closes after a minute in which no one spoke and reloads for the next sentence, which
+adds about 2 to 3 s to that sentence. The local Qwen 3.5 fallback (about 6 GB) closes
+after a minute without a conversation turn and reloads for the next one, which adds about 5 s
+to that reply. OpenAI holds no memory on the Mac. Exact
+commands never wait for Qwen. Ruby Wake loads Whisper only to check a wake phrase.
 
 ## Compare dialogue models and recognition
 
