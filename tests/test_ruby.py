@@ -573,6 +573,34 @@ class RubyLearning(unittest.TestCase):
                 commands.close()
 
 
+    def test_qwen_reply_written_with_its_first_sentence_is_read_at_once(self):
+        from time import monotonic
+        from gesture_control.qwen_commands import QwenCommands
+
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "serve.py"
+            script.write_text(
+                "import json,sys\n"
+                "print('ready', flush=True)\n"
+                "for line in sys.stdin:\n"
+                "    sys.stdout.write(json.dumps({'sentence': 'Sure, sir.'}) + '\\n'\n"
+                "                     + json.dumps({'say': 'Sure, sir.', 'label': 'NONE'}) + '\\n')\n"
+                "    sys.stdout.flush()\n",
+                encoding="utf-8",
+            )
+            commands = QwenCommands(sys.executable, script, folder)
+            self.assertTrue(commands.start())
+            try:
+                heard = []
+                started = monotonic()
+                answer = commands.reply("hello", on_sentence=heard.append)
+                self.assertLess(monotonic() - started, 5)
+                self.assertEqual(answer, {"say": "Sure, sir.", "label": "NONE", "spoken": "Sure, sir."})
+                self.assertEqual(heard, ["Sure, sir."])
+                self.assertTrue(commands.running())
+            finally:
+                commands.close()
+
 class RubyLaunch(unittest.TestCase):
     def test_ruby_starts_a_separate_terminal_with_automatic_analysis(self):
         voice = mock.MagicMock()

@@ -6,8 +6,9 @@ with it. A missing model or a failed reply leaves exact phrase matching in place
 
 import json
 import os
-import select
+import queue
 import subprocess
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -15,6 +16,34 @@ MODEL_ROOT = Path.home() / "Library" / "Application Support" / "GestureLayer" / 
 MODEL_CACHE = Path.home() / ".cache" / "huggingface" / "hub" / "models--mlx-community--Qwen2.5-1.5B-Instruct-4bit"
 LABELS = {"START", "STOP", "TWO_HAND_ON", "TWO_HAND_OFF", "MOUSE_ON", "MOUSE_OFF",
           "CLICK_ON", "CLICK_OFF", "DRAG_ON", "DRAG_OFF", "REPORT", "STATUS", "SLEEP", "NONE"}
+
+
+class _Lines:
+    """A child's output lines, read on their own thread.
+
+    select() on the pipe misses a line that readline() has already pulled into
+    Python's buffer, so two lines written together left the second one waiting
+    for the timeout.
+    """
+
+    def __init__(self, stream):
+        self._queue = queue.Queue()
+        threading.Thread(target=self._pump, args=(stream,), name="ruby-model-output", daemon=True).start()
+
+    def _pump(self, stream):
+        try:
+            for line in stream:
+                self._queue.put(line.strip())
+        except (OSError, ValueError):  # The stream was closed with the process.
+            pass
+        self._queue.put("")
+
+    def read(self, timeout):
+        """The next line, or "" when the process ended or the timeout passed."""
+        try:
+            return self._queue.get(timeout=timeout)
+        except queue.Empty:
+            return ""
 
 
 class QwenCommands:
@@ -26,6 +55,7 @@ class QwenCommands:
         self._adapter = str(adapter) if adapter is not None else "-"
         self._model = str(model) if model is not None else None
         self._process = None
+        self._lines = None
 
     def start(self):
         arguments = [self._python, "-u", self._script, self._adapter]
@@ -37,6 +67,7 @@ class QwenCommands:
             text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
                                        "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
         )
+        self._lines = _Lines(self._process.stdout)
         # The 1.5B model can take longer than a short command to load on this Mac.
         ready = self._read(45)
         if ready != "ready":
@@ -108,13 +139,7 @@ class QwenCommands:
                 stream.close()
 
     def _read(self, timeout):
-        stream = None if self._process is None else self._process.stdout
-        if stream is None:
-            return ""
-        ready, _, _ = select.select([stream], [], [], timeout)
-        if not ready:
-            return ""
-        return stream.readline().strip()
+        return "" if self._process is None else self._lines.read(timeout)
 
 
 def local_model():
@@ -135,6 +160,7 @@ class IntentParser:
         self._script = str(script)
         self._adapter = str(adapter)
         self._process = None
+        self._lines = None
 
     def start(self):
         self._process = subprocess.Popen(
@@ -143,6 +169,7 @@ class IntentParser:
             text=True, cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1",
                                        "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1"},
         )
+        self._lines = _Lines(self._process.stdout)
         ready = self._read(60)
         if ready != "ready":
             self.close()
@@ -185,13 +212,7 @@ class IntentParser:
                 stream.close()
 
     def _read(self, timeout):
-        stream = None if self._process is None else self._process.stdout
-        if stream is None:
-            return ""
-        ready, _, _ = select.select([stream], [], [], timeout)
-        if not ready:
-            return ""
-        return stream.readline().strip()
+        return "" if self._process is None else self._lines.read(timeout)
 
 
 def open_intent_parser():
