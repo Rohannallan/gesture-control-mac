@@ -1,7 +1,6 @@
 """Ruby's Whisper hearing: where sentences start and end, and that the microphone never waits."""
 
 import json
-import os
 import threading
 import time
 import unittest
@@ -11,7 +10,7 @@ import numpy as np
 
 from gesture_control import whisper_ear
 from gesture_control.ruby import _confident_request, correct_hearing
-from gesture_control.speech_vad import FRAME, RATE
+from gesture_control.speech_vad import RATE
 from gesture_control.whisper_ear import END_S, PREROLL_S, WhisperEar
 
 
@@ -105,9 +104,11 @@ class WhisperEarTest(unittest.TestCase):
         ear = WhisperEar(transcribe, LoudIsSpeech())
         self.assertEqual(settle(ear, feed(ear, audio(whisper_ear.MAX_S + 0.5, True))), ["a long one"])
 
-    def test_vosk_can_be_chosen_instead(self):
-        with mock.patch.dict(os.environ, {"RUBY_EAR": "vosk"}):
+    def test_a_missing_whisper_environment_is_reported(self):
+        with mock.patch.object(whisper_ear, "PYTHON", whisper_ear.ROOT / "no-such-venv" / "python"), \
+                mock.patch("builtins.print") as printed:
             self.assertIsNone(whisper_ear.open_whisper_ear())
+        printed.assert_called_once()
 
 
 class WhisperText(unittest.TestCase):

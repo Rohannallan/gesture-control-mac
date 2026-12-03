@@ -113,13 +113,10 @@ class SpokenIntent(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
-        stop = {"text": "Ruby, kill the medical layer", "result": [
-            {"word": word, "conf": 0.9} for word in ("ruby", "kill", "the", "medical", "layer")]}
-        self.assertTrue(is_stop_phrase(stop))
-        self.assertFalse(is_stop_phrase({"text": "Ruby, I am okay", "result": [
-            {"word": word, "conf": 0.9} for word in ("ruby", "i", "am", "okay")]}))
+        self.assertTrue(is_stop_phrase({"text": "Ruby, kill the medical layer"}))
+        self.assertFalse(is_stop_phrase({"text": "Ruby, I am okay"}))
         self.assertIs(exit_command("kill the gesture control now"), Command.STOP)
-        self.assertIs(exit_command("ruby [unk] bye bye"), Command.SLEEP)
+        self.assertIs(exit_command("ruby bye bye"), Command.SLEEP)
         self.assertIs(exit_command("bye bye"), Command.SLEEP)
         self.assertIs(exit_command("goodbye"), Command.SLEEP)
         self.assertIs(exit_command("bye by ruby"), Command.SLEEP)
@@ -149,54 +146,29 @@ class SpokenIntent(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
 
-    def test_low_confidence_courtesy_words_do_not_mask_a_clear_command(self):
-        parser = CommandInterpreter()
-        result = {"text": "could you open gesture layer ruby",
-                  "result": [{"word": "could", "conf": 0.4}, {"word": "ruby", "conf": 0.95}]}
-        self.assertIs(parser.accept(result, 10), Command.START)
-        result["result"].append({"word": "open", "conf": 0.4})
-        self.assertIsNone(parser.accept(result, 10))
-
     def test_a_trailing_wake_word_still_requires_a_clear_positive_request(self):
         parser = CommandInterpreter()
         for text in ("could you turn both hands on", "do not turn both hands on, Ruby",
                      "tell me about Ruby and gesture control", "I think Ruby can start gesture control"):
             with self.subTest(text=text):
                 self.assertIsNone(parser.accept({"text": text}, 10))
-        self.assertIsNone(parser.accept({
-            "text": "turn both hands on ruby",
-            "result": [{"word": "ruby", "conf": 0.49}],
-        }, 10))
 
-    def test_requires_wake_and_rejects_unrecognized_negated_or_weak_speech(self):
+    def test_requires_wake_and_rejects_negated_speech(self):
         for text in ("Activate two-hand mode", "Ruby, don't activate two-hand mode",
-                     "Ruby, [unk] activate two-hand mode", "Was Ruby asked to activate two-hand mode?"):
+                     "Was Ruby asked to activate two-hand mode?"):
             with self.subTest(text=text):
                 self.assertIsNone(CommandInterpreter().accept({"text": text}, 10))
-        self.assertIsNone(CommandInterpreter().accept(
-            {"text": "ruby activate both hands", "result": [{"word": "ruby", "conf": 0.4}]}, 10))
 
-    def test_start_requires_a_confident_recognition_of_gesture_control(self):
+    def test_start_requires_gesture_control(self):
         parser = CommandInterpreter()
-        self.assertIsNone(parser.accept({
-            "text": "ruby start gesture control", "result": [{"word": "control", "conf": 0.5}],
-        }, 10))
         self.assertIsNone(parser.accept({"text": "ruby start video editor"}, 10))
 
-    def test_full_stop_allows_a_majority_vote_on_deactivate_only(self):
+    def test_a_split_deactivate_is_still_a_deactivation(self):
         parser = CommandInterpreter()
-        text = "ruby deactivate gesture control"
-        self.assertIs(parser.accept({"text": text, "result": [{"word": "deactivate", "conf": 0.502}]}, 10),
-                      Command.STOP)
-        split = {"text": "ruby the activate gesture control",
-                 "result": [{"word": "the", "conf": 0.5}, {"word": "activate", "conf": 0.5}]}
-        self.assertIs(parser.accept(split, 10), Command.STOP)
-        split["text"] = "the activate gesture control"
-        self.assertIsNone(parser.accept(split, 10))
-        split["text"] = "ruby the activate two hand mode"
-        self.assertIs(parser.accept(split, 10), Command.TWO_HAND_OFF)
-        for word, confidence in (("deactivate", 0.49), ("ruby", 0.59), ("control", 0.59)):
-            self.assertIsNone(parser.accept({"text": text, "result": [{"word": word, "conf": confidence}]}, 10))
+        self.assertIs(parser.accept({"text": "ruby deactivate gesture control"}, 10), Command.STOP)
+        self.assertIs(parser.accept({"text": "ruby the activate gesture control"}, 10), Command.STOP)
+        self.assertIsNone(parser.accept({"text": "the activate gesture control"}, 10))
+        self.assertIs(parser.accept({"text": "ruby the activate two hand mode"}, 10), Command.TWO_HAND_OFF)
 
     def test_separate_wake_word_only_arms_one_followup_for_three_seconds(self):
         parser = CommandInterpreter()
@@ -209,8 +181,8 @@ class SpokenIntent(unittest.TestCase):
 
 class RubyLearning(unittest.TestCase):
     @staticmethod
-    def _result(text, confidence=0.95):
-        return {"text": text, "result": [{"word": word, "conf": confidence} for word in text.split()]}
+    def _result(text):
+        return {"text": text}
 
     def test_rules_keep_a_quote_and_a_question_from_acting(self):
         listener = RubyListener()
@@ -233,21 +205,14 @@ class RubyLearning(unittest.TestCase):
         self.assertIsInstance(command, CommandRequest)
         self.assertIs(command.command, Command.START)
         self.assertIsNone(self.route(listener, "don't start the gesture control", 11))
-        unsure = {"text": "ruby can you start the gesture control", "result": [
-            {"word": word, "conf": 0.4 if word == "the" else 0.95}
-            for word in "ruby can you start the gesture control".split()]}
-        with listener._condition:
-            command = listener._command_from_transcript(unsure, 12, None, CommandInterpreter(session=True))
-        self.assertIs(command.command, Command.START)
         mouse = self.route(listener, "huh ruby can you turn off the mouse control", 13)
         self.assertIs(mouse.command, Command.MOUSE_OFF)
         self.assertIsNone(self.route(listener, "who really killed a dutch and job", 14))
 
-    def route(self, listener, text, now, parser=None, lesson=None, interpreted=None):
+    def route(self, listener, text, now, parser=None, lesson=None):
         with listener._condition:
             return listener._command_from_transcript(self._result(text), now, lesson,
-                                                     parser or CommandInterpreter(session=True),
-                                                     interpreted=interpreted)
+                                                     parser or CommandInterpreter(session=True))
 
     def play(self, listener):
         reply = listener._replies.popleft()
@@ -285,86 +250,11 @@ class RubyLearning(unittest.TestCase):
             self.assertIn("phrase first", lesson.accept("teach start gesture control", 55))
             self.assertFalse(path.exists())
 
-    def test_transcription_requires_clear_address(self):
+    def test_a_lesson_requires_her_name(self):
         listener = RubyListener()
         lesson = mock.Mock(aliases={})
-        for result in (self._result("fire up hand tracking"), self._result("ruby fire up hand tracking", 0.4)):
-            self.assertIsNone(listener._lesson_request(result, 1, lesson))
+        self.assertIsNone(listener._lesson_request(self._result("fire up hand tracking"), 1, lesson))
         lesson.accept.assert_not_called()
-
-    def test_open_transcription_waits_for_its_own_endpoint(self):
-        listener = RubyListener()
-        decoder = mock.Mock()
-        decoder.AcceptWaveform.side_effect = [True]
-        decoder.Result.return_value = json.dumps(self._result("ruby [unk]"))
-        transcription = mock.Mock()
-        transcription.AcceptWaveform.side_effect = [False, False, True]
-        transcription.Result.return_value = json.dumps(self._result("ruby learn the phrase fire up hand tracking"))
-        lesson = mock.Mock(aliases={})
-        lesson.pending.return_value = None
-
-        def note(phrase, now):
-            listener._stop.set()
-            return None
-
-        lesson.note.side_effect = note
-        stream = mock.Mock()
-        stream.read.side_effect = [(b"ruby", False), (b"fire up", False), (b"hand tracking", False)]
-        listener._decode(stream, 48000, decoder, transcription=transcription, lesson=lesson)
-        lesson.note.assert_called_once_with("fire up hand tracking", mock.ANY)
-        self.assertEqual(transcription.AcceptWaveform.call_count, 3)
-
-    def test_command_grammar_recovers_basic_actions_during_conversation(self):
-        for heard, command in (
-            ("ruby turn off mouse control", Command.MOUSE_OFF),
-            ("ruby turn on mouse control", Command.MOUSE_ON),
-            ("ruby enable both hands", Command.TWO_HAND_ON),
-        ):
-            with self.subTest(command=command):
-                listener = RubyListener()
-                listener._conversation_until = float("inf")
-                grammar, transcription, stream = mock.Mock(), mock.Mock(), mock.Mock()
-                grammar.AcceptWaveform.return_value = False
-                grammar.FinalResult.return_value = json.dumps(self._result(heard))
-                transcription.AcceptWaveform.return_value = True
-                transcription.Result.return_value = json.dumps(self._result(heard + " [unk]"))
-
-                def read(_frames):
-                    listener._stop.set()
-                    return b"\x01\x00", False
-
-                stream.read.side_effect = read
-                listener._decode(stream, 16000, grammar, transcription=transcription)
-                self.assertEqual(listener.take_commands(), (CommandRequest(command, 1),))
-                self.assertIsNone(listener._pending_task)
-
-    def test_command_grammar_recovers_status_without_overriding_negation_or_confirmation(self):
-        listener = RubyListener()
-        decoder = mock.Mock()
-        parser = CommandInterpreter(session=True)
-        decoder.AcceptWaveform.return_value = True
-        decoder.Result.return_value = json.dumps(self._result("ruby what mode am i in"))
-        result = self._result("ruby what mod and i in")
-        recovered = listener._recover_exact_command(result, decoder, (b"audio",), 1, parser)
-        self.assertEqual(recovered["text"], "ruby what mode am i in")
-
-        decoder.reset_mock()
-        for text in ("ruby do not turn on mouse control", "ruby the manual says turn on mouse control",
-                     "ruby yes do that", "turn on mouse control"):
-            with self.subTest(text=text):
-                result = self._result(text)
-                self.assertIs(listener._recover_exact_command(result, decoder, (b"audio",), 2, parser), result)
-        decoder.AcceptWaveform.assert_not_called()
-
-    def test_command_recovery_does_not_turn_a_question_into_an_action(self):
-        listener = RubyListener()
-        decoder = mock.Mock()
-        decoder.AcceptWaveform.return_value = True
-        decoder.Result.return_value = json.dumps(self._result("ruby turn on mouse control"))
-        result = self._result("ruby what does mouse control do")
-        recovered = listener._recover_exact_command(result, decoder, (b"audio",), 1,
-                                                    CommandInterpreter(session=True))
-        self.assertIs(recovered, result)
 
     def test_awake_ruby_accepts_a_command_without_her_name(self):
         parser = CommandInterpreter(session=True)
@@ -590,14 +480,11 @@ class RubyLearning(unittest.TestCase):
         with mock.patch("builtins.print") as printed:
             self.route(listener, "honey", 1)
             self.route(listener, "ruby yes", 2)
-            with listener._condition:
-                listener._command_from_transcript({"text": "ruby turn of the lights", "result": [
-                    {"word": "ruby", "conf": 0.9}, {"word": "turn", "conf": 0.3}, {"word": "of", "conf": 0.9},
-                    {"word": "the", "conf": 0.9}, {"word": "lights", "conf": 0.9}]}, 3, None,
-                    CommandInterpreter(session=True))
+            listener._conversation_until = 30
+            self.route(listener, "two words", 20)
         self.assertEqual([call.args[0] for call in printed.call_args_list], [
             "Ignored (not said to Ruby).", "Ignored (no offer is waiting for a yes).",
-            "Ignored (unclear words: turn)."])
+            "Ignored (too short without her name)."])
 
     def test_preference_is_explicit_and_reloaded(self):
         listener = RubyListener()
@@ -612,54 +499,6 @@ class RubyLearning(unittest.TestCase):
                 reloaded._load_preferences()
                 self.assertEqual(reloaded._preferences,
                                  {"name": "Rohan", "no_honorific": False, "brief": True})
-
-    def test_intent_reading_is_only_an_offer_for_speech_meant_for_her(self):
-        listener = RubyListener()
-        self.assertIsNone(self.route(listener, "ruby starred the jester troll", 1,
-                                     interpreted="start gesture control"))
-        self.assertFalse(listener._commands)
-        self.assertIsNone(listener._pending_task)
-        offer = self.play(listener)
-        self.assertEqual(offer.text, "Do you want me to start gesture control?")
-        self.assertEqual(self.route(listener, "yes", 2), CommandRequest(Command.START, listener._turn, ("idle",)))
-
-        listener = RubyListener()
-        self.assertIsNone(self.route(listener, "ruby don't start the jester troll", 1,
-                                     interpreted="start gesture control"))
-        self.assertFalse(listener._replies)
-        self.assertIsNotNone(listener._pending_task)
-
-    def test_intent_model_is_asked_only_about_unmatched_speech_meant_for_her(self):
-        listener = RubyListener()
-        parser = CommandInterpreter(session=True)
-        wants = lambda text: listener._wants_intent({"text": text}, 1, parser)
-        self.assertTrue(wants("ruby starred the jester troll"))
-        for text in ("ruby kill the gesture control", "bye bye ruby", "ruby start gesture control",
-                     "ruby is drag on", "yes", "someone talking near the mac"):
-            self.assertFalse(wants(text), text)
-
-    def test_intent_worker_does_not_hold_up_the_microphone(self):
-        from time import monotonic, sleep
-        from gesture_control.ruby import IntentWorker
-
-        class SlowParser:
-            def parse(self, heard):
-                sleep(0.3)
-                return {"intent": "COMMAND", "interpreted": "start gesture control"}
-
-        stop = Event()
-        worker = IntentWorker(SlowParser(), stop)
-        started = monotonic()
-        worker.submit("starred the jester troll", {"text": "ruby starred the jester troll"})
-        self.assertLess(monotonic() - started, 0.1)
-        self.assertEqual(worker.finished(), [])
-        deadline = monotonic() + 3
-        done = []
-        while not done and monotonic() < deadline:
-            done = worker.finished()
-            sleep(0.02)
-        stop.set()
-        self.assertEqual(done, [({"text": "ruby starred the jester troll"}, "start gesture control")])
 
     def test_qwen35_speaks_early_only_after_saying_nothing_changes(self):
         from gesture_control.qwen35_ruby import early_sentence, reply_parts

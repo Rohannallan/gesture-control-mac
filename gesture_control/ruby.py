@@ -2,7 +2,6 @@
 
 import json
 import os
-import queue
 import re
 import select
 import sys
@@ -18,13 +17,11 @@ from pathlib import Path
 
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.vertical import SessionLaunch, Vertical
-from gesture_control.qwen_commands import open_intent_parser, open_qwen_commands
+from gesture_control.qwen_commands import open_qwen_commands
 from gesture_control.whisper_ear import open_whisper_ear
 
-MODEL_NAME = "vosk-model-en-in-0.5"
-MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / MODEL_NAME
 SPEECH_RATE = 16000
-LEARNED_PHRASES_PATH = MODEL_PATH.parent / "ruby" / "learned-phrases.json"
+LEARNED_PHRASES_PATH = Path(__file__).resolve().parent.parent / "models" / "ruby" / "learned-phrases.json"
 PREFERENCES_PATH = LEARNED_PHRASES_PATH.with_name("preferences.json")
 CORRECTIONS_PATH = LEARNED_PHRASES_PATH.with_name("hearing-corrections.json")
 
@@ -151,30 +148,11 @@ def _phrases():
     return phrases
 
 
-def _grammar(phrases):
-    # These examples give Vosk the relevant word orders before we match an intent.
-    examples = ["[unk]", "ruby", "hey ruby", "okay ruby", "ruby please", "please",
-                "ruby [unk]", "[unk] ruby", "ruby cancel lesson", "cancel lesson ruby"]
-    for command in phrases:
-        examples.extend((command, f"ruby {command}", f"{command} ruby",
-                         f"ruby can you {command}", f"could you {command} ruby",
-                         f"ruby would you {command} for me", f"{command} for me ruby",
-                         f"ruby do not {command}", f"don't {command} ruby"))
-    for action in Command:
-        command = action.value.replace("-", " ")
-        examples.extend((f"ruby teach {command}", f"teach {command} ruby"))
-    for phrase in sorted(_STATUS_WORDS | _ADVICE_EXAMPLES):
-        examples.extend((phrase, f"ruby {phrase}", f"{phrase} ruby"))
-    return json.dumps(examples)
-
-
 _PHRASES = _phrases()
 _COURTESY = re.compile(r"^(?:please )?(?:(?:can|could|would) you )?(?:please )?")
-_COURTESY_WORDS = {"hey", "okay", "can", "could", "would", "please"}
 
 _WAKE_WINDOW_S = 3.0
 _ATTENTION_S = 10.0
-_MIN_WORD_CONFIDENCE = 0.65
 _SPEECH_ECHO_S = 0.2
 _CONVERSATION_S = 15.0
 _STATUS_AGE_S = 2.0
@@ -214,17 +192,8 @@ _STATUS_WORDS = {"what mode am i in", "what mode is active", "am i in two hand m
                  "what is the current mode", "what is the current state", "which mode am i in",
                  "are both hands enabled", "is mouse control on", "is clicking on", "is drag on",
                  "is the camera on", "how many hands can you see", "how many hands are detected"}
-_ADVICE_EXAMPLES = {
-    f"{intro} {hands} {verb} {quality}{trailing}"
-    for intro, verb in (("would", "be"), ("is", ""))
-    for hands in ("one hand", "single hand", "two hands", "both hands")
-    for quality in ("easier", "simpler", "better", "calmer")
-    for trailing in ("", " for this edit")
-}
-_ADVICE_EXAMPLES = {" ".join(phrase.split()) for phrase in _ADVICE_EXAMPLES}
 _HAND_ADVICE = re.compile(r"(?:would|with|is) (?:using )?(one hand|a single hand|single hand|two hands|both hands)"
                           r" (?:be )?(?:easier|calmer|better|simpler)(?: .*)?")
-_GRAMMAR = _grammar(_PHRASES)
 _QWEN_CONTROL = {
     "START": Command.START,
     "STOP": Command.STOP,
@@ -240,8 +209,6 @@ _QWEN_CONTROL = {
     "SLEEP": Command.SLEEP,
 }
 _LESSON_WINDOW_S = 45.0
-_LESSON_AUDIO_SECONDS = 10
-_TRANSCRIPTION_TAIL_S = 3.0
 _NEGATION = re.compile(r"\b(?:not|never|don t|dont|don’t|can t|cannot|cant|won t|wont|do nothing)\b")
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
@@ -249,7 +216,7 @@ _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phras
 
 
 def resample_pcm(data, source_rate, target_rate=SPEECH_RATE):
-    """Resample 16-bit mono audio. Vosk's model is 16 kHz and rejects 8 kHz Bluetooth audio."""
+    """Resample 16-bit mono audio. The VAD and Whisper take 16 kHz; Bluetooth headsets send 8 kHz."""
     if source_rate == target_rate or not data or len(data) % 2:
         return data
     import numpy as np
@@ -287,8 +254,7 @@ def exit_command(text):
     """
     if not text or _QUOTED.search(text):
         return None
-    cleaned = " ".join(word for word in text.split() if word != "[unk]")
-    addressed, phrase = _request(cleaned)
+    addressed, phrase = _request(text)
     if not phrase or _NEGATION.search(phrase) or _MENTION.search(phrase):
         return None
     trimmed = " ".join(word for word in phrase.split() if word not in _LEAD_IN)
@@ -336,7 +302,7 @@ def is_stop_phrase(result):
 def accept_waveform(decoder, data):
     try:
         return decoder.AcceptWaveform(data)
-    except Exception as error:  # Vosk raises Exception when the sample rate does not match.
+    except ValueError as error:  # A buffer with half a sample cannot be read as 16-bit audio.
         print(f"Ruby ignored a bad microphone buffer ({error}).", flush=True)
         decoder.Reset()
         return False
@@ -411,50 +377,6 @@ class HearingCorrections:
                 table[heard] = meant
         self._table = table
         self._stamp = stamp
-
-
-_SKIP_INTENT = frozenset({"CHAT", "IGNORE"})
-
-
-def _interpreted(parsed):
-    """The intent model's reading of a mishearing, or None."""
-    if not parsed or parsed.get("intent") in _SKIP_INTENT:
-        return None
-    interpreted = parsed.get("interpreted")
-    if not isinstance(interpreted, str) or not interpreted.strip():
-        return None
-    return correct_hearing(interpreted.strip()) or None
-
-
-class IntentWorker:
-    """Ask the optional intent LoRA (RUBY_INTENT_ADAPTER) without holding up the microphone."""
-
-    def __init__(self, parser, stop):
-        self._parser = parser
-        self._stop = stop
-        self._jobs = queue.Queue()
-        self._done = queue.Queue()
-        threading.Thread(target=self._run, name="ruby-intent", daemon=True).start()
-
-    def submit(self, heard, payload):
-        self._jobs.put((heard, payload))
-
-    def finished(self):
-        """(payload, reading) for every finished job, without waiting."""
-        done = []
-        while True:
-            try:
-                done.append(self._done.get_nowait())
-            except queue.Empty:
-                return done
-
-    def _run(self):
-        while not self._stop.is_set():
-            try:
-                heard, payload = self._jobs.get(timeout=0.1)
-            except queue.Empty:
-                continue
-            self._done.put((payload, _interpreted(self._parser.parse(heard))))
 
 
 def _request(text):
@@ -638,27 +560,10 @@ class CommandInterpreter:
 
     def accept(self, result, now):
         text = result.get("text") or ""
-        if "[unk]" in text:
-            if not self.session:
-                self._awake_until = 0.0
-            return None
         addressed, phrase = _request(text)
         if addressed:
             self._awake_until = now + self._window()
         if not addressed and not phrase:
-            return None
-
-        # Vosk sometimes splits the word "deactivate". Only relax its verb
-        # confidence when the target itself matches a known deactivation.
-        deactivation_words = ()
-        if phrase in _DEACTIVATIONS:
-            deactivation_words = ("deactivate",)
-        elif phrase in _SPLIT_DEACTIVATIONS:
-            deactivation_words = ("the", "activate")
-        if any(word["conf"] < (0.5 if word.get("word") in deactivation_words else _MIN_WORD_CONFIDENCE)
-               for word in result.get("result", ()) if word.get("word") not in _COURTESY_WORDS):
-            if not self.session:
-                self._awake_until = 0.0
             return None
         if addressed and not phrase:
             return None
@@ -730,7 +635,6 @@ class RubyListener:
     """Decode on a dedicated thread and pass only accepted commands to the gesture loop."""
 
     def __init__(self, *, voice=DEFAULT_VOICE):
-        self._model_path = MODEL_PATH
         self._voice = voice
         self._speaker = None
         self._speaking = ""
@@ -1083,61 +987,24 @@ class RubyListener:
         return reply
 
     def _listen(self):
-        """Hear with Whisper behind Silero VAD. Without it, with the local Vosk model."""
+        """Hear with Whisper behind Silero VAD."""
         try:
             import sounddevice
         except (ImportError, OSError) as error:
             self._fail(f"Install the pinned voice dependencies in requirements.txt ({error}).")
             return
         whisper = open_whisper_ear()
-        if whisper is not None:
-            decoder, whisper_process = whisper
-            transcription = None
-            print("Ruby pipeline: Whisper large-v3-turbo behind Silero VAD.", flush=True)
-        else:
-            whisper_process = None
-            opened = self._open_vosk()
-            if opened is None:
-                return
-            decoder, transcription = opened
+        if whisper is None:
+            self._fail("Ruby's Whisper hearing did not start. See Ruby setup in README.md.")
+            return
+        ear, whisper_process = whisper
+        print("Ruby pipeline: Whisper large-v3-turbo behind Silero VAD.", flush=True)
         try:
-            self._hear_with(sounddevice, decoder, transcription)
+            self._hear_with(sounddevice, ear)
         finally:
-            if whisper_process is not None:
-                whisper_process.close()
+            whisper_process.close()
 
-    def _open_vosk(self):
-        """(decoder, transcription) for the local Vosk model, or None after reporting why."""
-        try:
-            from vosk import KaldiRecognizer, Model, SetLogLevel
-        except (ImportError, OSError) as error:
-            self._fail(f"Install the pinned voice dependencies in requirements.txt ({error}).")
-            return None
-        if not self._model_path.is_dir():
-            self._fail(f"Local speech model missing at {self._model_path}. See Ruby setup in README.md.")
-            return None
-        try:
-            SetLogLevel(-1)
-            model = Model(model_path=str(self._model_path))
-            transcription = KaldiRecognizer(model, SPEECH_RATE)
-            transcription.SetWords(True)
-            # The large Indian English model ships a fixed vocabulary. A command list is ignored there.
-            if (self._model_path / "graph" / "HCLr.fst").is_file():
-                decoder = KaldiRecognizer(model, SPEECH_RATE, _GRAMMAR)
-                decoder.SetWords(True)
-                grammar = True
-            else:
-                decoder = transcription
-                transcription = None
-                grammar = False
-        except Exception as error:  # Vosk raises plain Exception for a model or decoder failure.
-            self._fail(f"Could not load the local speech model ({error}).")
-            return None
-        ear = "command list and open transcription" if grammar else "open transcription"
-        print(f"Ruby pipeline: Vosk Indian English. {ear}.", flush=True)
-        return decoder, transcription
-
-    def _hear_with(self, sounddevice, decoder, transcription):
+    def _hear_with(self, sounddevice, ear):
         try:
             self._speaker = KokoroSpeaker(self._voice)
             self._renderer.submit(self._speaker.render, "Ready.")
@@ -1149,13 +1016,6 @@ class RubyListener:
             print(f"Ruby could not load learned phrases: {error}", flush=True)
             lesson = None
         corrections = HearingCorrections()
-        intent_parser = None
-        try:
-            intent_parser = open_intent_parser()
-        except OSError:
-            intent_parser = None
-        if intent_parser is not None:
-            print("Ruby pipeline: intent LoRA active (RUBY_INTENT_ADAPTER).", flush=True)
         self._load_preferences()
         try:
             stream, device_rate = open_speech_input(sounddevice)
@@ -1168,13 +1028,10 @@ class RubyListener:
                 if sys.stdin.isatty():
                     threading.Thread(target=self._watch_return, name="ruby-interrupt", daemon=True).start()
                 self._ready.set()
-                self._decode(stream, device_rate, decoder, transcription=transcription, lesson=lesson,
-                             corrections=corrections, intent_parser=intent_parser)
+                self._decode(stream, device_rate, ear, lesson=lesson, corrections=corrections)
         except (sounddevice.PortAudioError, ValueError) as error:
             self._fail(f"Microphone unavailable ({error}). Check the input device and Terminal's Microphone permission.")
         finally:
-            if intent_parser is not None:
-                intent_parser.close()
             self._stop.set()
             with self._condition:
                 self._condition.notify_all()
@@ -1185,18 +1042,12 @@ class RubyListener:
             self._condition.notify_all()
         self._ready.set()
 
-    def _decode(self, stream, rate, decoder, *, transcription=None, lesson=None, corrections=None,
-                intent_parser=None):
+    def _decode(self, stream, rate, ear, *, lesson=None, corrections=None):
         parser = CommandInterpreter(session=True)
-        intent = IntentWorker(intent_parser, self._stop) if intent_parser is not None else None
-        audio = deque(maxlen=_LESSON_AUDIO_SECONDS * 12)
-        transcription_until = 0.0
         first_audio = time.monotonic()
         heard_audio = False
         playback = None
         listen_after = 0.0
-        open_decoder = False
-        speech_in_progress = False
         interrupted = False
         try:
             while not self._stop.is_set():
@@ -1204,29 +1055,21 @@ class RubyListener:
                 if self._interrupt.is_set():
                     self._interrupt.clear()
                     interrupted = playback is not None
-                    speech_in_progress = False
                     self._conversation_until = now + _CONVERSATION_S
                     _mark_timing(self._turn, "interrupt")
                 with self._condition:
                     result, self._finished_task = self._finished_task, None
                     if result is not None:
                         self._respond(*result)
-                if intent is not None:
-                    for (turn, routed), interpreted in intent.finished():
-                        # A newer sentence has already been answered. This one is stale.
-                        if turn == self._turn:
-                            if interpreted:
-                                print(f"Intent model: {interpreted}", flush=True)
-                            self._route(routed, lesson, parser, interpreted)
                 if playback is not None and not playback.is_alive():
                     playback = None
                     self._speaking = ""
-                    # Her voice stays in the recognizer until this reset, and the next
+                    # Her voice stays in the ear until this reset, and the next
                     # "kill" or "bye bye" is then mixed with that echo and dropped.
-                    decoder.Reset()
+                    ear.Reset()
                     listen_after = now + (0.08 if interrupted else _SPEECH_ECHO_S)
                     interrupted = False
-                if playback is None and now >= listen_after and not speech_in_progress:
+                if playback is None and now >= listen_after:
                     playback = self._play_reply()
                     if playback is None and not self._replies:
                         self._quiet.set()
@@ -1238,94 +1081,31 @@ class RubyListener:
                         self._fail("Microphone is silent. Check Terminal's Microphone permission and the input device.")
                         return
                 if self._muted.is_set() or now < listen_after or overflowed:
-                    decoder.Reset()
-                    if open_decoder and transcription is not None:
-                        transcription.Reset()
-                        open_decoder = False
-                    speech_in_progress = False
+                    ear.Reset()
                     parser._awake_until = 0.0
-                    audio.clear()
-                    transcription_until = 0.0
                     continue
                 if playback is not None:
                     # Stop and goodbye are the only lines heard over her voice. Anything
                     # that is just her own sentence is ignored.
-                    if accept_waveform(decoder, data):
-                        payload = json.loads(decoder.Result())
-                        heard_text = payload.get("text") or ""
+                    if accept_waveform(ear, data):
+                        heard_text = json.loads(ear.Result()).get("text") or ""
                         heard = exit_command(heard_text)
                         if heard is not None and not echoes_playback(heard_text, self._speaking):
                             self._queue_exit(heard)
                     continue
-                dialogue = transcription is not None and now < self._conversation_until
-                if dialogue:
-                    if not open_decoder:
-                        if not transcription_until:
-                            transcription.Reset()
-                        decoder.Reset()
-                        transcription_until = 0.0
-                        open_decoder = True
-                    audio.append(data)
-                    if not accept_waveform(transcription, data):
-                        partial = json.loads(transcription.PartialResult()).get("partial", "")
-                        speech_in_progress = bool(partial)
-                        if speech_in_progress:
-                            self._conversation_until = now + _CONVERSATION_S
-                        continue
-                    speech_in_progress = False
-                    result = json.loads(transcription.Result())
-                    result = self._recover_exact_command(result, decoder, audio, time.monotonic(), parser)
-                elif open_decoder:
-                    transcription.Reset()
-                    open_decoder = False
-                    speech_in_progress = False
-                    decoder.Reset()
-                    audio.clear()
+                if not accept_waveform(ear, data):
                     continue
-                elif transcription_until:
-                    if not accept_waveform(transcription, data):
-                        if now < transcription_until:
-                            continue
-                        transcription_until = 0.0
-                        decoder.Reset()
-                        continue
-                    result = json.loads(transcription.Result())
-                    transcription_until = 0.0
-                    decoder.Reset()
-                else:
-                    audio.append(data)
-                    if not accept_waveform(decoder, data):
-                        continue
-                    result = json.loads(decoder.Result())
-                    text = result.get("text", "")
-                    addressed, phrase = _request(text)
-                    # Decode unrestricted audio for speech the command grammar did not recognize.
-                    # A constrained result can render ordinary follow-ups as [unk].
-                    if transcription is not None and ("[unk]" in text
-                            or (addressed and phrase and _known_command(phrase) is None
-                                and phrase not in _STATUS_WORDS and not _HAND_ADVICE.fullmatch(phrase)
-                                and not phrase.startswith("teach ") and phrase != "cancel lesson")):
-                        transcription.Reset()
-                        if not accept_waveform(transcription, b"".join(audio)):
-                            audio.clear()
-                            transcription_until = now + _TRANSCRIPTION_TAIL_S
-                            continue
-                        result = json.loads(transcription.Result())
-                audio.clear()
+                result = json.loads(ear.Result())
                 heard = correct_hearing(result.get("text") or "")
                 text = corrections.apply(heard) if corrections is not None else heard
-                # Vosk closes a stretch of noise as an empty sentence. It is nothing to route,
-                # and routing it would end the few seconds she listens after her name.
+                # An empty sentence is nothing to route, and routing it would end the
+                # few seconds she listens after her name.
                 if not text:
                     continue
-                result = {**result, "text": text}
                 print(f"Heard: {heard}", flush=True)
                 if text != heard:
                     print(f"Using: {text}", flush=True)
-                if intent is not None and self._wants_intent(result, time.monotonic(), parser):
-                    intent.submit(heard, (self._turn, result))
-                    continue
-                self._route(result, lesson, parser)
+                self._route({"text": text}, lesson, parser)
         finally:
             self._stop.set()
             if self._playback_cancel is not None:
@@ -1333,77 +1113,16 @@ class RubyListener:
             if playback is not None:
                 playback.join(timeout=2)
 
-    def _route(self, result, lesson, parser, interpreted=None):
+    def _route(self, result, lesson, parser):
         with self._condition:
             if self._muted.is_set():
                 return
-            command = self._command_from_transcript(result, time.monotonic(), lesson, parser,
-                                                    interpreted=interpreted)
+            command = self._command_from_transcript(result, time.monotonic(), lesson, parser)
             if command:
                 self._commands.append(command)
                 self._condition.notify_all()
 
-    def _wants_intent(self, result, now, parser):
-        """Ask the intent model only about speech for Ruby that matched nothing she knows."""
-        text = result.get("text", "")
-        if not text or exit_command(text) is not None:
-            return False
-        addressed, phrase = _request(text)
-        if (not phrase or _known_command(phrase) is not None or _contained_command(phrase) is not None
-                or phrase in _CONFIRM_WORDS or phrase in _CANCEL_WORDS or phrase in _STATUS_WORDS):
-            return False
-        return addressed or now < parser._awake_until or now < self._conversation_until
-
-    def _offer_interpreted(self, interpreted, phrase):
-        """The intent model's reading becomes an offer to confirm, never an action by itself."""
-        if _NEGATION.search(phrase) or _MENTION.search(phrase) or _ASKING.match(phrase):
-            return False
-        action = _known_command(_request(interpreted)[1])
-        if action not in _TRACKED:
-            return False
-        stamp = controller_stamp(self.gesture_status())
-        if stamp is None or (stamp == ("idle",) and action not in {Command.START, Command.MEDICAL, Command.COMBINED}):
-            return False
-        self._queue_speech(SpokenReply(f"Do you want me to {action.value}?", self._turn, True, (action, stamp)))
-        return True
-
-    @staticmethod
-    def _recover_exact_command(result, decoder, audio, now, parser):
-        """Try the command vocabulary on the same completed utterance."""
-        text = result.get("text", "")
-        addressed, phrase = _request(text)
-        if not (addressed or now < parser._awake_until) or not phrase:
-            return result
-        if (_QUOTED.search(text) or _NEGATION.search(phrase) or _MENTION.search(phrase)
-                or phrase in _CONFIRM_WORDS or phrase in _CANCEL_WORDS
-                or phrase in _STATUS_WORDS or _HAND_ADVICE.fullmatch(phrase)
-                or phrase.startswith(("learn the phrase ", "teach ", "call me "))):
-            return result
-
-        # Use the same address and confidence checks as the fast path without
-        # consuming the address before the chosen transcript reaches the router.
-        check = CommandInterpreter(session=parser.session)
-        check._awake_until = parser._awake_until
-        if check.accept(result, now) is not None:
-            return result
-        check._awake_until = parser._awake_until
-
-        decoder.Reset()
-        data = b"".join(audio)
-        ended = accept_waveform(decoder, data)
-        constrained = json.loads(decoder.Result() if ended else decoder.FinalResult())
-        constrained_address, constrained_phrase = _request(constrained.get("text", ""))
-        if constrained_address != addressed:
-            return result
-        command = check.accept(constrained, now)
-        question = re.match(r"^(?:what|why|how|when|where|is|are|does|did|would)\b", phrase)
-        if command is not None and (not question or command in _READS):
-            return constrained
-        if constrained_phrase in _STATUS_WORDS and _content_clear(constrained, require_ruby=addressed):
-            return constrained
-        return result
-
-    def _command_from_transcript(self, result, now, lesson, parser, interpreted=None):
+    def _command_from_transcript(self, result, now, lesson, parser):
         """Route a completed transcript while the listener condition is held."""
         text = result.get("text", "")
         leaving = exit_command(text)
@@ -1420,18 +1139,13 @@ class RubyListener:
         known = _known_command(phrase) if phrase else None
         if known is None and parser.session and phrase:
             known = _contained_command(phrase)
-        # An exact command is the words themselves. A low score on "the" must not erase it.
-        if known is None and ("[unk]" in text or not _content_clear(result, require_ruby=addressed)):
-            unsure = [word["word"] for word in result.get("result", ()) if word.get("conf", 1) < 0.5]
-            _ignored("unclear words: " + ", ".join(unsure) if unsure else "unclear speech")
-            return None
         if addressed and not phrase:
             parser._awake_until = now + _WAKE_WINDOW_S
             self._conversation_until = now + _CONVERSATION_S
             return None
         directed = addressed or now < parser._awake_until
         quoted = bool(_QUOTED.search(text))
-        # Her Terminal is already the conversation. A known command runs when Vosk drops her name.
+        # Her Terminal is already the conversation. A known command runs without her name.
         session_command = (parser.session and known is not None and not quoted
                            and not _NEGATION.search(phrase) and not _MENTION.search(phrase))
         if session_command:
@@ -1479,8 +1193,6 @@ class RubyListener:
                 if command in _TRACKED or command in _READS:
                     return CommandRequest(command, self._turn)
                 return command
-            if interpreted and self._offer_interpreted(interpreted, phrase):
-                return None
         if phrase in _STATUS_WORDS:
             self.speak_status(self._turn, phrase)
             return None
@@ -1604,7 +1316,7 @@ class RubyListener:
 
     def _lesson_request(self, result, now, lesson):
         text = result.get("text", "")
-        if "[unk]" in text or not _confident_request(result):
+        if not _confident_request(result):
             return
         _, phrase = _request(text)
         try:
@@ -1632,25 +1344,6 @@ def _guard_label(phrase, label):
     return label
 
 
-def _content_clear(result, require_ruby):
-    words = result.get("result", ())
-    if not words:
-        return True
-    if require_ruby and not _ruby_clear(result):
-        return False
-    return all(word.get("conf", 1) >= 0.5 or word.get("word") in _COURTESY_WORDS for word in words)
-
-
-def _ruby_clear(result):
-    return any(word.get("word") == "ruby" and word.get("conf", 0) >= _MIN_WORD_CONFIDENCE
-               for word in result.get("result", ()))
-
-
 def _confident_request(result):
-    words = result.get("result", ())
-    if not words:  # Whisper gives no word scores. Its sentences come through the VAD.
-        return "ruby" in correct_hearing(result.get("text", "")).split()
-    if not any(word.get("word") == "ruby" and word["conf"] >= _MIN_WORD_CONFIDENCE for word in words):
-        return False
-    # Require a reliable teaching verb or phrase before saving it or dispatching a learned action.
-    return all(word["conf"] >= 0.5 for word in words if word.get("word") not in _COURTESY_WORDS)
+    """A lesson saves a phrase or runs a learned action, so it must be said to Ruby by name."""
+    return "ruby" in correct_hearing(result.get("text", "")).split()

@@ -7,73 +7,51 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from experiments.ruby_wake_intent import WAKE, read_examples
 from gesture_control import ruby_wake
 
 
 class WakeDetection(unittest.TestCase):
-    def test_only_confident_complete_wake_phrases_launch_ruby(self):
-        for text, confidence, expected in (
-            ("ruby wake up", 0.9, True),
-            ("wake up ruby", 0.9, True),
-            ("time to wake up ruby", 0.9, True),
-            ("it's time to wake up ruby", 0.9, True),
-            ("ruby it's time to wake up", 0.9, True),
-            ("it is time to wake up ruby", 0.9, True),
-            ("wakey wakey ruby", 0.9, True),
-            ("ruby wakey wakey", 0.9, True),
-            ("wacky wacky ruby", 0.9, True),
-            ("ruby wacky wacky", 0.9, True),
-            ("ruby", 0.9, False),
-            ("wake up", 0.9, False),
-            ("[unk] ruby wake up", 0.9, False),
-            ("ruby wake up [unk]", 0.9, False),
-            ("don't say ruby wake up", 0.9, False),
-            ("don't wake up ruby", 0.9, False),
-            ("i told ruby to wake up yesterday", 0.9, False),
-            ("ruby wake up", 0.4, False),
+    def test_whisper_text_of_a_complete_wake_phrase_launches_ruby(self):
+        for text, expected in (
+            ("Ruby, wake up.", "ruby wake up"),
+            ("Wake up, Ruby!", "wake up ruby"),
+            ("Time to wake up, Ruby.", "time to wake up ruby"),
+            ("It\u2019s time to wake up, Ruby.", "it's time to wake up ruby"),
+            ("Ruby, it is time to wake up.", "ruby it is time to wake up"),
+            ("Wakey wakey, Ruby.", "wakey wakey ruby"),
+            ("wacky wacky ruby", "wacky wacky ruby"),
+            ("Okay. Ruby, wake up.", "ruby wake up"),
+            ("Ruby.", None),
+            ("Wake up.", None),
+            ("Thank you.", None),
+            ("Don't say Ruby, wake up.", None),
+            ("Don't wake up, Ruby.", None),
+            ("I told Ruby to wake up yesterday.", None),
+            ("", None),
         ):
-            with self.subTest(text=text, confidence=confidence):
-                result = {"text": text, "result": [{"word": word, "conf": confidence} for word in text.split()]}
-                self.assertIs(ruby_wake.is_wake(result), expected)
-        self.assertFalse(ruby_wake.is_wake({"text": "ruby wake up"}))
+            with self.subTest(text=text):
+                self.assertEqual(ruby_wake.wake_phrase(text), expected)
 
-    def test_leading_noise_must_be_shorter_than_a_word(self):
-        result = {"text": "[unk] ruby wake up", "result": [
-            {"word": "[unk]", "start": 0.0, "end": 0.06, "conf": 0.9},
-            {"word": "ruby", "conf": 0.9}, {"word": "wake", "conf": 0.9}, {"word": "up", "conf": 0.9},
-        ]}
-        self.assertTrue(ruby_wake.is_wake(result))
-        result["result"][0]["end"] = 0.18
-        self.assertFalse(ruby_wake.is_wake(result))
+    def test_silence_is_never_sent_to_whisper(self):
+        import numpy as np
 
-    def test_short_pieces_of_one_phrase_wake_when_kept_together(self):
-        words = []
-        for text in ("it's time", "to wake", "up ruby"):
-            words.extend({"word": word, "conf": 0.9} for word in text.split())
-        self.assertEqual(ruby_wake.phrase_span(words), "it's time to wake up ruby")
-        self.assertIsNone(ruby_wake.phrase_span([
-            {"word": "ruby", "conf": 0.9}, {"word": "wake", "conf": 0.4}, {"word": "up", "conf": 0.9},
-        ]))
-        self.assertTrue(ruby_wake.embeds_phrase("don't say ruby wake up"))
-        self.assertFalse(ruby_wake.embeds_phrase("wake up"))
-        recent = []
-        self.assertIsNone(ruby_wake._accepted_phrase(
-            {"text": "it's time", "result": [{"word": "it's", "conf": 0.9}, {"word": "time", "conf": 0.9}]},
-            recent,
-        ))
-        kept = list(recent)
-        self.assertIsNone(ruby_wake._accepted_phrase(
-            {"text": "[unk]", "result": [{"word": "[unk]", "conf": 0.9, "start": 0.0, "end": 0.05}]},
-            recent,
-        ))
-        self.assertEqual(recent, kept)
-        self.assertEqual(ruby_wake._accepted_phrase(
-            {"text": "to wake up ruby", "result": [
-                {"word": word, "conf": 0.9} for word in ("to", "wake", "up", "ruby")]},
-            recent,
-        ), "it's time to wake up ruby")
-        self.assertEqual(recent, [])
+        with mock.patch("gesture_control.speech_vad.Vad", return_value=mock.Mock(speech=mock.Mock(return_value=None))), \
+                mock.patch("gesture_control.whisper_ear.WhisperProcess") as whisper:
+            self.assertIsNone(ruby_wake._confirm_phrase(np.zeros(16000 * 2, dtype=np.int16)))
+        whisper.assert_not_called()
+
+    def test_whisper_is_closed_after_the_check(self):
+        import numpy as np
+
+        whisper = mock.Mock()
+        whisper.start.return_value = True
+        whisper.transcribe.return_value = "Ruby, wake up."
+        speech = np.zeros(16000, dtype=np.float32)
+        with mock.patch("gesture_control.speech_vad.Vad", return_value=mock.Mock(speech=mock.Mock(return_value=speech))), \
+                mock.patch("gesture_control.whisper_ear.WhisperProcess", return_value=whisper), \
+                mock.patch("builtins.print"):
+            self.assertEqual(ruby_wake._confirm_phrase(np.zeros(16000 * 2, dtype=np.int16)), "ruby wake up")
+        whisper.close.assert_called_once()
 
     def test_eight_kilohertz_audio_is_resampled_to_sixteen(self):
         from gesture_control.ruby import SPEECH_RATE, resample_pcm
@@ -82,10 +60,6 @@ class WakeDetection(unittest.TestCase):
         converted = np.frombuffer(resample_pcm(source, 8000), dtype=np.int16)
         self.assertEqual(len(converted), 16)
         self.assertEqual(resample_pcm(source, SPEECH_RATE), source)
-
-    def test_hinglish_wake_lines_are_wake_requests(self):
-        rows = read_examples("[hinglish]\nUth jao, Ruby.\n[no_wake]\nWake up, everyone.\n")
-        self.assertEqual([row["intent"] for row in rows], [WAKE, "RUBY_NO_WAKE"])
 
     def test_open_waits_for_the_terminal_process_before_returning(self):
         with tempfile.TemporaryDirectory(prefix="ruby wake ") as directory:

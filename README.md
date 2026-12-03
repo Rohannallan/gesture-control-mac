@@ -321,11 +321,11 @@ curl -L -o models/vad/silero_vad.onnx \
 HF_HUB_DISABLE_TELEMETRY=1 .venv-ear/bin/python -c "import mlx_whisper, numpy; mlx_whisper.transcribe(numpy.zeros(16000, 'float32'), path_or_hf_repo='mlx-community/whisper-large-v3-turbo')"
 ```
 
-The last line downloads the model once; Ruby then runs it offline. Without `.venv-ear`, or with
-`RUBY_EAR=vosk`, she uses the local Indian English Vosk model in `models/vosk-model-en-in-0.5`.
-Her Terminal's first line says which one is listening.
-While her Terminal is closed, openWakeWord listens for the wake phrase. Train that
-model with `.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.
+The last line downloads the model once; Ruby then runs it offline. Without `.venv-ear` or the
+VAD model, her Terminal says so and closes.
+While her Terminal is closed, openWakeWord listens for the wake phrase, and Whisper, loaded only
+for that check, confirms the words. Train the wake model with
+`.venv/bin/python -m gesture_control.train_wake`. It writes `models/wake/ruby.onnx`.
 
 ### V3 system-wide gesture control
 

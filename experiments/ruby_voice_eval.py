@@ -304,30 +304,6 @@ def audio_fixtures(args):
             output.write(json.dumps(row) + "\n")
 
 
-def _vosk(model, source):
-    """(text, close_s): the transcript, and the silence Vosk waited for before closing the sentence."""
-    from vosk import KaldiRecognizer
-
-    kaldi = KaldiRecognizer(model, 16000)
-    with wave.open(str(source), "rb") as audio:
-        if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 16000):
-            raise ValueError(f"{source} needs mono 16-bit PCM at 16 kHz")
-        chunks = []
-        while block := audio.readframes(1333):
-            if kaldi.AcceptWaveform(block):
-                chunks.append(json.loads(kaldi.Result())["text"])
-    # Live, a sentence ends only after Vosk hears enough silence. Feed it the way a pause arrives.
-    silence, waited = b"\0" * 2666, 0.0
-    while waited < 3.0:
-        waited += 1333 / 16000
-        if kaldi.AcceptWaveform(silence):
-            chunks.append(json.loads(kaldi.Result())["text"])
-            break
-    else:
-        chunks.append(json.loads(kaldi.FinalResult())["text"])
-    return " ".join(chunks).strip(), waited
-
-
 def _mlx(args, engine, manifest):
     """Per-clip results from experiments/ruby_asr_mlx.py, keyed by audio file."""
     name, *options = engine.split("+")
@@ -342,30 +318,20 @@ def evaluate_asr(args):
     """Word errors, invented words on silence or noise, and the time until the text is ready.
 
     A row with empty `text` is silence or room noise: every word heard there is invented.
-    `ready_s` counts from the end of speech. For Vosk it includes the silence it waits for.
-    The MLX models need an end-of-speech detector in front, which adds its own pause.
+    `ready_s` is decoding time after the end of speech. Live, Ruby's end-of-speech
+    detector adds its own pause (gesture_control.whisper_ear.END_S) in front of it.
     """
-    from vosk import Model, SetLogLevel
-
-    SetLogLevel(-1)
-    vosk = Model(model_path=str(args.vosk))
     rows = [json.loads(line) for line in args.manifest.read_text().splitlines() if line.strip()]
-    methods = ["vosk"]
+    methods = list(args.mlx_engines)
     if args.whisper and args.weights:
         methods.append("whisper_cli")
-    if args.mlx_python:
-        methods.extend(args.mlx_engines)
     for method in methods:
         totals = Counter()
         ready = []
-        mlx = _mlx(args, method, args.manifest) if method not in ("vosk", "whisper_cli") else None
+        mlx = _mlx(args, method, args.manifest) if method != "whisper_cli" else None
         for row in rows:
             source = args.manifest.parent / row["audio"]
-            if method == "vosk":
-                # Decoding runs while the person speaks. What is left is the wait for silence.
-                heard, waited = _vosk(vosk, source)
-                ready.append(waited)
-            elif method == "whisper_cli":
+            if method == "whisper_cli":
                 start = perf_counter()
                 command = [str(args.whisper), "-m", str(args.weights), "-f", str(source),
                            "-nt", "-np", "-t", str(args.whisper_threads), "-l", args.language]
@@ -405,13 +371,13 @@ def main():
     audio.add_argument("--voices", nargs="+", default=["Samantha"])
     asr = sub.add_parser("asr")
     asr.add_argument("manifest", type=Path)
-    asr.add_argument("--vosk", type=Path, required=True)
     asr.add_argument("--whisper", type=Path)
     asr.add_argument("--weights", type=Path)
     asr.add_argument("--language", default="en")
     asr.add_argument("--whisper-threads", type=int, default=2)
     asr.add_argument("--whisper-cpu", action="store_true")
-    asr.add_argument("--mlx-python", type=Path, help="the .venv-ear interpreter for MLX speech models")
+    asr.add_argument("--mlx-python", type=Path, default=Path(".venv-ear/bin/python"),
+                     help="the .venv-ear interpreter for MLX speech models")
     asr.add_argument("--mlx-engines", nargs="+", default=["whisper", "whisper+vad"],
                      help="whisper or parakeet, with +vad (Silero VAD in front) or +prompt (Ruby's words)")
     args = parser.parse_args()

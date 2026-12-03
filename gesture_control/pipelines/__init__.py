@@ -1,4 +1,4 @@
-"""Wake while Ruby's Terminal is closed. Commands are recognized by Vosk inside the Terminal."""
+"""Wake while Ruby's Terminal is closed. Whisper hears inside the Terminal."""
 
 from gesture_control.hearing import Hearing
 
@@ -9,7 +9,7 @@ def current():
 
 def describe():
     return (
-        "Commands use the local Vosk model.\n"
-        "Wake, while her Terminal is closed: openWakeWord.\n"
+        "Commands: Whisper large-v3-turbo behind Silero VAD.\n"
+        "Wake, while her Terminal is closed: openWakeWord, checked by Whisper.\n"
         "A known sentence runs. Anything else goes to the dialogue model."
     )

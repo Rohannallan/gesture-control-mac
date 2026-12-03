@@ -4,13 +4,9 @@
 .venv-ear/
 models/qwen35-sft/
 models/qwen35-adapter/
-models/qwen35-intent/
-models/qwen35-intent-adapter/
 __pycache__/
 models/*.task
-models/vosk-model-*/
 models/kokoro/
-models/sherpa-streaming/
 models/wake/
 models/vad/
 models/ruby/

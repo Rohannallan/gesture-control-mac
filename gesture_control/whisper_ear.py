@@ -1,12 +1,12 @@
 """Ruby's hearing with Whisper: Silero VAD finds each sentence, Whisper writes it down.
 
-`WhisperEar` answers the calls Ruby makes on a Vosk recognizer (AcceptWaveform, Result,
-FinalResult, PartialResult, Reset), so her listening loop and command rules are unchanged.
-Whisper runs in its own process (gesture_control/whisper_serve.py, `.venv-ear`) and is
-asked on a worker thread, so the microphone is never held up.
+Ruby feeds `WhisperEar` microphone audio with AcceptWaveform, reads each finished sentence
+with Result, and calls Reset after her own speech. Whisper runs in its own process
+(gesture_control/whisper_serve.py, `.venv-ear`) and is asked on a worker thread, so the
+microphone is never held up.
 
-The result has text and no per-word scores. Whisper's word probabilities are not on
-Vosk's scale (a correctly heard "Ruby" scored 0.46), and computing them doubles the
+The result has text and no per-word scores: Whisper's word probabilities are not a
+usable confidence (a correctly heard "Ruby" scored 0.46), and computing them doubles the
 time. The VAD keeps silence and noise out instead.
 """
 
@@ -27,7 +27,7 @@ from gesture_control.speech_vad import FRAME, QUIET, RATE, SPEECH, Vad
 ROOT = Path(__file__).resolve().parent.parent
 PYTHON = ROOT / ".venv-ear" / "bin" / "python"
 START_FRAMES = 2  # 64 ms of speech starts a sentence
-END_S = 0.5  # this much quiet ends it. Vosk waited 1.3 to 1.5 s.
+END_S = 0.5  # this much quiet ends it
 PREROLL_S = 0.3  # audio kept from just before the speech was detected
 MAX_S = 15.0  # a sentence this long is sent anyway
 REPLY_S = 10.0  # a transcription that takes longer than this is abandoned
@@ -132,12 +132,6 @@ class WhisperEar:
         text, self._result = self._result, ""
         return json.dumps({"text": text})
 
-    def FinalResult(self):
-        return self.Result()
-
-    def PartialResult(self):
-        return json.dumps({"partial": ""})
-
     def _step(self, frame):
         probability = self._vad.score(frame.astype(np.float32) / 32768.0)
         if not self._sentence:
@@ -164,8 +158,9 @@ class WhisperEar:
 
 
 def open_whisper_ear():
-    """(ear, process), or None when RUBY_EAR=vosk or Whisper cannot start here."""
-    if os.environ.get("RUBY_EAR") == "vosk" or not PYTHON.is_file():
+    """(ear, process), or None when Whisper cannot start here."""
+    if not PYTHON.is_file():
+        print(f"Ruby's Whisper hearing needs {PYTHON}.", flush=True)
         return None
     try:
         vad = Vad()

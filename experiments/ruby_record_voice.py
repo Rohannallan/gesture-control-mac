@@ -113,9 +113,8 @@ def main():
     with (folder / "manifest.jsonl").open("w", encoding="utf-8") as manifest:
         for row in rows:
             manifest.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print(f"{len(rows)} clips. Compare the speech models with:\n"
-          f"  .venv/bin/python -m experiments.ruby_voice_eval asr {folder / 'manifest.jsonl'} "
-          f"--vosk models/vosk-model-en-in-0.5 --mlx-python .venv-ear/bin/python", flush=True)
+    print(f"{len(rows)} clips. Score the speech models with:\n"
+          f"  .venv/bin/python -m experiments.ruby_voice_eval asr {folder / 'manifest.jsonl'}", flush=True)
 
 
 if __name__ == "__main__":

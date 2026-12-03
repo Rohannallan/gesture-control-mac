@@ -6,8 +6,7 @@ After a normal reply, “make it shorter” works in the same conversation windo
 in Ruby’s Terminal to interrupt speech and ask a follow-up. Use the view’s q or Escape to
 stop the controller independently of the dialogue model.
 
-Ruby uses local Whisper behind Silero VAD for recognition (Vosk when Whisper is not set up),
-MLX for dialogue, and Kokoro for speech. The
+Ruby uses local Whisper behind Silero VAD for recognition, MLX for dialogue, and Kokoro for speech. The
 controller validates actions against the session and control revision and provides the
 spoken result. Ruby’s Terminal uses its configured microphone. While she is speaking,
 only “kill the gesture control” and “bye bye, Ruby” are heard, and a sentence that is
@@ -25,9 +24,7 @@ sequence while Ruby is idle.
 ```sh
 .venv/bin/python -m experiments.ruby_voice_eval router
 .venv/bin/python -m experiments.ruby_voice_eval make-audio /tmp/ruby-eval-audio --voices Samantha Rishi
-.venv/bin/python -m experiments.ruby_voice_eval asr /tmp/ruby-eval-audio/manifest.jsonl \
-  --vosk models/vosk-model-en-in-0.5 --whisper /path/to/whisper-cli \
-  --weights /path/to/ggml-base-q5_1.bin --whisper-cpu --whisper-threads 4
+.venv/bin/python -m experiments.ruby_voice_eval asr /tmp/ruby-eval-audio/manifest.jsonl
 
 ruby_mlx="$HOME/Library/Application Support/GestureLayer/ruby-intent/qwen-1.5b/venv/bin/python"
 HF_HUB_OFFLINE=1 "$ruby_mlx" -m experiments.ruby_voice_eval model /path/to/local-mlx-model \

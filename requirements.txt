@@ -3,8 +3,6 @@ opencv-python==5.0.0.93
 numpy==2.5.4
 pyobjc-framework-Quartz==13.0
 sounddevice==0.5.6
-vosk==0.3.44
 kokoro-onnx==0.6.1
 openwakeword==0.6.0
-sherpa-onnx==2.0.3
-aec-audio-processing==1.0.1
+onnxruntime==1.32.0

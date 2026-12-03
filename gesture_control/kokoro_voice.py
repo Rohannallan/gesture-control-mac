@@ -55,8 +55,6 @@ class KokoroSpeaker:
                     stream.abort()
                     return False
                 chunk = audio[start:start + block].astype("float32", copy=False)
-                from gesture_control.playback_reference import PLAYBACK
-                PLAYBACK.write(chunk, rate)
                 stream.write(chunk.reshape(-1, 1))
                 if start == 0 and on_start is not None:
                     on_start()

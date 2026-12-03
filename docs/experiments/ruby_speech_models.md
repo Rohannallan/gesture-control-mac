@@ -1,8 +1,9 @@
 # Experiment R1: a speech model for Ruby
 
 **Date:** 3 December 2026 · **Code:** branch `ruby` after `e56069b` · **Decision: ADOPT Whisper large-v3-turbo
-behind Silero VAD as Ruby's default hearing, at the owner's request before their own recordings;
-Vosk stays as the fallback. Parakeet and the command-word prompt are REJECTED.**
+behind Silero VAD as Ruby's hearing, at the owner's request before their own recordings. After a
+live session the owner had Vosk removed entirely, wake check included. Parakeet and the
+command-word prompt are REJECTED.**
 
 ## Why
 
@@ -88,7 +89,9 @@ curl -L -o models/vad/silero_vad.onnx \
   https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx
 .venv/bin/python -m experiments.ruby_record_voice
 .venv/bin/python -m experiments.ruby_voice_eval asr recordings/ruby-voice/<time>/manifest.jsonl \
-  --vosk models/vosk-model-en-in-0.5 --mlx-python .venv-ear/bin/python
+  --mlx-engines whisper whisper+vad parakeet
 ```
+
+Vosk has since been removed from the repository; its row above is from `439fd1e`.
 
 The first MLX run downloads the Whisper model from Hugging Face. After that everything is local.

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import plistlib
+import re
 import select
 import shlex
 import signal
@@ -22,78 +23,36 @@ PHRASES = (
     "time to wake up ruby", "ruby time to wake up",
     "it's time to wake up ruby", "ruby it's time to wake up",
     "it is time to wake up ruby", "ruby it is time to wake up",
-    # Indian English Vosk has "wakey". Older US/UK small models wrote "wacky".
     "wakey wakey ruby", "ruby wakey wakey",
+    # Whisper writes "wakey wakey" as "wacky wacky" for an Indian English voice.
     "wacky wacky ruby", "ruby wacky wacky",
 )
-MIN_CONFIDENCE = 0.65
-MAX_LEADING_NOISE_S = 0.15
-# The small model often ends a result in the middle of the sentence.
-PHRASE_WINDOW_S = 5.0
 _CAPTURE_OPEN_S = 15.0
 # Capture prints ALIVE while waiting. Missing that means the child is wedged.
 _CAPTURE_HEARTBEAT_S = 10.0
 _CAPTURE_IDLE_S = 35.0
 
 
-def is_wake(result):
-    return wake_rejection(result) is None
+def _words(text):
+    """Whisper's text as Ruby's phrases spell it: lower case, no punctuation."""
+    return re.findall(r"[a-z']+", text.casefold().replace("\u2019", "'"))
 
 
-def _phrase_text(text):
-    return " ".join(word for word in text.split() if word != "[unk]")
-
-
-def _drop_edge_unknown(text, words):
-    """Ignore a short unknown sound at either edge. A longer one can be a real word."""
-    text_words = text.split()
-    words = list(words)
-    for index in (0, -1):
-        if not text_words or text_words[index] != "[unk]":
-            continue
-        if not words or words[index].get("word") != "[unk]":
-            return text, words
-        start, end = words[index].get("start"), words[index].get("end")
-        if start is None or end is None or not 0 <= end - start <= MAX_LEADING_NOISE_S:
-            return text, words
-        text_words.pop(index)
-        words.pop(index)
-    return " ".join(text_words), words
-
-
-def wake_rejection(result):
-    """Return the reason this completed Vosk utterance cannot launch Ruby."""
-    text, words = _drop_edge_unknown(result.get("text", ""), result.get("result", ()))
-    if not text or not words:
-        return "no words decoded"
-    if text not in PHRASES:
-        return "not a complete recognized wake phrase"
-    if any(word["conf"] < MIN_CONFIDENCE for word in words):
-        return "low speech confidence"
-    return None
-
-
-def phrase_span(words):
-    """A wake phrase these words form in order, or None. `[unk]` is ignored."""
-    kept = [word for word in words if word.get("word") not in (None, "[unk]")]
-    tokens = [word["word"] for word in kept]
+def wake_phrase(text):
+    """The wake phrase this text says, or None. A sentence that refuses one is not one."""
+    words = _words(text)
+    if embeds_phrase(words):
+        return None
     for phrase in sorted(PHRASES, key=lambda item: len(item.split()), reverse=True):
         parts = phrase.split()
-        size = len(parts)
-        if len(tokens) < size:
-            continue
-        for start in range(len(tokens) - size + 1):
-            if tokens[start:start + size] != parts:
-                continue
-            span = kept[start:start + size]
-            if all(word.get("conf", 0) >= MIN_CONFIDENCE for word in span):
+        for start in range(len(words) - len(parts) + 1):
+            if words[start:start + len(parts)] == parts:
                 return phrase
     return None
 
 
-def embeds_phrase(text):
+def embeds_phrase(words):
     """True when a longer sentence mentions a wake phrase in order to refuse it."""
-    words = [word for word in text.split() if word != "[unk]"]
     if not any(word in words for word in ("don't", "not", "yesterday", "if", "told")):
         return False
     for phrase in PHRASES:
@@ -107,30 +66,6 @@ def embeds_phrase(text):
 
 class MicrophoneChanged(Exception):
     """The default input changed while a stream was already open."""
-
-
-def _accepted_phrase(result, recent):
-    """The wake phrase in this result, or in the last few seconds of short pieces."""
-    if is_wake(result):
-        recent.clear()
-        return _phrase_text(result.get("text", ""))
-    text, words = _drop_edge_unknown(result.get("text", ""), result.get("result", ()))
-    if embeds_phrase(text):
-        recent.clear()
-        return None
-    if not text:
-        return None
-    now = time.monotonic()
-    for word in words:
-        if word.get("word") in (None, "[unk]"):
-            continue
-        recent.append((now, word))
-    cutoff = now - PHRASE_WINDOW_S
-    recent[:] = [item for item in recent if item[0] >= cutoff]
-    phrase = phrase_span([word for _, word in recent])
-    if phrase:
-        recent.clear()
-    return phrase
 
 
 def _close_ruby_window(tty=""):
@@ -341,19 +276,11 @@ def _capture_phrase():
 
 def capture():
     """Listen once and exit. Process exit is what releases the microphone."""
-    from vosk import Model, SetLogLevel
-
     from gesture_control.pipelines import current
-    from gesture_control.ruby import MODEL_PATH
 
     signal.signal(signal.SIGTERM, _finish)
-    if not MODEL_PATH.is_dir():
-        print(f"Wake word check needs the Vosk model at {MODEL_PATH}.", flush=True)
-        return
-    SetLogLevel(-1)
-    model = Model(model_path=str(MODEL_PATH))
     pipeline = current()
-    print("Wake pipeline: openWakeWord, then Vosk.", flush=True)
+    print("Wake pipeline: openWakeWord, then Whisper.", flush=True)
     print(f"Ruby Wake is listening on {pipeline.input_name()}.", flush=True)
     while True:
         try:
@@ -361,7 +288,7 @@ def capture():
         except Exception as error:
             print(f"Ruby Wake {error}. Listening again.", flush=True)
             continue
-        phrase = _confirm_phrase(model, audio)
+        phrase = _confirm_phrase(audio)
         if phrase:
             print(f"Heard {phrase!r}.", flush=True)
             print(f"WAKE {phrase}", flush=True)
@@ -392,39 +319,31 @@ def _wake_with_heartbeat(pipeline):
     return box["audio"]
 
 
-def _wake_grammar():
-    return json.dumps(["[unk]", *PHRASES])
+def _confirm_phrase(audio):
+    """The wake phrase in openWakeWord's lookback audio, or None when the words are something else.
 
-
-def _confirm_phrase(model, audio):
-    """The wake phrase in this lookback audio, or None when the words are something else.
-
-    Only the openWakeWord buffer is decoded. Opening a second microphone here used to
-    hang Core Audio and leave the capture child stuck until a force restart.
+    Only that buffer is read. Opening a second microphone here used to hang Core Audio
+    and leave the capture child stuck until a force restart. Whisper is loaded for this
+    one check and closed, so it holds no memory while Ruby sleeps.
     """
-    from vosk import KaldiRecognizer
+    import numpy as np
 
-    from gesture_control.ruby import MODEL_PATH, SPEECH_RATE
+    from gesture_control.speech_vad import Vad
+    from gesture_control.whisper_ear import WhisperProcess
 
-    grammar = _wake_grammar() if (MODEL_PATH / "graph" / "HCLr.fst").is_file() else None
-    recognizer = KaldiRecognizer(model, SPEECH_RATE, grammar) if grammar else KaldiRecognizer(model, SPEECH_RATE)
-    recognizer.SetWords(True)
-    recent = []
-    raw = audio.astype("int16").tobytes()
-    frame = max(2, (SPEECH_RATE // 10) * 2)
-    for index in range(0, len(raw), frame):
-        heard = _phrase_from(recognizer, recent, raw[index:index + frame])
-        if heard:
-            return heard
-    return _accepted_phrase(json.loads(recognizer.FinalResult()), recent)
-
-
-def _phrase_from(recognizer, recent, pcm):
-    from gesture_control.ruby import accept_waveform
-
-    if not pcm or not accept_waveform(recognizer, pcm):
+    speech = Vad().speech(audio.astype(np.float32) / 32768.0)
+    if speech is None:  # Whisper invents words in silence and noise.
         return None
-    return _accepted_phrase(json.loads(recognizer.Result()), recent)
+    whisper = WhisperProcess()
+    try:
+        if not whisper.start():
+            print("Ruby Wake could not start Whisper to check the phrase.", flush=True)
+            return None
+        text = whisper.transcribe((speech * 32768.0).clip(-32768, 32767).astype(np.int16).tobytes())
+    finally:
+        whisper.close()
+    print(f"Wake check heard: {text!r}", flush=True)
+    return wake_phrase(text)
 
 
 def serve():
