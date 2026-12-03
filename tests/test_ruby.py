@@ -243,10 +243,11 @@ class RubyLearning(unittest.TestCase):
         self.assertIs(mouse.command, Command.MOUSE_OFF)
         self.assertIsNone(self.route(listener, "who really killed a dutch and job", 14))
 
-    def route(self, listener, text, now, parser=None, lesson=None):
+    def route(self, listener, text, now, parser=None, lesson=None, interpreted=None):
         with listener._condition:
             return listener._command_from_transcript(self._result(text), now, lesson,
-                                                     parser or CommandInterpreter(session=True))
+                                                     parser or CommandInterpreter(session=True),
+                                                     interpreted=interpreted)
 
     def play(self, listener):
         reply = listener._replies.popleft()
@@ -549,6 +550,54 @@ class RubyLearning(unittest.TestCase):
                 reloaded._load_preferences()
                 self.assertEqual(reloaded._preferences,
                                  {"name": "Rohan", "no_honorific": False, "brief": True})
+
+    def test_intent_reading_is_only_an_offer_for_speech_meant_for_her(self):
+        listener = RubyListener()
+        self.assertIsNone(self.route(listener, "ruby starred the jester troll", 1,
+                                     interpreted="start gesture control"))
+        self.assertFalse(listener._commands)
+        self.assertIsNone(listener._pending_task)
+        offer = self.play(listener)
+        self.assertEqual(offer.text, "Do you want me to start gesture control?")
+        self.assertEqual(self.route(listener, "yes", 2), CommandRequest(Command.START, listener._turn, ("idle",)))
+
+        listener = RubyListener()
+        self.assertIsNone(self.route(listener, "ruby don't start the jester troll", 1,
+                                     interpreted="start gesture control"))
+        self.assertFalse(listener._replies)
+        self.assertIsNotNone(listener._pending_task)
+
+    def test_intent_model_is_asked_only_about_unmatched_speech_meant_for_her(self):
+        listener = RubyListener()
+        parser = CommandInterpreter(session=True)
+        wants = lambda text: listener._wants_intent({"text": text}, 1, parser)
+        self.assertTrue(wants("ruby starred the jester troll"))
+        for text in ("ruby kill the gesture control", "bye bye ruby", "ruby start gesture control",
+                     "ruby is drag on", "yes", "someone talking near the mac"):
+            self.assertFalse(wants(text), text)
+
+    def test_intent_worker_does_not_hold_up_the_microphone(self):
+        from time import monotonic, sleep
+        from gesture_control.ruby import IntentWorker
+
+        class SlowParser:
+            def parse(self, heard):
+                sleep(0.3)
+                return {"intent": "COMMAND", "interpreted": "start gesture control"}
+
+        stop = Event()
+        worker = IntentWorker(SlowParser(), stop)
+        started = monotonic()
+        worker.submit("starred the jester troll", {"text": "ruby starred the jester troll"})
+        self.assertLess(monotonic() - started, 0.1)
+        self.assertEqual(worker.finished(), [])
+        deadline = monotonic() + 3
+        done = []
+        while not done and monotonic() < deadline:
+            done = worker.finished()
+            sleep(0.02)
+        stop.set()
+        self.assertEqual(done, [({"text": "ruby starred the jester troll"}, "start gesture control")])
 
     def test_qwen_process_round_trip(self):
         from gesture_control.qwen_commands import QwenCommands

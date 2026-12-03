@@ -2,6 +2,7 @@
 
 import json
 import os
+import queue
 import re
 import select
 import sys
@@ -400,20 +401,45 @@ class HearingCorrections:
 _SKIP_INTENT = frozenset({"CHAT", "IGNORE"})
 
 
-def _apply_intent(intent_parser, heard, text):
-    """Optional LoRA path (RUBY_INTENT_ADAPTER). Does not replace conversational Qwen."""
-    if intent_parser is None:
-        return text
-    parsed = intent_parser.parse(heard)
-    if not parsed:
-        return text
-    if parsed.get("intent") in _SKIP_INTENT:
-        return text
+def _interpreted(parsed):
+    """The intent model's reading of a mishearing, or None."""
+    if not parsed or parsed.get("intent") in _SKIP_INTENT:
+        return None
     interpreted = parsed.get("interpreted")
     if not isinstance(interpreted, str) or not interpreted.strip():
-        return text
-    fixed = correct_hearing(interpreted.strip())
-    return fixed or text
+        return None
+    return correct_hearing(interpreted.strip()) or None
+
+
+class IntentWorker:
+    """Ask the optional intent LoRA (RUBY_INTENT_ADAPTER) without holding up the microphone."""
+
+    def __init__(self, parser, stop):
+        self._parser = parser
+        self._stop = stop
+        self._jobs = queue.Queue()
+        self._done = queue.Queue()
+        threading.Thread(target=self._run, name="ruby-intent", daemon=True).start()
+
+    def submit(self, heard, payload):
+        self._jobs.put((heard, payload))
+
+    def finished(self):
+        """(payload, reading) for every finished job, without waiting."""
+        done = []
+        while True:
+            try:
+                done.append(self._done.get_nowait())
+            except queue.Empty:
+                return done
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                heard, payload = self._jobs.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            self._done.put((payload, _interpreted(self._parser.parse(heard))))
 
 
 def _request(text):
@@ -1104,6 +1130,7 @@ class RubyListener:
     def _decode(self, stream, rate, decoder, *, transcription=None, lesson=None, corrections=None,
                 intent_parser=None):
         parser = CommandInterpreter(session=True)
+        intent = IntentWorker(intent_parser, self._stop) if intent_parser is not None else None
         audio = deque(maxlen=_LESSON_AUDIO_SECONDS * 12)
         transcription_until = 0.0
         first_audio = time.monotonic()
@@ -1126,6 +1153,13 @@ class RubyListener:
                     result, self._finished_task = self._finished_task, None
                     if result is not None:
                         self._respond(*result)
+                if intent is not None:
+                    for (turn, routed), interpreted in intent.finished():
+                        # A newer sentence has already been answered. This one is stale.
+                        if turn == self._turn:
+                            if interpreted:
+                                print(f"Intent model: {interpreted}", flush=True)
+                            self._route(routed, lesson, parser, interpreted)
                 if playback is not None and not playback.is_alive():
                     playback = None
                     self._speaking = ""
@@ -1222,24 +1256,55 @@ class RubyListener:
                 audio.clear()
                 heard = correct_hearing(result.get("text") or "")
                 text = corrections.apply(heard) if corrections is not None else heard
-                text = _apply_intent(intent_parser, heard, text)
                 if text:
                     result = {**result, "text": text}
                     print(f"Heard: {heard}", flush=True)
                     if text != heard:
                         print(f"Using: {text}", flush=True)
-                with self._condition:
-                    if not self._muted.is_set():
-                        command = self._command_from_transcript(result, time.monotonic(), lesson, parser)
-                        if command:
-                            self._commands.append(command)
-                            self._condition.notify_all()
+                if intent is not None and self._wants_intent(result, time.monotonic(), parser):
+                    intent.submit(heard, (self._turn, result))
+                    continue
+                self._route(result, lesson, parser)
         finally:
             self._stop.set()
             if self._playback_cancel is not None:
                 self._playback_cancel.set()
             if playback is not None:
                 playback.join(timeout=2)
+
+    def _route(self, result, lesson, parser, interpreted=None):
+        with self._condition:
+            if self._muted.is_set():
+                return
+            command = self._command_from_transcript(result, time.monotonic(), lesson, parser,
+                                                    interpreted=interpreted)
+            if command:
+                self._commands.append(command)
+                self._condition.notify_all()
+
+    def _wants_intent(self, result, now, parser):
+        """Ask the intent model only about speech for Ruby that matched nothing she knows."""
+        text = result.get("text", "")
+        if not text or exit_command(text) is not None:
+            return False
+        addressed, phrase = _request(text)
+        if (not phrase or _known_command(phrase) is not None or _contained_command(phrase) is not None
+                or phrase in _CONFIRM_WORDS or phrase in _CANCEL_WORDS or phrase in _STATUS_WORDS):
+            return False
+        return addressed or now < parser._awake_until or now < self._conversation_until
+
+    def _offer_interpreted(self, interpreted, phrase):
+        """The intent model's reading becomes an offer to confirm, never an action by itself."""
+        if _NEGATION.search(phrase) or _MENTION.search(phrase) or _ASKING.match(phrase):
+            return False
+        action = _known_command(_request(interpreted)[1])
+        if action not in _TRACKED:
+            return False
+        stamp = controller_stamp(self.gesture_status())
+        if stamp is None or (stamp == ("idle",) and action not in {Command.START, Command.MEDICAL, Command.COMBINED}):
+            return False
+        self._queue_speech(SpokenReply(f"Do you want me to {action.value}?", self._turn, True, (action, stamp)))
+        return True
 
     @staticmethod
     def _recover_exact_command(result, decoder, audio, now, parser):
@@ -1277,7 +1342,7 @@ class RubyListener:
             return constrained
         return result
 
-    def _command_from_transcript(self, result, now, lesson, parser):
+    def _command_from_transcript(self, result, now, lesson, parser, interpreted=None):
         """Route a completed transcript while the listener condition is held."""
         text = result.get("text", "")
         leaving = exit_command(text)
@@ -1344,6 +1409,8 @@ class RubyListener:
                 if command in _TRACKED or command in _READS:
                     return CommandRequest(command, self._turn)
                 return command
+            if interpreted and self._offer_interpreted(interpreted, phrase):
+                return None
         if phrase in _STATUS_WORDS:
             self.speak_status(self._turn, phrase)
             return None
