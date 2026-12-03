@@ -47,7 +47,7 @@ class Hearing:
         del phrases
         model = _wake_model()
         hit = {}
-        seen = {"frames": 0, "streak": 0}
+        seen = {"frames": 0, "streak": 0, "last": time.monotonic()}
         audio = np.zeros(0, dtype=np.int16)
 
         def callback(indata, _frames, _time, status):
@@ -55,6 +55,7 @@ class Hearing:
             if status or "audio" in hit:
                 return
             seen["frames"] += 1
+            seen["last"] = time.monotonic()
             pcm = (np.clip(indata[:, 0], -1, 1) * 32767.0).astype(np.int16)
             audio = np.concatenate((audio, pcm))
             if audio.size > RATE * 3:
@@ -73,6 +74,11 @@ class Hearing:
         with sounddevice.InputStream(samplerate=RATE, channels=1, dtype="float32",
                                       blocksize=WAKE_BLOCK, callback=callback):
             while "audio" not in hit:
+                quiet = time.monotonic() - seen["last"]
+                if seen["frames"] == 0 and quiet > 5.0:
+                    raise RuntimeError("microphone did not start")
+                if seen["frames"] > 0 and quiet > 3.0:
+                    raise RuntimeError("microphone went silent")
                 time.sleep(0.05)
         return hit["audio"]
 

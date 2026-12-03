@@ -22,7 +22,8 @@ PHRASES = (
     "time to wake up ruby", "ruby time to wake up",
     "it's time to wake up ruby", "ruby it's time to wake up",
     "it is time to wake up ruby", "ruby it is time to wake up",
-    # The small model has no spelling "wakey". Those sounds come out as "wacky".
+    # Indian English Vosk has "wakey". Older US/UK small models wrote "wacky".
+    "wakey wakey ruby", "ruby wakey wakey",
     "wacky wacky ruby", "ruby wacky wacky",
 )
 MIN_CONFIDENCE = 0.65
@@ -30,6 +31,9 @@ MAX_LEADING_NOISE_S = 0.15
 # The small model often ends a result in the middle of the sentence.
 PHRASE_WINDOW_S = 5.0
 _CAPTURE_OPEN_S = 15.0
+# Capture prints ALIVE while waiting. Missing that means the child is wedged.
+_CAPTURE_HEARTBEAT_S = 10.0
+_CAPTURE_IDLE_S = 35.0
 
 
 def is_wake(result):
@@ -297,6 +301,7 @@ def _capture_phrase():
     _capture_proc = proc
     opened = False
     started = time.monotonic()
+    last_line = time.monotonic()
     phrase = None
     pending = b""
     try:
@@ -311,6 +316,9 @@ def _capture_phrase():
                 while b"\n" in pending:
                     raw, pending = pending.split(b"\n", 1)
                     line = raw.decode("utf-8", "replace")
+                    last_line = time.monotonic()
+                    if line == "ALIVE":
+                        continue
                     if line.startswith("Ruby Wake is listening") or line.startswith("Wake pipeline:"):
                         opened = True
                     if line.startswith("WAKE "):
@@ -321,6 +329,9 @@ def _capture_phrase():
                 break
             elif not opened and time.monotonic() - started > _CAPTURE_OPEN_S:
                 print("Ruby Wake microphone stalled. Listening again.", flush=True)
+                break
+            elif opened and time.monotonic() - last_line > _CAPTURE_IDLE_S:
+                print("Ruby Wake capture went quiet. Listening again.", flush=True)
                 break
         return phrase
     finally:
@@ -345,7 +356,11 @@ def capture():
     print("Wake pipeline: openWakeWord, then Vosk.", flush=True)
     print(f"Ruby Wake is listening on {pipeline.input_name()}.", flush=True)
     while True:
-        audio = pipeline.wake(PHRASES)
+        try:
+            audio = _wake_with_heartbeat(pipeline)
+        except Exception as error:
+            print(f"Ruby Wake {error}. Listening again.", flush=True)
+            continue
         phrase = _confirm_phrase(model, audio)
         if phrase:
             print(f"Heard {phrase!r}.", flush=True)
@@ -354,36 +369,53 @@ def capture():
         print("That sound was not a wake phrase. Still listening.", flush=True)
 
 
+def _wake_with_heartbeat(pipeline):
+    """Run openWakeWord and keep the parent alive while the score has not fired yet."""
+    import threading
+
+    box = {}
+    failure = {}
+
+    def run():
+        try:
+            box["audio"] = pipeline.wake(PHRASES)
+        except Exception as error:
+            failure["error"] = error
+
+    thread = threading.Thread(target=run, name="ruby-wake-score", daemon=True)
+    thread.start()
+    while thread.is_alive():
+        print("ALIVE", flush=True)
+        thread.join(_CAPTURE_HEARTBEAT_S)
+    if "error" in failure:
+        raise failure["error"]
+    return box["audio"]
+
+
 def _wake_grammar():
     return json.dumps(["[unk]", *PHRASES])
 
 
 def _confirm_phrase(model, audio):
-    """The wake phrase in this audio, or None when the words are something else."""
-    import sounddevice
+    """The wake phrase in this lookback audio, or None when the words are something else.
+
+    Only the openWakeWord buffer is decoded. Opening a second microphone here used to
+    hang Core Audio and leave the capture child stuck until a force restart.
+    """
     from vosk import KaldiRecognizer
 
-    from gesture_control.ruby import MODEL_PATH, SPEECH_RATE, accept_waveform, open_speech_input, resample_pcm
+    from gesture_control.ruby import MODEL_PATH, SPEECH_RATE
 
     grammar = _wake_grammar() if (MODEL_PATH / "graph" / "HCLr.fst").is_file() else None
     recognizer = KaldiRecognizer(model, SPEECH_RATE, grammar) if grammar else KaldiRecognizer(model, SPEECH_RATE)
     recognizer.SetWords(True)
     recent = []
-    heard = _phrase_from(recognizer, recent, audio.astype("int16").tobytes())
-    if heard:
-        return heard
-    stream, rate = open_speech_input(sounddevice)
-    deadline = time.monotonic() + 2.0
-    with stream:
-        while time.monotonic() < deadline:
-            block, overflowed = stream.read(max(1, rate // 10))
-            if overflowed:
-                recognizer.Reset()
-                recent.clear()
-                continue
-            heard = _phrase_from(recognizer, recent, resample_pcm(bytes(block), rate))
-            if heard:
-                return heard
+    raw = audio.astype("int16").tobytes()
+    frame = max(2, (SPEECH_RATE // 10) * 2)
+    for index in range(0, len(raw), frame):
+        heard = _phrase_from(recognizer, recent, raw[index:index + frame])
+        if heard:
+            return heard
     return _accepted_phrase(json.loads(recognizer.FinalResult()), recent)
 
 

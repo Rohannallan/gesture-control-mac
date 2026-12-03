@@ -20,6 +20,8 @@ class WakeDetection(unittest.TestCase):
             ("it's time to wake up ruby", 0.9, True),
             ("ruby it's time to wake up", 0.9, True),
             ("it is time to wake up ruby", 0.9, True),
+            ("wakey wakey ruby", 0.9, True),
+            ("ruby wakey wakey", 0.9, True),
             ("wacky wacky ruby", 0.9, True),
             ("ruby wacky wacky", 0.9, True),
             ("ruby", 0.9, False),
@@ -138,9 +140,26 @@ class WakeDetection(unittest.TestCase):
         proc.poll.return_value = None
         proc.stdout = mock.Mock()
         proc.wait.side_effect = subprocess.TimeoutExpired("capture", 2)
-        clock = iter((0, 20))
+        clock = iter((0.0, 0.0, 20.0, 20.0, 20.0))
         with mock.patch.object(ruby_wake.subprocess, "Popen", return_value=proc), \
                 mock.patch.object(ruby_wake.select, "select", return_value=([], [], [])), \
                 mock.patch.object(ruby_wake.time, "monotonic", side_effect=lambda: next(clock)):
             self.assertIsNone(ruby_wake._capture_phrase())
         proc.kill.assert_called()
+
+    def test_alive_heartbeats_are_kept_off_the_status_log(self):
+        proc = mock.Mock()
+        proc.poll.side_effect = [None, None, 0]
+        proc.stdout = mock.Mock()
+        proc.wait.return_value = 0
+        chunks = [b"ALIVE\n", b""]
+
+        def read(_fd, _size):
+            return chunks.pop(0) if chunks else b""
+
+        with mock.patch.object(ruby_wake.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(ruby_wake.select, "select", return_value=([1], [], [])), \
+                mock.patch.object(ruby_wake.os, "read", side_effect=read), \
+                mock.patch.object(ruby_wake, "print") as shown:
+            self.assertIsNone(ruby_wake._capture_phrase())
+        shown.assert_not_called()
