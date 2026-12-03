@@ -304,47 +304,90 @@ def audio_fixtures(args):
             output.write(json.dumps(row) + "\n")
 
 
+def _vosk(model, source):
+    """(text, close_s): the transcript, and the silence Vosk waited for before closing the sentence."""
+    from vosk import KaldiRecognizer
+
+    kaldi = KaldiRecognizer(model, 16000)
+    with wave.open(str(source), "rb") as audio:
+        if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 16000):
+            raise ValueError(f"{source} needs mono 16-bit PCM at 16 kHz")
+        chunks = []
+        while block := audio.readframes(1333):
+            if kaldi.AcceptWaveform(block):
+                chunks.append(json.loads(kaldi.Result())["text"])
+    # Live, a sentence ends only after Vosk hears enough silence. Feed it the way a pause arrives.
+    silence, waited = b"\0" * 2666, 0.0
+    while waited < 3.0:
+        waited += 1333 / 16000
+        if kaldi.AcceptWaveform(silence):
+            chunks.append(json.loads(kaldi.Result())["text"])
+            break
+    else:
+        chunks.append(json.loads(kaldi.FinalResult())["text"])
+    return " ".join(chunks).strip(), waited
+
+
+def _mlx(args, engine, manifest):
+    """Per-clip results from experiments/ruby_asr_mlx.py, keyed by audio file."""
+    name, *options = engine.split("+")
+    command = [str(args.mlx_python), "-m", "experiments.ruby_asr_mlx", name, str(manifest),
+               *(f"--{option}" for option in options)]
+    process = subprocess.run(command, check=True, text=True, capture_output=True, timeout=1800,
+                             cwd=Path(__file__).resolve().parents[1])
+    return {row["audio"]: row for row in map(json.loads, process.stdout.splitlines())}
+
+
 def evaluate_asr(args):
-    from vosk import KaldiRecognizer, Model, SetLogLevel
+    """Word errors, invented words on silence or noise, and the time until the text is ready.
+
+    A row with empty `text` is silence or room noise: every word heard there is invented.
+    `ready_s` counts from the end of speech. For Vosk it includes the silence it waits for.
+    The MLX models need an end-of-speech detector in front, which adds its own pause.
+    """
+    from vosk import Model, SetLogLevel
 
     SetLogLevel(-1)
     vosk = Model(model_path=str(args.vosk))
+    rows = [json.loads(line) for line in args.manifest.read_text().splitlines() if line.strip()]
     methods = ["vosk"]
     if args.whisper and args.weights:
         methods.append("whisper_cli")
+    if args.mlx_python:
+        methods.extend(args.mlx_engines)
     for method in methods:
         totals = Counter()
-        times = []
-        for line in args.manifest.read_text().splitlines():
-            row = json.loads(line)
+        ready = []
+        mlx = _mlx(args, method, args.manifest) if method not in ("vosk", "whisper_cli") else None
+        for row in rows:
             source = args.manifest.parent / row["audio"]
-            start = perf_counter()
             if method == "vosk":
-                kaldi = KaldiRecognizer(vosk, 16000)
-                with wave.open(str(source), "rb") as audio:
-                    if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 16000):
-                        raise ValueError(f"{source} needs mono 16-bit PCM at 16 kHz")
-                    chunks = []
-                    while block := audio.readframes(1333):
-                        if kaldi.AcceptWaveform(block):
-                            chunks.append(json.loads(kaldi.Result())["text"])
-                    chunks.append(json.loads(kaldi.FinalResult())["text"])
-                    heard = " ".join(chunks).strip()
-            else:
+                # Decoding runs while the person speaks. What is left is the wait for silence.
+                heard, waited = _vosk(vosk, source)
+                ready.append(waited)
+            elif method == "whisper_cli":
+                start = perf_counter()
                 command = [str(args.whisper), "-m", str(args.weights), "-f", str(source),
                            "-nt", "-np", "-t", str(args.whisper_threads), "-l", args.language]
                 if args.whisper_cpu:
                     command.append("-ng")
-                process = subprocess.run(command, check=True, text=True, capture_output=True, timeout=30)
-                heard = process.stdout.strip()
-            times.append(perf_counter() - start)
+                heard = subprocess.run(command, check=True, text=True, capture_output=True,
+                                       timeout=30).stdout.strip()
+                ready.append(perf_counter() - start)
+            else:
+                heard = mlx[row["audio"]]["heard"]
+                ready.append(mlx[row["audio"]]["elapsed_s"])
             expected, actual = tokens(row["text"]), tokens(heard)
-            totals.update(clips=1, words=len(expected), edits=word_errors(expected, actual),
-                          exact=expected == actual)
+            if expected:
+                totals.update(clips=1, words=len(expected), edits=word_errors(expected, actual),
+                              exact=expected == actual)
+            else:
+                totals.update(quiet_clips=1, invented_words=len(actual), invented_clips=bool(actual))
             print(json.dumps({"method": method, "expected": row["text"], "heard": heard,
-                              "elapsed_s": round(times[-1], 3)}, ensure_ascii=False))
-        print(json.dumps({"method": method, **totals, "wer": round(totals["edits"] / totals["words"], 3),
-                          "process_s": stats(times)}))
+                              "ready_s": round(ready[-1], 3)}, ensure_ascii=False))
+        print(json.dumps({"method": method, **totals,
+                          "wer": round(totals["edits"] / totals["words"], 3) if totals["words"] else None,
+                          "ready_s": stats(ready)}))
 
 
 def main():
@@ -368,6 +411,9 @@ def main():
     asr.add_argument("--language", default="en")
     asr.add_argument("--whisper-threads", type=int, default=2)
     asr.add_argument("--whisper-cpu", action="store_true")
+    asr.add_argument("--mlx-python", type=Path, help="the .venv-ear interpreter for MLX speech models")
+    asr.add_argument("--mlx-engines", nargs="+", default=["whisper", "whisper+vad"],
+                     help="whisper or parakeet, with +vad (Silero VAD in front) or +prompt (Ruby's words)")
     args = parser.parse_args()
     if args.check == "router":
         return router()

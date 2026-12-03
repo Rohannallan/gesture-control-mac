@@ -1,6 +1,7 @@
 .venv/
 .venv-moshi/
 .venv-qwen35/
+.venv-ear/
 models/qwen35-sft/
 models/qwen35-adapter/
 models/qwen35-intent/
@@ -11,6 +12,7 @@ models/vosk-model-*/
 models/kokoro/
 models/sherpa-streaming/
 models/wake/
+models/vad/
 models/ruby/
 gesture_control/assist_contacts.json
 gesture_control/sender_mail.json
