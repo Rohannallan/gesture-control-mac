@@ -1286,11 +1286,14 @@ class RubyListener:
                 audio.clear()
                 heard = correct_hearing(result.get("text") or "")
                 text = corrections.apply(heard) if corrections is not None else heard
-                if text:
-                    result = {**result, "text": text}
-                    print(f"Heard: {heard}", flush=True)
-                    if text != heard:
-                        print(f"Using: {text}", flush=True)
+                # Vosk closes a stretch of noise as an empty sentence. It is nothing to route,
+                # and routing it would end the few seconds she listens after her name.
+                if not text:
+                    continue
+                result = {**result, "text": text}
+                print(f"Heard: {heard}", flush=True)
+                if text != heard:
+                    print(f"Using: {text}", flush=True)
                 if intent is not None and self._wants_intent(result, time.monotonic(), parser):
                     intent.submit(heard, (self._turn, result))
                     continue

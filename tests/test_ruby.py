@@ -1115,6 +1115,24 @@ class RubyLaunch(unittest.TestCase):
             listener._decode(stream, 48000, decoder)
         self.assertIn(Command.SLEEP, listener._commands)
 
+    def test_an_empty_sentence_is_not_routed(self):
+        listener = RubyListener()
+        stream = mock.Mock()
+
+        def read(_frames):
+            if stream.read.call_count == 2:
+                listener._stop.set()
+            return b"\x01\x00", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps({"text": ""})
+        with mock.patch.object(listener, "_route") as route, mock.patch("builtins.print") as printed:
+            listener._decode(stream, 16000, decoder)
+        route.assert_not_called()
+        printed.assert_not_called()
+
     def test_her_own_sentence_is_not_a_stop_command(self):
         listener = RubyListener()
         listener._speaking = "Turning gesture control off."
