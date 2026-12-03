@@ -317,7 +317,7 @@ def accept_waveform(decoder, data):
 
 
 def correct_hearing(text):
-    """Repair the words Sherpa consistently substitutes in a command.
+    """Repair the words the recognizer consistently substitutes in a command.
 
     "start" comes out as "starred" or "started", and "gesture" comes out as
     "jester", "digestion", or "usher". Left like that, the dialogue model reads
@@ -997,7 +997,7 @@ class RubyListener:
         return reply
 
     def _listen(self):
-        """Commands use the local Vosk model. Sherpa was mishearing them."""
+        """Commands use the local Vosk model."""
         try:
             import sounddevice
             from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -1065,93 +1065,6 @@ class RubyListener:
             self._stop.set()
             with self._condition:
                 self._condition.notify_all()
-
-    def _hear(self, pipeline, lesson):
-        """Route finished sentences from this machine's pipeline. Commands stay here."""
-        import queue
-        incoming = queue.Queue()
-
-        def on_utterance(text):
-            incoming.put({"text": text})
-
-        def run():
-            try:
-                pipeline.session(self._stop, on_utterance)
-            except Exception as error:
-                incoming.put(error)
-
-        threading.Thread(target=run, name="ruby-hearing", daemon=True).start()
-        parser = CommandInterpreter(session=True)
-        corrections = HearingCorrections()
-        intent_parser = None
-        try:
-            intent_parser = open_intent_parser()
-        except OSError:
-            intent_parser = None
-        playback = None
-        listen_after = 0.0
-        interrupted = False
-        try:
-            while not self._stop.is_set():
-                now = time.monotonic()
-                if self._interrupt.is_set():
-                    self._interrupt.clear()
-                    interrupted = playback is not None
-                    self._conversation_until = now + _CONVERSATION_S
-                    _mark_timing(self._turn, "interrupt")
-                with self._condition:
-                    finished, self._finished_task = self._finished_task, None
-                    if finished is not None:
-                        self._respond(*finished)
-                if playback is not None and not playback.is_alive():
-                    playback = None
-                    self._last_spoken = self._speaking
-                    self._echo_until = now + 2.0
-                    self._speaking = ""
-                    listen_after = now + (0.08 if interrupted else _SPEECH_ECHO_S)
-                    interrupted = False
-                if playback is None and now >= listen_after:
-                    playback = self._play_reply()
-                    if playback is None and not self._replies:
-                        self._quiet.set()
-                try:
-                    result = incoming.get(timeout=0.05)
-                except queue.Empty:
-                    continue
-                if isinstance(result, Exception):
-                    print(f"Ruby could not hear: {result}", flush=True)
-                    self._fail(str(result))
-                    return
-                if self._muted.is_set() or now < listen_after:
-                    continue
-                heard = correct_hearing(result.get("text") or "")
-                if echoes_playback(heard, self._last_spoken) and now < self._echo_until:
-                    continue
-                text = corrections.apply(heard)
-                text = _apply_intent(intent_parser, heard, text)
-                result = {**result, "text": text}
-                print(f"Heard: {heard}", flush=True)
-                if text != heard:
-                    print(f"Using: {text}", flush=True)
-                if playback is not None:
-                    heard = exit_command(text)
-                    if heard is not None and not echoes_playback(text, self._speaking):
-                        self._queue_exit(heard)
-                    continue
-                with self._condition:
-                    if not self._muted.is_set():
-                        command = self._command_from_transcript(result, time.monotonic(), lesson, parser)
-                        if command:
-                            self._commands.append(command)
-                            self._condition.notify_all()
-        finally:
-            if intent_parser is not None:
-                intent_parser.close()
-            self._stop.set()
-            if self._playback_cancel is not None:
-                self._playback_cancel.set()
-            if playback is not None:
-                playback.join(timeout=2)
 
     def _fail(self, message):
         with self._condition:
