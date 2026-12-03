@@ -3,7 +3,8 @@
 Ruby feeds `WhisperEar` microphone audio with AcceptWaveform, reads each finished sentence
 with Result, and calls Reset after her own speech. Whisper runs in its own process
 (gesture_control/whisper_serve.py, `.venv-ear`) and is asked on a worker thread, so the
-microphone is never held up.
+microphone is never held up. The process is closed when no one has spoken for REST_S and
+started again for the next sentence.
 
 The result has text and no per-word scores: Whisper's word probabilities are not a
 usable confidence (a correctly heard "Ruby" scored 0.46), and computing them doubles the
@@ -31,6 +32,9 @@ END_S = 0.5  # this much quiet ends it
 PREROLL_S = 0.3  # audio kept from just before the speech was detected
 MAX_S = 15.0  # a sentence this long is sent anyway
 REPLY_S = 10.0  # a transcription that takes longer than this is abandoned
+# Whisper holds about 2.3 GB. It is closed after this long with no sentence to write
+# down, and the next sentence loads it again (about 3 s).
+REST_S = 60.0
 
 
 class WhisperProcess:
@@ -93,8 +97,9 @@ class WhisperProcess:
 class WhisperEar:
     """Feed it 16 kHz int16 audio. AcceptWaveform is True once a sentence has been written down."""
 
-    def __init__(self, transcribe, vad):
+    def __init__(self, transcribe, vad, rest=None):
         self._transcribe = transcribe
+        self._rest = rest
         self._vad = vad
         self._jobs = queue.Queue()
         self._done = queue.Queue()
@@ -150,8 +155,17 @@ class WhisperEar:
             self._voiced = 0
 
     def _work(self):
+        """Write each sentence down. Whisper is closed here, on the only thread that uses it."""
+        busy = True
         while True:
-            generation, pcm = self._jobs.get()
+            try:
+                generation, pcm = self._jobs.get(timeout=REST_S)
+            except queue.Empty:
+                if busy and self._rest is not None:
+                    self._rest()
+                busy = False
+                continue
+            busy = True
             if generation != self._generation:
                 continue
             self._done.put((generation, self._transcribe(pcm)))
@@ -171,4 +185,4 @@ def open_whisper_ear():
     if not process.start():
         print("Ruby's Whisper model did not start.", flush=True)
         return None
-    return WhisperEar(process.transcribe, vad), process
+    return WhisperEar(process.transcribe, vad, process.close), process

@@ -104,6 +104,17 @@ class WhisperEarTest(unittest.TestCase):
         ear = WhisperEar(transcribe, LoudIsSpeech())
         self.assertEqual(settle(ear, feed(ear, audio(whisper_ear.MAX_S + 0.5, True))), ["a long one"])
 
+    def test_whisper_rests_when_no_one_speaks_and_comes_back_for_the_next_sentence(self):
+        transcribe = mock.Mock(return_value="Ruby, show me.")
+        rest = mock.Mock()
+        with mock.patch.object(whisper_ear, "REST_S", 0.1):
+            ear = WhisperEar(transcribe, LoudIsSpeech(), rest)
+            time.sleep(0.35)
+            rest.assert_called_once()  # once, not again for every quiet stretch
+            self.assertEqual(settle(ear, feed(ear, audio(1.0, True) + audio(END_S + 0.1, False))),
+                             ["Ruby, show me."])
+        transcribe.assert_called_once()
+
     def test_a_missing_whisper_environment_is_reported(self):
         with mock.patch.object(whisper_ear, "PYTHON", whisper_ear.ROOT / "no-such-venv" / "python"), \
                 mock.patch("builtins.print") as printed:
