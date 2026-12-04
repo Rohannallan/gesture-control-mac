@@ -16,6 +16,7 @@ import json
 import re
 import subprocess
 import threading
+import time
 from dataclasses import dataclass, replace
 
 import cv2
@@ -23,8 +24,9 @@ import numpy as np
 
 from gesture_control.config import (
     ENROL_INTERVAL_S, ENROL_LOOKS, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
-    IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
+    IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S, WAKE_LOOK_S,
 )
+from gesture_control.capture import open_camera
 
 KEYCHAIN_SERVICE = "GestureLayer Faces"
 _INDEX = "_index"  # the Keychain account that lists the enrolled names
@@ -78,6 +80,55 @@ def best_match(print_, enrolled):
         if best_score is None or score > best_score:
             best_name, best_score = name, score
     return best_name, best_score
+
+
+def _matched(print_, enrolled):
+    """(name, score) for IdentityTracker.checked: "" when the face matches nobody enrolled."""
+    name, score = best_match(print_, enrolled)
+    return (name if score is not None and score >= FACE_MATCH_COSINE else ""), score
+
+
+def identify(frames, enrolled, read):
+    """Who is in view, from (time, frame) pairs, checked back to back.
+
+    `read(frame)` gives (faceprint, faces), as faceprint does. A name needs IDENTITY_CONFIRM
+    agreeing checks, as everywhere. "Unknown" is the answer only when the frames run out without
+    one: on 5 December 2026 the owner's scores straddled FACE_MATCH_COSINE (0.29 to 0.51) while
+    the exposure settled, and two misses in a row called him unknown in one look of three; waiting
+    named him in all three, within 0.6 s. Otherwise the answer is what is known: no_face, checking,
+    unknown or uncertain, never a guess.
+    """
+    tracker = IdentityTracker()
+    for now, frame in frames:
+        print_, faces = read(frame)
+        tracker.face(now, faces > 0)
+        if tracker.person.state == "no_face":
+            continue
+        tracker.started(now)
+        tracker.checked(*(_matched(print_, enrolled) if print_ is not None else (None, None)))
+        if tracker.person.state == "named":
+            return tracker.person
+    return tracker.person
+
+
+def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S):
+    """Open the camera, see who is there, and close it again. At most `timeout` once it is open.
+
+    Raises CameraUnavailable when the camera cannot be opened.
+    """
+    cap = open_camera()
+    try:
+        opened = time.monotonic()
+
+        def frames():
+            while (now := time.monotonic()) - opened < timeout:
+                ok, frame = cap.read()
+                if ok:
+                    yield now, frame
+
+        return identify(frames(), enrolled, lambda frame: faceprint(frame, detector_path, recognizer_path))
+    finally:
+        cap.release()
 
 
 class IdentityTracker:
@@ -300,8 +351,7 @@ class LatestIdentity:
             elif print_ is None:
                 self._tracker.checked(None, None)
             else:
-                name, score = best_match(print_, self._enrolled)
-                self._tracker.checked(name if score is not None and score >= FACE_MATCH_COSINE else "", score)
+                self._tracker.checked(*_matched(print_, self._enrolled))
         if finished is not None:
             name, prints = finished
             try:

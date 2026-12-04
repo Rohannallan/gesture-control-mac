@@ -39,7 +39,7 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
-from gesture_control.face_id import KeychainFaces, LatestIdentity
+from gesture_control.face_id import KeychainFaces, LatestIdentity, look
 from gesture_control.body import LatestBody
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
@@ -54,7 +54,7 @@ from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_ma
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
-from gesture_control.assist import SandboxAssist
+from gesture_control.assist import SandboxAssist, load_contacts
 from gesture_control.cards import REVIEW
 from gesture_control.medical import MedicalWatch
 from gesture_control.observations import overlay_lines
@@ -368,14 +368,33 @@ def _ruby_off():
     return 0
 
 
+def wake_look():
+    """Who is at the Mac as Ruby wakes, or None. The camera is open for at most WAKE_LOOK_S."""
+    if not (FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists()):
+        print("Ruby did not look: no face models in models/. See README.md (Setup).", flush=True)
+        return None
+    started = time.perf_counter()
+    try:
+        person = look(KeychainFaces().load(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
+    except (CameraUnavailable, cv2.error) as error:
+        print(f"Ruby could not look: {error}", flush=True)
+        return None
+    print(f"Ruby looked for {time.perf_counter() - started:.1f} s and sees: {person_words(person)}. "
+          "The camera is off again.", flush=True)
+    return person
+
+
 def run_ruby(args, base_name):
     previous_handlers = {sig: signal.signal(sig, _stop) for sig in STOP_SIGNALS}
     try:
         with RubyListener(voice=args.ruby_voice or DEFAULT_VOICE) as ruby:
             number = 1
             announce = args.ruby_woken
+            # Her hearing loads while she looks, so the look costs no extra wait.
+            person = wake_look() if announce else None
+            owner = load_contacts(CONTACTS_PATH)[0]
             while True:
-                two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce)
+                two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce, person=person, owner=owner)
                 announce = False
                 if not isinstance(two_hand, bool):
                     two_hand = False

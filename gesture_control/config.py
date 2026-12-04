@@ -239,6 +239,10 @@ IDENTITY_RECHECK_S = 10.0  # between confirmations while someone is named
 IDENTITY_LOST_S = 1.0  # with no face tracked this long, the name is let go
 IDENTITY_ASK_WAIT_S = 3.0  # the longest "who do you see" waits for a fresh look
 IDENTITY_ASK_TRIES = 3  # unclear checks before "who do you see" is answered with what is known
+# Owner, 5 December 2026: "wake up Ruby" opens the camera to see who is there, then closes it.
+# Measured that day: the camera opens in 1.45 s, a check takes about 55 ms, and the owner was
+# matched 0.4 s after the first frame. Checks run back to back, so 4 s leaves room for a slow start.
+WAKE_LOOK_S = 4.0  # the longest Ruby looks once the camera is open
 ENROL_PRINTS = 8  # faceprints taken each time a face is remembered: one look
 ENROL_LOOKS = 6  # looks kept per person (owner, 4 December 2026: remembering again adds,
                  # never replaces); past this the oldest look gives way to the newest
@@ -286,3 +290,12 @@ SOS_PALM_SEND_S = 3.0  # held this much longer: sends
 # (docs/medical/PLAN.md, decision 10). In the lab every rule runs.
 PROMOTED_RULES = ()  # a tuple: recordings save the settings as JSON
 GATE_FALSE_CHECKINS_PER_HOUR = None  # the bar; None until the owner sets it from simulations
+
+# The owner's theme song (owner, 5 December 2026). Asking for it always plays it. On its own it
+# plays only as Ruby wakes, only for the owner confirmed by face, and only under these limits.
+# First settings, agreed in conversation; change them here.
+THEME_AWAY_S = 3 * 3600.0  # the owner was last seen at least this long ago
+THEME_DAILY_PLAYS = 2  # automatic plays a day
+THEME_QUIET_HOURS = (23, 7)  # local hours, from the first to before the second: no automatic play
+THEME_PLAY_S = 30  # the longest one play lasts
+THEME_VOLUME = 0.5  # afplay's volume, from 0 to 1, so Ruby's microphone still hears a request

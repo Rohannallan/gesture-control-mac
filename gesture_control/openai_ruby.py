@@ -40,7 +40,7 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
                "call him sir, and never invent system state or say a change has already happened.")
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
-          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "NONE")
+          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -59,7 +59,9 @@ LAB opens the lab, the medical sandbox, where alerts are simulated and never sen
 WATCH is for when he wants you to keep an eye on him: the controller starts the medical layer,
 beside gesture control when that is running.
 STATUS reads him the current state. REPORT reads him the analysis of his latest session.
-SLEEP ends the conversation and sends you back to listening for your name."""
+SLEEP ends the conversation and sends you back to listening for your name.
+THEME plays his theme song at once, when he asks for it in any words: that he is here, that it is
+time to get started, or that he wants hyping up. THEME_OFF stops the music."""
 _STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
                "mouse_control", "clicking", "drag", "incident", "person"}
 

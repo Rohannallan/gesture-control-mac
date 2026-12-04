@@ -19,6 +19,7 @@ from gesture_control.cards import CARDS, urgent_report
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.openai_ruby import open_dialogue_model
+from gesture_control.theme import Theme
 from gesture_control.whisper_ear import open_whisper_ear
 
 SPEECH_RATE = 16000
@@ -54,6 +55,8 @@ class Command(Enum):
     DRAG_ON = "turn on drag"
     DRAG_OFF = "turn off drag"
     SLEEP = "bye bye"
+    THEME = "play my theme"  # the owner's theme song (theme.py); played here, in Ruby's process
+    THEME_OFF = "stop the music"
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,15 @@ def _phrases():
     phrases["start the drag"] = Command.DRAG_ON
     phrases["stop drag"] = Command.DRAG_OFF
     phrases["stop the drag"] = Command.DRAG_OFF
+    # Owner, 5 December 2026: "I am here, Ruby" and "let's get started, Ruby" call for the theme.
+    for phrase in ("play my theme", "play my theme song", "play my theme music", "play my song",
+                   "play the theme", "play the theme song", "play my entrance music", "i am here", "i m here",
+                   "im here", "let s get started", "lets get started", "let us get started", "hype me up",
+                   "pump me up"):
+        phrases[phrase] = Command.THEME
+    for phrase in ("stop the music", "stop the song", "stop my theme", "stop the theme", "stop my song",
+                   "turn off the music", "turn the music off", "music off", "enough music"):
+        phrases[phrase] = Command.THEME_OFF
     for phrase in ("bye bye", "goodbye", "good bye", "good by", "by by", "bye by", "bye", "go to sleep"):
         phrases[phrase] = Command.SLEEP
     return phrases
@@ -242,7 +254,12 @@ _MODEL_CONTROL = {
     "LAB_OFF": Command.LAB_OFF,
     "COMBINED": Command.COMBINED,
     "WATCH": Command.WATCH,
+    "THEME": Command.THEME,
+    "THEME_OFF": Command.THEME_OFF,
 }
+# Ruby plays and stops the theme herself, at once, whatever is running. "I am here" said to
+# someone else must not start music, so the theme needs her name even inside a session.
+_THEME_ACTIONS = {Command.THEME, Command.THEME_OFF}
 _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
@@ -693,8 +710,9 @@ def _mark_timing(turn, stage, stamp=None):
 class RubyListener:
     """Decode on a dedicated thread and pass only accepted commands to the gesture loop."""
 
-    def __init__(self, *, voice=DEFAULT_VOICE):
+    def __init__(self, *, voice=DEFAULT_VOICE, theme=None):
         self._voice = voice
+        self.theme = theme or Theme()
         self._speaker = None
         self._speaking = ""
         self._last_spoken = ""
@@ -741,9 +759,14 @@ class RubyListener:
                 self._playback_cancel.set()
         self._worker.join(2.0)
         self._renderer.shutdown(wait=False, cancel_futures=True)
+        self.theme.close(datetime.now().astimezone())
 
-    def wait_for_start(self, recordings_dir=None, *, announce=False):
-        """Wait with the camera closed. True starts GestureLayer directly in two-hand mode."""
+    def wait_for_start(self, recordings_dir=None, *, announce=False, person=None, owner=""):
+        """Wait with the camera closed. True starts GestureLayer directly in two-hand mode.
+
+        `person` is who the wake look saw (face_id.Person), or None when Ruby could not look.
+        `owner` is whose theme it is.
+        """
         while not self._ready.wait(0.1):
             pass
         if self.error:
@@ -755,6 +778,10 @@ class RubyListener:
             noted = datetime.now().astimezone()
             print(f"Ruby noted the time: {noted.strftime('%H:%M')}.", flush=True)
             self.speak(greeting(noted))
+            song = self.theme.arrival(person, owner, noted)
+            if song is not None:
+                threading.Thread(target=self._theme_after_greeting, args=(song,), name="ruby-theme",
+                                 daemon=True).start()
         while True:
             with self._condition:
                 self._condition.wait_for(lambda: self._commands or self.error, timeout=0.05)
@@ -877,8 +904,24 @@ class RubyListener:
         label = f"RESULT {outcome} " + json.dumps(state, sort_keys=True)
         self._queue_speech(SpokenReply(text, turn, label=label))
 
+    def _theme_after_greeting(self, song):
+        """The wake-up theme starts once her greeting is spoken, unless she has more to say."""
+        if not self._quiet.wait(8):
+            return
+        with self._condition:
+            if not self._stop.is_set() and not self._replies and not self._speaking:
+                self.theme.play(song)
+
+    def _theme_action(self, command):
+        """Play or stop the theme now. Called with the listener condition held."""
+        if command is Command.THEME_OFF:
+            self.theme.stop()
+        elif reply := self.theme.request():
+            self._queue_speech(SpokenReply(reply, self._turn))
+
     def interrupt(self):
         self._interrupt.set()
+        self.theme.stop()
         with self._condition:
             self._cancel_turn()
             if self._playback_cancel is not None:
@@ -962,6 +1005,7 @@ class RubyListener:
                 return None
             reply = self._replies.popleft()
             self._speaking = reply.text
+            self.theme.stop()  # her words, a card or an alert are never played under music
             cancel = self._playback_cancel = threading.Event()
             user = self._turn_text if reply.turn == self._turn else ""
         playback = threading.Thread(target=self._speak, args=(reply, user, cancel),
@@ -1191,7 +1235,10 @@ class RubyListener:
             if self._muted.is_set():
                 return
             command = self._command_from_transcript(result, time.monotonic(), lesson, parser)
-            if command:
+            action = command.command if isinstance(command, CommandRequest) else command
+            if action in _THEME_ACTIONS:  # a yes to her offer arrives as a request
+                self._theme_action(action)
+            elif command:
                 self._commands.append(command)
                 self._condition.notify_all()
 
@@ -1219,7 +1266,7 @@ class RubyListener:
         directed = addressed or now < parser._awake_until
         quoted = bool(_QUOTED.search(text))
         # Her Terminal is already the conversation. A known command runs without her name.
-        session_command = (parser.session and known is not None and not quoted
+        session_command = (parser.session and known is not None and known is not Command.THEME and not quoted
                            and not _NEGATION.search(phrase) and not _MENTION.search(phrase))
         if session_command:
             directed = True
@@ -1366,6 +1413,9 @@ class RubyListener:
             action = _MODEL_CONTROL.get(answer["label"])
             if answer["label"] == "STATUS":
                 self.speak_status(turn, phrase)
+                return
+            if action in _THEME_ACTIONS and directed and not (_NEGATION.search(phrase) or _MENTION.search(phrase)):
+                self._theme_action(action)
                 return
             if action is Command.REPORT:
                 self._commands.append(CommandRequest(action, turn))

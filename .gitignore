@@ -16,3 +16,6 @@ recordings/*.jsonl
 recordings/*/
 recordings/loop_timing.txt
 models/*.onnx
+
+# The owner's theme songs (theme.py). Their own MP3s: never committed.
+/Theme songs/
