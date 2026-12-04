@@ -176,3 +176,50 @@ Drop or decimate lower-priority work before adding pointer latency.
   V1 baseline. A rejected idea is a valid result; write it down in `docs/experiments/`.
 - No dead code and no commented-out code.
 - If unsure whether to add an abstraction: do not add it yet.
+
+## V4 medical rules
+
+These come from the owner's medical scope (`docs/medical/SCOPE.md`, 4 December 2026) and the
+plan in `docs/medical/PLAN.md`. They add to everything above. For the medical layer they
+replace the V2 "Out of V2" list: face identity, eyes, blink, face geometry, body pose and
+audio events are in scope there, under these rules.
+
+### Lab and production
+
+- The lab is the sandbox; the medical layer is production. One engine runs in both.
+- A lab alert never leaves the Mac. The lab's sender cannot reach the network, and the real
+  sender refuses lab incidents. Test both.
+- A rule reaches production only after it passes the lab's scenarios.
+
+### What the system may conclude
+
+- Observations are not diagnoses. Never conclude the items in the scope's §26 table
+  (chin down is not unconsciousness, a hand on the chest is not a heart attack, and so on),
+  in code, in alert text, or in anything Ruby says.
+- A missing measurement is `None` and "unavailable", never stillness, zero, or a health result.
+  Leaving the camera is a change in what can be seen, not a collapse.
+- Silence after a check-in is not proof of incapacity.
+- A normal camera reading never overrides a credible report of an acute symptom.
+- An explicit request for help never needs a pose.
+- Ruby's conversation model may explain and suggest. It never authorises an alert or a call,
+  and never invents a measurement. Escalation is decided by deterministic, tested rules.
+- Ruby calls 112 on her own only in a later phase, after that automatic call is validated.
+- Never claim that help is coming, or that a message was delivered or read, unless that was
+  confirmed.
+
+### People
+
+- Every measurement, observation and incident belongs to one person. Never merge evidence
+  across people.
+- Face identity is local only: templates stay on the Mac, encrypted, deletable, and only for
+  people who enrolled. A visitor is "unknown" and gets no profile.
+- Uncertain identity is reported as uncertain, never guessed.
+
+### Architecture
+
+- The six records of §27: Person, Measurement, Observation, Episode, Decision, Response.
+- Medical measurements read raw landmarks, never the cursor's smoothed coordinates.
+- A sensor is a module that produces Measurements with a source and a quality grade. No plugin
+  registry.
+- The medical layer never posts Quartz events. Only the output module does.
+- One incident per event and per person. No global "current emergency".

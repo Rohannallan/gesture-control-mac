@@ -1,0 +1,55 @@
+# Medical layer: plan
+
+The owner's scope is `docs/medical/SCOPE.md` ("GestureLair V4 — Medical Intelligence Master
+Scope", 4 December 2026). It is implemented in full. This file records the order, the owner's
+decisions about it, and what each phase delivers. Section numbers (§) refer to the scope.
+
+## Decisions (owner, 4 December 2026)
+
+1. **Two places, one engine.** The **lab** is the sandbox: everything is built and tested there,
+   with simulated alerts only. The **medical layer** is production. A rule reaches the medical
+   layer only after it has passed the lab's scenarios. The lab is not copied into production;
+   the same engine runs in both, and only the sender differs.
+2. **Who may alert contacts without a yes, in production.**
+   - An explicit request ("I need help", SOS) sends at once.
+   - A pose followed by silence: check-in, re-ask, announcement, "I'm okay" window, then contacts.
+     Only for event types that have passed the lab.
+   - Ruby never calls 112 by herself until a later phase, when she can understand the situation
+     and the automatic call has been validated. The owner wants that phase.
+3. **One person for now, by name.** Ruby recognises the enrolled person in the frame so the
+   system can adapt to them. Multi-person monitoring (§13, §14, §18) is delayed.
+4. **External sensors come later**, when the hardware exists. The architecture accepts them now:
+   a sensor is a module that produces Measurements with a source and a quality grade (§3, §27).
+5. **S0–S19.** The owner's earlier S0–S19 tests are not in the repository and the owner does not
+   know where they are. They are rebuilt from the table in §21 as part of M4.
+6. `AGENTS.md` gets a V4 medical section taken from the scope.
+
+## Phases
+
+| Phase | Delivers | Scope |
+|---|---|---|
+| **M0 Safety and the split** | Lab and medical layer separated; lab alerts can never leave the Mac; stop commands that stop one part; combined mode really runs the medical layer; alert wording that claims nothing unobserved | §15, §20 SYS16, §24, §26, §31 rules 7, 8, 10 |
+| **M1 Records, measurement, identity** | Person, Measurement, Observation, Episode, Decision, Response; quality grades Q0–Q4; measurements from raw landmarks; face enrolment and recognition of one person; consent | §1, §7, §27, §28, §29 |
+| **M2 Observations over time** | Observation states (active, ended, last observed, missing, not evaluated); hysteresis; temporal relations | §4, §5, §19 |
+| **M3 Safety controller** | States 0–4 per incident; SOS; symptom and witness reports; reviewed guidance cards; delivery lifecycle | §11, §22–§25 |
+| **M4 Lab scenario runner** | The catalogue (F, N, SZ, R, C, E, FP, MP, T, SYS) as replayable tests; S0–S19 as a legacy policy; the promotion gate | §15–§21, §31 |
+| **M5 Baselines and guided tests** | Per-person, per-task baselines with fixed reference periods; hold, tapping, arm-drift and face-symmetry tests | §6, §8, §10, §12 |
+| **M7 Audio events** | Research only | §2 (voice and sound) |
+| **Later** | M6 multi-person; external sensors; Android 112 handoff; automatic 112; images in alerts | §3, §13, §24 |
+
+## M0 in detail
+
+- `Vertical.LAB` ("open the lab", "open the labs") is its own session. The cursor stays still.
+  It runs today's full scene: pose check-ins, escalation and the sent note, against a sender
+  that cannot reach the network (`SimulatedSender`). The real sender also refuses any lab
+  incident, so a lab alert cannot leave the Mac by either path.
+- `Vertical.MEDICAL` is production. In M0 no pose rule has passed the lab, so poses are shown as
+  observations and Ruby does not check in on them. "I need help" and "send the alert" work.
+- Combined mode runs the production medical layer beside gesture control. Before M0 it watched
+  nothing, and "I need help" there got the "I can't call anyone" line.
+- Stopping one part leaves the other running: "stop gesture control" in combined mode keeps the
+  medical layer; "stop the medical layer" in combined mode keeps gesture control. Alone, each
+  closes the session. "Close the lab" closes the lab.
+- A switch that would leave an open production incident is refused until he says he is okay.
+- Alert wording: no claim that he "is not able to respond"; the follow-up no longer tells
+  contacts there is no need to call 112 (§21, S19).
