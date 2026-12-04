@@ -487,6 +487,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             events_allowed = ensure_event_access()
         vertical = requested
         if requested is Vertical.COMBINED:
+            narration = LabNarration()
             live_assist.prepare()
         if hotkey is None and not args.observe:
             hotkey = GlobalHotkey(voice_control=True)
@@ -747,9 +748,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
             watching = scene()
             # Framing advice belongs to a session that is about the body, not beside the cursor.
-            if watching.phase == "idle" and vertical in CURSOR_STILL:
+            if watching.phase == "idle":
                 spoken = narration.update(to_seconds(last_ns), raw.hands, result.derived,
-                                          head_enabled=head is not None and head.error is None)
+                                          head_enabled=head is not None and head.error is None,
+                                          advise=vertical in CURSOR_STILL)
                 if spoken is not None:
                     say(spoken)
             present, collapse, shaking, arms, lean = pose_flags(result.derived)
@@ -769,10 +771,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if watching.phase != "idle":
                     lines.append(f"Medical: {watching.phase}")
                     lines.append("Call 112 from your phone if you need an ambulance.")
-            if vertical in CURSOR_STILL:
-                fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
-                seen_body = raw.body if raw.body is not None and raw.body.valid else None
-                body = (raw.hands, fresh, seen_body)
+            fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
+            seen_body = raw.body if raw.body is not None and raw.body.valid else None
+            body = (raw.hands, fresh, seen_body)
         if vertical is not Vertical.CONTROL:
             lines.append(f"Vertical: {vertical.value}")
         if args.unified:

@@ -1,6 +1,7 @@
 """The lab exoskeleton: name the points already tracked, and say when the picture is a poor fit.
 
-Control and combined sessions do not draw this and do not speak it. The medical layer does.
+The lab and the medical layer draw it and speak it. Combined mode draws it and names each
+region once, without framing advice, so it does not talk over his work. Control does neither.
 Distances are fractions of the camera frame, not centimetres.
 """
 
@@ -44,10 +45,14 @@ class LabNarration:
         self._framing_spoken_at = None
         self._next = None
 
-    def update(self, now, hands, derived, *, head_enabled):
-        """The next sentence, or None. `now` is seconds on the session clock."""
+    def update(self, now, hands, derived, *, head_enabled, advise=True):
+        """The next sentence, or None. `now` is seconds on the session clock.
+
+        Without `advise` the picture is not corrected; regions are still named once each.
+        """
         hands = _real_hands(hands, derived)
-        advice = _framing(hands, derived, head_enabled=head_enabled, head_waiting="hand" in self._said)
+        advice = (_framing(hands, derived, head_enabled=head_enabled, head_waiting="hand" in self._said)
+                  if advise else None)
         if advice is not None:
             if advice != self._framing:
                 self._framing, self._framing_since, self._framing_spoken_at = advice, now, None

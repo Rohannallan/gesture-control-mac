@@ -113,6 +113,21 @@ class Narration(unittest.TestCase):
         self.assertNotIn("Wrist, knuckles and fingertips are marked.", control.output)
 
 
+    def test_combined_mode_reads_posture_without_framing_advice(self):
+        def spoken(argv, at):
+            frames = script((30, hand(**{**OPEN, "at": at})))
+            with tempfile.TemporaryDirectory() as bridge:
+                Path(bridge, "commands").touch()
+                run_v0(frames, argv=[*argv, "--ruby-session", bridge])
+                replies = Path(bridge, "replies")
+                return replies.read_text() if replies.exists() else ""
+
+        combined = ["--unified", "--vertical", "combined"]
+        self.assertIn("I can see your hand. Wrist, knuckles and fingertips are marked.", spoken(combined, (0.5, 0.5)))
+        self.assertNotIn("Shift toward the middle", spoken(combined, (0.05, 0.5)))
+        self.assertIn("Shift toward the middle", spoken(["--vertical", "lab"], (0.05, 0.5)))
+
+
 class Drawing(unittest.TestCase):
     def test_marks_are_drawn_for_a_hand_and_a_head(self):
         frame = np.zeros((120, 160, 3), np.uint8)
