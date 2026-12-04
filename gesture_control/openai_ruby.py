@@ -39,8 +39,8 @@ PERSONALITY = Path(__file__).resolve().parent.parent / "Ruby training" / "person
 INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak naturally and briefly, "
                "call him sir, and never invent system state or say a change has already happened.")
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
-          "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "COMBINED", "WATCH", "REPORT", "STATUS",
-          "SLEEP", "NONE")
+          "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
+          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -53,7 +53,9 @@ is in his interest. End what you say with that offer as one short question, such
 keep an eye on you?". His yes carries it out, so never ask again or say it is already done.
 START starts gesture control. STOP stops it. TWO_HAND_ON and TWO_HAND_OFF switch two-hand mode.
 MOUSE_ON, MOUSE_OFF, CLICK_ON, CLICK_OFF, DRAG_ON and DRAG_OFF switch those controls.
-MEDICAL starts the medical layer on its own. COMBINED starts gesture control and the medical layer together.
+MEDICAL starts the medical layer on its own. MEDICAL_OFF stops it; gesture control keeps running
+if it is on. COMBINED starts gesture control and the medical layer together.
+LAB opens the lab, the medical sandbox, where alerts are simulated and never sent. LAB_OFF closes it.
 WATCH is for when he wants you to keep an eye on him: the controller starts the medical layer,
 beside gesture control when that is running.
 STATUS reads him the current state. REPORT reads him the analysis of his latest session.

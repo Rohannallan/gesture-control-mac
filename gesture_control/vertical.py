@@ -1,7 +1,9 @@
-"""The three verticals Ruby can run.
+"""The four verticals Ruby can run.
 
-Control is today's gesture session. Medical is the lab: the camera stays on and the
-cursor stays still. Combined runs both, with gestures in front and the medical path beside them.
+Control is today's gesture session. Medical is the production medical layer: the camera stays on
+and the cursor stays still. Combined runs both, with gestures in front and the medical layer
+beside them. Lab is the medical sandbox: the same medical engine, with alerts that never leave
+the Mac, and the cursor still.
 """
 
 from dataclasses import dataclass
@@ -12,6 +14,13 @@ class Vertical(Enum):
     CONTROL = "control"
     MEDICAL = "medical"
     COMBINED = "combined"
+    LAB = "lab"
+
+
+# The verticals that keep the cursor still.
+CURSOR_STILL = frozenset({Vertical.MEDICAL, Vertical.LAB})
+# The verticals that run the medical engine.
+WATCHING = frozenset({Vertical.MEDICAL, Vertical.COMBINED, Vertical.LAB})
 
 
 @dataclass(frozen=True)

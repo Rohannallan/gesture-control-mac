@@ -105,10 +105,14 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby disable 2-hand mode please", Command.TWO_HAND_OFF),
             ("Ruby, start the medical layer", Command.MEDICAL),
             ("Ruby, start medical monitoring", Command.MEDICAL),
-            ("Ruby, open the lab", Command.MEDICAL),
-            ("Ruby, stop the lab", Command.STOP),
-            ("Ruby, kill the medical layer", Command.STOP),
-            ("Ruby, close the medical layer", Command.STOP),
+            # The lab is the sandbox and the medical layer is production (M0). Each stops on its own.
+            ("Ruby, open the lab", Command.LAB),
+            ("Ruby, open the labs", Command.LAB),
+            ("Ruby, stop the lab", Command.LAB_OFF),
+            ("Ruby, close the labs", Command.LAB_OFF),
+            ("Ruby, kill the medical layer", Command.MEDICAL_OFF),
+            ("Ruby, close the medical layer", Command.MEDICAL_OFF),
+            ("Ruby, stop medical layer", Command.MEDICAL_OFF),
             ("Ruby, start combined mode", Command.COMBINED),
             ("Ruby, watch me while I work", Command.COMBINED),
             ("Ruby, keep an eye on me", Command.WATCH),
@@ -116,7 +120,9 @@ class SpokenIntent(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 10), expected)
-        self.assertTrue(is_stop_phrase({"text": "Ruby, kill the medical layer"}))
+        # Stopping the medical layer no longer stops gesture control, so it is not the stop phrase.
+        self.assertFalse(is_stop_phrase({"text": "Ruby, kill the medical layer"}))
+        self.assertTrue(is_stop_phrase({"text": "Ruby, kill the gesture control"}))
         self.assertFalse(is_stop_phrase({"text": "Ruby, I am okay"}))
         self.assertIs(exit_command("kill the gesture control now"), Command.STOP)
         self.assertIs(exit_command("ruby bye bye"), Command.SLEEP)

@@ -32,6 +32,9 @@ MAIL_CONFIG = Path(__file__).resolve().parent / "sender_mail.json"
 
 # Named so a job can carry them, and refused so the lab cannot place them by accident.
 DISARMED_ROUTES = frozenset({"voice", "emergency_call"})
+# Every lab incident id starts with this. The real agent refuses them, so a lab alert cannot
+# leave the Mac even if one reaches it by mistake.
+LAB_INCIDENT_PREFIX = "lab-"
 
 _CHANNEL_LABEL = {
     "whatsapp": "WhatsApp",
@@ -69,7 +72,7 @@ class SendJob:
 class Attempt:
     name: str
     channel: str
-    status: str  # sent, failed, unavailable, cancelled, disarmed
+    status: str  # sent, failed, unavailable, cancelled, disarmed, simulated
     detail: str
 
 
@@ -96,10 +99,15 @@ class DeliveryReport:
         """The line Ruby says. Names and routes only. No phone numbers."""
         if self.refused == "empty":
             return "Ruby did not provide a message. Nothing was sent."
+        if self.refused == "lab":
+            return "That was a lab alert. Nothing was sent."
         if self.refused:
             return "Nothing was sent."
         if self.recipient_count == 0:
             return "There are no contacts listed. Nothing was sent."
+        if self.attempts and all(attempt.status == "simulated" for attempt in self.attempts):
+            names = list(dict.fromkeys(attempt.name for attempt in self.attempts))
+            return f"Lab alert: it would have gone to {_and(names)}. Nothing was sent."
         sent_labels = []
         sent_names = []
         missed = []
@@ -210,6 +218,9 @@ class SenderAgent:
                 self._reports[incident] = DeliveryReport(incident, (), len(job.recipients), refused="closed")
                 return "closed"
             self._known.add(incident)
+            if incident.startswith(LAB_INCIDENT_PREFIX):
+                self._reports[incident] = DeliveryReport(incident, (), len(job.recipients), refused="lab")
+                return "refused"
             if not str(job.message or "").strip():
                 self._reports[incident] = DeliveryReport(
                     incident, (), len(job.recipients), refused="empty")
@@ -338,7 +349,56 @@ def _disarmed_detail(skill):
     return "This skill is a later phase. It was not used."
 
 
-# The lab's sender is this agent. New capabilities are skills on it.
+class SimulatedSender:
+    """The lab's sender. Same answers as the agent, and no skills: nothing leaves the Mac.
+
+    Each recipient gets one `simulated` attempt on their first route, so the lab can rehearse
+    the whole scene, follow-up included.
+    """
+
+    def __init__(self):
+        self._reports = {}
+        self._known = set()
+        self.jobs = []
+
+    def understand(self, job):
+        return tuple(Action(recipient.name, route.channel, route.address, route.search, perform=False)
+                     for recipient in job.recipients for route in recipient.routes)
+
+    def submit(self, job):
+        incident = str(job.incident_id).strip()
+        if not incident:
+            raise ValueError("A send job needs an incident id.")
+        if incident in self._known:
+            return "duplicate"
+        self._known.add(incident)
+        self.jobs.append(job)
+        if not str(job.message or "").strip():
+            self._reports[incident] = DeliveryReport(incident, (), len(job.recipients), refused="empty")
+            return "refused"
+        if not job.recipients:
+            self._reports[incident] = DeliveryReport(incident, (), 0)
+            return "empty"
+        attempts = tuple(Attempt(person.name, person.routes[0].channel if person.routes else "",
+                                 "simulated", "Lab: not sent.") for person in job.recipients)
+        self._reports[incident] = DeliveryReport(incident, attempts, len(job.recipients),
+                                                 plan=self.understand(job))
+        return "queued"
+
+    def take_report(self, incident_id):
+        return self._reports.pop(incident_id, None)
+
+    def cancel(self, incident_id):
+        return None
+
+    def wait(self, timeout=5):
+        return True
+
+    def close(self):
+        return None
+
+
+# The medical layer's sender is this agent. New capabilities are skills on it.
 Sender = SenderAgent
 
 

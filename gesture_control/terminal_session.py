@@ -17,7 +17,28 @@ _SPOKEN = {
     Vertical.CONTROL: ("Yes, sir. Starting gesture control.", "Gesture control is off, sir."),
     Vertical.MEDICAL: ("Yes, sir. Starting the medical layer.", "The medical layer is off, sir."),
     Vertical.COMBINED: ("Yes, sir. Starting gesture control and the medical layer.", "Gesture control is off, sir."),
+    Vertical.LAB: ("Yes, sir. Opening the lab. Its alerts are simulated.", "The lab is closed, sir."),
 }
+_RUNNING = {"medical": "The medical layer is running.", "lab": "The lab is running."}
+
+
+def spoken_off(vertical):
+    """What Ruby says when a session in this vertical has closed."""
+    return _SPOKEN[vertical][1]
+
+
+def ends_session(command, vertical):
+    """True when this command closes the whole camera session in the vertical that is running.
+
+    Stopping one part of combined mode leaves the other part running.
+    """
+    if command is Command.STOP:
+        return vertical != Vertical.COMBINED.value
+    if command is Command.MEDICAL_OFF:
+        return vertical == Vertical.MEDICAL.value
+    if command is Command.LAB_OFF:
+        return vertical == Vertical.LAB.value
+    return False
 
 _OPEN = """
 on run argv
@@ -185,9 +206,8 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                     if launch is not None:
                         state = ruby.gesture_status()
                         if state.get("gesture_layer") == "running" and state.get("camera") == "active":
-                            enabled = state.get("vertical") == "medical" or state.get("mouse_control") == "on"
-                            text = ("The medical layer is running." if state.get("vertical") == "medical"
-                                    else "Gesture control is running.") if enabled else (
+                            enabled = state.get("vertical") in _RUNNING or state.get("mouse_control") == "on"
+                            text = _RUNNING.get(state.get("vertical"), "Gesture control is running.") if enabled else (
                                 "The camera is running, but mouse control needs Accessibility.")
                             ruby.action_result(launch.turn, "applied" if enabled else "blocked", text, state)
                             launch = None
@@ -221,12 +241,14 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                                 else:
                                     ruby.speak_status()
                                 continue
+                            running = ruby.gesture_status().get("vertical", vertical.value)
                             stream.write((request.encode() if request else command.name) + "\n")
                             if request:
                                 awaiting[request.turn] = request
-                            if command == Command.STOP and (request is None or request.expected is None):
+                            if ends_session(command, running) and (request is None or request.expected is None):
                                 stop_requested = True
                                 stop_request = request
+                                vertical = Vertical(running) if running in {item.value for item in Vertical} else vertical
                     if asleep:
                         break
                     time.sleep(0.05)

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from gesture_control.sender import (
-    DISARMED_ROUTES, Recipient, Route, SendJob, SenderAgent, _GROUP_SCRIPT, _PERSON_SCRIPT,
+    DISARMED_ROUTES, Recipient, Route, SendJob, SenderAgent, SimulatedSender, _GROUP_SCRIPT, _PERSON_SCRIPT,
     job_from_contacts, send_email, send_sms, send_whatsapp,
 )
 
@@ -30,7 +30,7 @@ def _groups():
 
 class Jobs(unittest.TestCase):
     def test_a_person_is_tried_whatsapp_then_email_then_text_and_a_group_is_separate(self):
-        job = job_from_contacts("lab-1", "hello", _people(), _groups())
+        job = job_from_contacts("medical-1", "hello", _people(), _groups())
         self.assertEqual(
             [(person.name, [(route.channel, route.address, route.search) for route in person.routes])
              for person in job.recipients],
@@ -75,11 +75,11 @@ class Jobs(unittest.TestCase):
             return "sent", ""
 
         note = "Hi, I am Ruby, his PA. Exact wording."
-        job = job_from_contacts("lab-2", note, _people(), [])
+        job = job_from_contacts("medical-2", note, _people(), [])
         sender = SenderAgent(skills={"whatsapp": whatsapp, "email": email, "sms": sms}, inline=True)
         self.addCleanup(sender.close)
         self.assertEqual(sender.submit(job), "queued")
-        report = sender.take_report("lab-2")
+        report = sender.take_report("medical-2")
         self.assertEqual(seen, [("whatsapp", note), ("email", note)])
         self.assertEqual(report.spoken(), "I've sent the alert to Amma by email.")
 
@@ -92,10 +92,10 @@ class Jobs(unittest.TestCase):
 
         sender = SenderAgent(skills={"whatsapp": transport}, inline=True)
         self.addCleanup(sender.close)
-        blank = job_from_contacts("lab-3", "  ", _people(), [])
+        blank = job_from_contacts("medical-3", "  ", _people(), [])
         self.assertEqual(sender.submit(blank), "refused")
-        self.assertIn("did not provide a message", sender.take_report("lab-3").spoken())
-        job = job_from_contacts("lab-4", "hello", _people(), [])
+        self.assertIn("did not provide a message", sender.take_report("medical-3").spoken())
+        job = job_from_contacts("medical-4", "hello", _people(), [])
         sender.submit(job)
         self.assertEqual(sender.submit(job), "duplicate")
         self.assertEqual(calls, ["919800011111"])
@@ -104,30 +104,59 @@ class Jobs(unittest.TestCase):
         def boom(route, message):
             raise AssertionError(route.channel)
 
-        job = SendJob("lab-5", "hello", (
+        job = SendJob("medical-5", "hello", (
             Recipient("Ada", (Route("emergency_call", "112"), Route("voice", "9198000"), Route("email", "a@b.c"))),
         ))
         sender = SenderAgent(skills={"email": lambda route, message: ("sent", ""), "voice": boom,
                                     "emergency_call": boom}, inline=True)
         self.addCleanup(sender.close)
         sender.submit(job)
-        report = sender.take_report("lab-5")
+        report = sender.take_report("medical-5")
         self.assertEqual([item.status for item in report.attempts], ["disarmed", "disarmed", "sent"])
         self.assertEqual([(action.skill, action.perform) for action in report.plan],
                          [("emergency_call", False), ("voice", False), ("email", True)])
         self.assertEqual(report.spoken(), "I've sent the alert to Ada by email.")
 
     def test_no_contacts_and_a_full_miss_are_spoken_plainly(self):
-        empty = job_from_contacts("lab-6", "hello", [], [])
+        empty = job_from_contacts("medical-6", "hello", [], [])
         sender = SenderAgent(skills={}, inline=True)
         self.addCleanup(sender.close)
         sender.submit(empty)
-        self.assertEqual(sender.take_report("lab-6").spoken(), "There are no contacts listed. Nothing was sent.")
-        job = SendJob("lab-7", "hello", (Recipient("Nana", (Route("sms", "9198"),)),))
+        self.assertEqual(sender.take_report("medical-6").spoken(), "There are no contacts listed. Nothing was sent.")
+        job = SendJob("medical-7", "hello", (Recipient("Nana", (Route("sms", "9198"),)),))
         sender.submit(job)
-        report = sender.take_report("lab-7")
+        report = sender.take_report("medical-7")
         self.assertEqual(report.attempts[0].status, "unavailable")
         self.assertEqual(report.spoken(), "I couldn't reach Nana.")
+
+
+class LabAlerts(unittest.TestCase):
+    """A lab alert never leaves the Mac, by either path (scope §20 SYS16, §31 rule 10)."""
+
+    def test_the_real_agent_refuses_a_lab_incident_and_calls_no_skill(self):
+        def boom(route, message):
+            raise AssertionError(f"a lab alert reached {route.channel}")
+
+        sender = SenderAgent(skills={"whatsapp": boom, "whatsapp_group": boom, "email": boom, "sms": boom},
+                             inline=True)
+        self.addCleanup(sender.close)
+        self.assertEqual(sender.submit(job_from_contacts("lab-collapse-1", "hello", _people(), _groups())),
+                         "refused")
+        report = sender.take_report("lab-collapse-1")
+        self.assertEqual(report.attempts, ())
+        self.assertEqual(report.spoken(), "That was a lab alert. Nothing was sent.")
+
+    def test_the_lab_sender_rehearses_every_recipient_and_sends_nothing(self):
+        lab = SimulatedSender()
+        job = job_from_contacts("lab-manual-1", "hello", _people(), _groups())
+        with patch.object(subprocess, "run", side_effect=AssertionError("the lab ran a command")):
+            self.assertEqual(lab.submit(job), "queued")
+        self.assertEqual(lab.submit(job), "duplicate")
+        report = lab.take_report("lab-manual-1")
+        self.assertEqual([(item.name, item.channel, item.status) for item in report.attempts],
+                         [("Amma", "whatsapp", "simulated"), ("DEVLOK🕉️🧿", "whatsapp_group", "simulated")])
+        self.assertTrue(all(not action.perform for action in report.plan))
+        self.assertEqual(report.spoken(), "Lab alert: it would have gone to Amma and DEVLOK🕉️🧿. Nothing was sent.")
 
 
 class Queue(unittest.TestCase):

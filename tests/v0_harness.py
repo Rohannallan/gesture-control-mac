@@ -25,6 +25,8 @@ import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
 from gesture_control import config, mapping, perception, recording  # noqa: E402
+from gesture_control.assist import _QuietPlaces  # noqa: E402
+from gesture_control.sender import SimulatedSender  # noqa: E402
 from gesture_control.signals import to_seconds  # noqa: E402
 
 FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
@@ -69,6 +71,7 @@ class Run:
     error: object = None  # the exception that ended the run, if one did
     overlays: list = field(default_factory=list)  # per frame: (status lines, banner) given to the preview
     preview: object = None  # the last preview image, as drawn
+    senders: list = field(default_factory=list)  # the production senders the app made; nothing leaves the Mac
 
     def of(self, *kinds):
         return [e for e in self.events if e.kind in kinds]
@@ -102,7 +105,7 @@ def _handed(label="Right", score=0.99):
 
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
-           shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None):
+           shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -119,6 +122,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     stuck_preview_s: run the app's own LatestPreview instead of the lockstep one, and make the
             first preview update take this many real seconds, then quit (`keys` is not used).
             Shows what the cursor does while the preview is slow, as behind a full-screen game.
+    contacts: a contacts file for the medical scene. Without one the list is empty. Either way
+            the production sender is simulated and the place lookup is quiet: a test never
+            messages a real contact or asks for the Mac's location.
     """
     keys = dict(keys or {})
     mode_requests = dict(mode_requests or {})
@@ -293,6 +299,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "LatestHead", head or g.LatestHead),
             (g, "FaceLandmarker", lambda path: None),
             (g, "RECORDINGS_DIR", Path(recordings_dir) if recordings_dir else Path("/nonexistent/never-written")),
+            (g, "CONTACTS_PATH", Path(contacts) if contacts else Path("/nonexistent/no-contacts.json")),
+            (g, "SenderAgent", lambda: run.senders.append(SimulatedSender()) or run.senders[-1]),
+            (g, "NearbyPlaces", _QuietPlaces),
             (g.cv2, "VideoCapture", FakeCapture),
             (g.cv2, "imshow", lambda *a: None),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),

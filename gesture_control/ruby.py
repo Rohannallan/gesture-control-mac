@@ -32,6 +32,9 @@ class Command(Enum):
     TWO_HAND_ON = "activate two-hand mode"
     TWO_HAND_OFF = "deactivate two-hand mode"
     MEDICAL = "start the medical layer"
+    MEDICAL_OFF = "stop the medical layer"
+    LAB = "open the lab"
+    LAB_OFF = "close the lab"
     COMBINED = "start combined mode"
     WATCH = "keep an eye on you"  # the medical layer, beside gesture control when that is running
     OKAY = "i am okay"
@@ -89,12 +92,17 @@ def _phrases():
             phrases[f"{verb} {target}"] = Command.STOP
         phrases[f"turn {target} on"] = Command.START
         phrases[f"turn {target} off"] = Command.STOP
-    for target in ("the lab", "the medical layer", "medical monitoring", "the medical monitoring"):
+    for target in ("the medical layer", "medical layer", "medical monitoring", "the medical monitoring"):
         for verb in ("stop", "close", "kill", "kill off", "deactivate", "turn off", "shut down"):
-            phrases[f"{verb} {target}"] = Command.STOP
+            phrases[f"{verb} {target}"] = Command.MEDICAL_OFF
     for phrase in ("start the medical layer", "start medical monitoring", "start medical layer",
-                   "activate the medical layer", "open the medical layer", "start the lab", "open the lab"):
+                   "activate the medical layer", "open the medical layer"):
         phrases[phrase] = Command.MEDICAL
+    for target in ("the lab", "the labs", "lab", "labs"):
+        for verb in ("start", "open", "launch"):
+            phrases[f"{verb} {target}"] = Command.LAB
+        for verb in ("stop", "close", "kill", "exit", "shut down"):
+            phrases[f"{verb} {target}"] = Command.LAB_OFF
     for phrase in ("start combined mode", "start the combined mode", "watch me while i work",
                    "start gesture control and the medical layer", "open combined mode"):
         phrases[phrase] = Command.COMBINED
@@ -171,7 +179,8 @@ _CANCEL_WORDS = {"no", "no thanks", "never mind", "nevermind", "cancel", "cancel
 _READS = {Command.STATUS, Command.REPORT}
 _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_OFF,
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
-            Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH}
+            Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
+            Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -212,12 +221,21 @@ _MODEL_CONTROL = {
     "REPORT": Command.REPORT,
     "SLEEP": Command.SLEEP,
     "MEDICAL": Command.MEDICAL,
+    "MEDICAL_OFF": Command.MEDICAL_OFF,
+    "LAB": Command.LAB,
+    "LAB_OFF": Command.LAB_OFF,
     "COMBINED": Command.COMBINED,
     "WATCH": Command.WATCH,
 }
 _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
-_LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH}
+_LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
+# What is already off when nothing is running.
+_IDLE_OFF = {
+    Command.STOP: "Gesture control is already off, sir.",
+    Command.MEDICAL_OFF: "The medical layer is already off, sir.",
+    Command.LAB_OFF: "The lab is already closed, sir.",
+}
 _NEGATION = re.compile(r"\b(?:not|never|don t|dont|don’t|can t|cannot|cant|won t|wont|do nothing)\b")
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
@@ -286,6 +304,17 @@ def exit_command(text):
         if action in (Command.STOP, Command.SLEEP) and f" {known} " in padded and len(known) > length:
             found, length = action, len(known)
     return found
+
+
+def stop_words(status):
+    """What Ruby says as she stops gesture control, for the vertical that is running."""
+    if status.get("gesture_layer") != "running":
+        return None
+    return {
+        "combined": "Turning gesture control off. The medical layer stays on.",
+        "medical": "Turning the medical layer off.",
+        "lab": "Closing the lab.",
+    }.get(status.get("vertical"), "Turning gesture control off.")
 
 
 def echoes_playback(text, spoken):
@@ -610,6 +639,7 @@ def describe_status(status):
     lead = {
         "medical": "The medical layer is running.",
         "combined": "Gesture control and the medical layer are running.",
+        "lab": "The lab is running. Its alerts are simulated.",
     }.get(status.get("vertical"), "Gesture control is running.")
     return (f"{lead} The camera is {camera}. "
             f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
@@ -710,15 +740,21 @@ class RubyListener:
             if command == Command.SLEEP:
                 self.dismiss()
                 raise RubyAsleep()
-            if command == Command.STOP:
-                self.speak("Gesture control is already off, sir.")
+            if command in _IDLE_OFF:
+                if request:
+                    self.action_result(request.turn, "already_set", _IDLE_OFF[command], self.gesture_status())
+                else:
+                    self.speak(_IDLE_OFF[command])
                 continue
-            if command in (Command.START, Command.TWO_HAND_ON, Command.MEDICAL, Command.COMBINED, Command.WATCH):
+            if command in (Command.START, Command.TWO_HAND_ON, Command.MEDICAL, Command.COMBINED, Command.WATCH,
+                           Command.LAB):
                 vertical = Vertical.CONTROL
                 if command in (Command.MEDICAL, Command.WATCH):  # nothing else is running to sit beside
                     vertical = Vertical.MEDICAL
                 elif command is Command.COMBINED:
                     vertical = Vertical.COMBINED
+                elif command is Command.LAB:
+                    vertical = Vertical.LAB
                 self.launch = SessionLaunch(vertical, command is Command.TWO_HAND_ON)
                 self.launch_request = request
                 return self.launch.two_hand
@@ -840,8 +876,8 @@ class RubyListener:
         self.interrupt()
         with self._condition:
             if command is Command.STOP:
-                if self.gesture_status().get("gesture_layer") == "running":
-                    self._queue_speech(SpokenReply("Turning gesture control off.", self._turn))
+                if words := stop_words(self.gesture_status()):
+                    self._queue_speech(SpokenReply(words, self._turn))
                 self._commands.append(CommandRequest(Command.STOP, self._turn))
             else:
                 self._commands.append(Command.SLEEP)
@@ -1128,8 +1164,8 @@ class RubyListener:
             self._turn_text = text
             self._conversation_until = now + _CONVERSATION_S
             if leaving is Command.STOP:
-                if self.gesture_status().get("gesture_layer") == "running":
-                    self._queue_speech(SpokenReply("Turning gesture control off.", self._turn))
+                if words := stop_words(self.gesture_status()):
+                    self._queue_speech(SpokenReply(words, self._turn))
                 return CommandRequest(Command.STOP, self._turn)
             return Command.SLEEP
         addressed, phrase = _request(text)
@@ -1184,7 +1220,8 @@ class RubyListener:
             if command is None and lesson is not None and not quoted:
                 command = lesson.aliases.get(phrase)
             if command is Command.STOP:
-                self._queue_speech(SpokenReply("Turning gesture control off.", self._turn))
+                self._queue_speech(SpokenReply(stop_words(self.gesture_status()) or "Turning gesture control off.",
+                                               self._turn))
                 return CommandRequest(Command.STOP, self._turn)
             if command is not None:
                 if command in _TRACKED or command in _READS:
@@ -1286,8 +1323,8 @@ class RubyListener:
                     _NEGATION.search(phrase) or _MENTION.search(phrase)):
                 if action is Command.STOP:
                     self._commands.append(CommandRequest(Command.STOP, turn))
-                    if status.get("gesture_layer") == "running":
-                        self._queue_speech(SpokenReply("Turning gesture control off.", turn, True))
+                    if words := stop_words(status):
+                        self._queue_speech(SpokenReply(words, turn, True))
                 else:
                     self._commands.append(Command.SLEEP)
                 self._condition.notify_all()

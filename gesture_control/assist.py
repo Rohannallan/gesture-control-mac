@@ -1,9 +1,10 @@
-"""Sandbox assist inside the medical lab.
+"""The medical scene: a check-in, a request for help, and the note to emergency contacts.
 
-A performed pose can open the scene. Saying you need help can open it too.
-If you cannot say so, staying in the pose or leaving the picture hands Ruby's note to the
-sender. The sender delivers it. Nothing here decides the words or watches a second route.
-Nothing here runs during gesture control.
+One class runs in two places. In the lab (the sandbox) a performed pose can open the scene,
+and staying in the pose or leaving the picture hands Ruby's note to a sender that cannot reach
+the network. In the medical layer (production) only rules that have passed the lab may act; in
+M0 none has, so a pose is an observation and only an explicit request for help sends the note.
+The sender delivers it. Nothing here decides the words or watches a second route.
 """
 
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from gesture_control.config import PINCH_ENTER
 from gesture_control.places import distance_text
-from gesture_control.sender import job_from_contacts
+from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
 # Lab performances, not medical thresholds. Pitch is degrees, negative toward the chest.
 # Speed is in fractions of the camera picture per second.
@@ -79,10 +80,11 @@ def load_contacts(path):
 
 
 def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
-                     hospital=None, hospital_map=None):
+                     hospital=None, hospital_map=None, lab=False):
     """The note sent to emergency contacts. The baseline shape, with gaps left blank.
 
-    `noticed` is what the lab saw, in ordinary words. The sender does not add it.
+    `noticed` is what Ruby saw or heard, in ordinary words. The sender does not add it.
+    The note claims nothing Ruby did not observe: not that he cannot respond, not a cause.
     """
     who = name or "Rohan"
     detected = noticed or "I could not describe what I saw."
@@ -94,10 +96,11 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
     else:
         call = f"Please call {who} now. If no answer in 2 min, call {backup} or 112."
     return "\n".join([
+        *(["LAB TEST. This is not a real alert.", ""] if lab else []),
         f"Hi, I am Ruby. {who}'s assistant.",
         "",
-        f"{who} is in an emergency situation and is not able to respond.",
-        f"Detected: {detected}",
+        f"{who} may need help.",
+        f"What happened: {detected}",
         "",
         _location_line(who, position, pin),
         call,
@@ -107,14 +110,15 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
     ])
 
 
-def follow_up_message(name):
-    """The note sent after he responds. It does not repeat the emergency."""
+def follow_up_message(name, *, lab=False):
+    """The note sent after he responds. His word that he is okay is passed on, not judged."""
     who = name or "Rohan"
     return "\n".join([
+        *(["LAB TEST. This is not a real alert.", ""] if lab else []),
         f"Hi, I am Ruby. {who}'s assistant.",
         "",
         f"{who} has responded. He says he is okay.",
-        "Please calm down, there is no need to panic and there is no need to call 112.",
+        "Please still check on him when you can.",
     ])
 
 
@@ -147,6 +151,15 @@ def what_ruby_noticed(drill, reason):
     return " ".join(sentence for sentence in sentences if sentence)
 
 
+_POSE_OBSERVED = (("collapse", "chin down, hands still"), ("shaking", "both hands moving fast"),
+                  ("arms", "both arms up"), ("lean", "shoulders tilted"))
+
+
+def observed_words(**flags):
+    """The active poses as short words for the screen. All of them, none chosen over another."""
+    return [words for name, words in _POSE_OBSERVED if flags.get(name)]
+
+
 def pose_flags(derived):
     """(in frame, chin down, fast hands, both arms up, shoulders tilted) from one derived frame."""
     head = derived.head
@@ -169,9 +182,15 @@ def pose_flags(derived):
 
 
 class SandboxAssist:
-    """The lab scene. `sender` takes one finished job and later reports who received it."""
+    """The medical scene. `sender` takes one finished job and later reports who received it.
 
-    def __init__(self, sender, log_dir, contacts_path, places=None):
+    `lab` is the sandbox: poses open check-ins and escalate, and every incident id carries the
+    lab prefix that the real sender refuses. Production (`lab=False`) acts only on an explicit
+    request until a pose rule has passed the lab.
+    """
+
+    def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True):
+        self.lab = lab
         self._sender = sender
         self._log_dir = Path(log_dir)
         self._name, self._contacts, self._groups = load_contacts(contacts_path)
@@ -242,7 +261,7 @@ class SandboxAssist:
                 return self._accept_follow_up(report)
             return self._accept(report)
         if self.phase == "idle":
-            if not armed:
+            if not armed or not self.lab:
                 return []
             collapsed = self._held(now, "collapse", collapse, COLLAPSE_HOLD_S)
             shook = self._held(now, "shaking", shaking and not collapse, SHAKE_HOLD_S)
@@ -360,13 +379,13 @@ class SandboxAssist:
             return [self._say("The alert is still going out.")]
         facts = self._places.wait_facts()
         self._jobs += 1
-        incident = f"lab-{self.drill or 'manual'}-{self._jobs}"
+        incident = f"{self._prefix()}{self.drill or 'manual'}-{self._jobs}"
         noticed = what_ruby_noticed(self.drill, self._reason)
         job = job_from_contacts(
             incident,
             practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
                              contacts=self._contacts, hospital=facts.get("hospital"),
-                             hospital_map=facts.get("hospital_map")),
+                             hospital_map=facts.get("hospital_map"), lab=self.lab),
             self._contacts, self._groups)
         state = self._sender.submit(job)
         if state == "duplicate":
@@ -386,7 +405,7 @@ class SandboxAssist:
     def _accept(self, report):
         self.phase = "opened"
         self._reached = tuple(dict.fromkeys(
-            item.name for item in report.attempts if item.status == "sent"))
+            item.name for item in report.attempts if item.status in ("sent", "simulated")))
         self._record("opened", drill=self.drill, incident=report.incident_id, attempts=[
             {"name": item.name, "channel": item.channel, "status": item.status, "detail": item.detail}
             for item in report.attempts
@@ -404,8 +423,8 @@ class SandboxAssist:
         people = [person for person in self._contacts if person["name"] in reached]
         groups = [group for group in self._groups if group["name"] in reached]
         self._jobs += 1
-        incident = f"lab-okay-{self._jobs}"
-        job = job_from_contacts(incident, follow_up_message(self._name), people, groups)
+        incident = f"{self._prefix()}okay-{self._jobs}"
+        job = job_from_contacts(incident, follow_up_message(self._name, lab=self.lab), people, groups)
         state = self._sender.submit(job)
         if state == "duplicate":
             self._followed = True
@@ -420,7 +439,7 @@ class SandboxAssist:
         return [self._say("I'm telling your contacts that you are okay.")]
 
     def _accept_follow_up(self, report):
-        sent = any(item.status == "sent" for item in report.attempts)
+        sent = any(item.status in ("sent", "simulated") for item in report.attempts)
         self._record("followed", drill=self.drill, incident=report.incident_id, attempts=[
             {"name": item.name, "channel": item.channel, "status": item.status}
             for item in report.attempts
@@ -428,6 +447,8 @@ class SandboxAssist:
         self._sending_follow_up = False
         self.phase = "opened"
         self.reset()
+        if sent and self.lab:
+            return [self._say("Lab: I'd have told your contacts that you are okay. Nothing was sent.")]
         if sent:
             return [self._say("I've told your contacts that you are okay.")]
         return [self._say("I couldn't tell your contacts that you are okay.")]
@@ -437,6 +458,9 @@ class SandboxAssist:
         self.reset()
         return [self._say(text)]
 
+    def _prefix(self):
+        return LAB_INCIDENT_PREFIX if self.lab else "medical-"
+
     def _say(self, text):
         self.banner = text
         return text
@@ -444,8 +468,9 @@ class SandboxAssist:
     def _record(self, event, **fields):
         try:
             self._log_dir.mkdir(parents=True, exist_ok=True)
-            row = {"sandbox": True, "event": event, **fields}
-            with (self._log_dir / "sandbox.jsonl").open("a", encoding="utf-8") as log:
+            row = {"sandbox": self.lab, "event": event, **fields}
+            name = "sandbox.jsonl" if self.lab else "medical.jsonl"
+            with (self._log_dir / name).open("a", encoding="utf-8") as log:
                 log.write(json.dumps(row) + "\n")
         except OSError:
             return

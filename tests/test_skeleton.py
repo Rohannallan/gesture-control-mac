@@ -101,7 +101,14 @@ class Narration(unittest.TestCase):
             run = run_v0(frames, argv=["--vertical", "medical", "--ruby-session", bridge])
             self.assertIn("I can see your hand. Wrist, knuckles and fingertips are marked.",
                           Path(bridge, "replies").read_text())
-        self.assertTrue(any(line.startswith("Lab:") for line in run.overlays[-1][0]))
+        # Production shows what it observed. The lab line belongs to the lab (M0).
+        self.assertTrue(any(line.startswith("Observed:") for line in run.overlays[-1][0]))
+        with tempfile.TemporaryDirectory() as bridge:
+            Path(bridge, "commands").touch()
+            lab = run_v0(frames, argv=["--vertical", "lab", "--ruby-session", bridge])
+            self.assertIn("I can see your hand. Wrist, knuckles and fingertips are marked.",
+                          Path(bridge, "replies").read_text())
+        self.assertTrue(any(line.startswith("Lab:") for line in lab.overlays[-1][0]))
         control = run_v0(frames, argv=["--unified"])
         self.assertNotIn("Wrist, knuckles and fingertips are marked.", control.output)
 

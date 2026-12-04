@@ -48,11 +48,11 @@ class _RecordingSender:
         self.cancelled.append(incident_id)
 
 
-def _box(folder, contacts=None, sender=None):
+def _box(folder, contacts=None, sender=None, *, lab=True):
     path = Path(folder) / "contacts.json"
     path.write_text(json.dumps({"name": "Rohan", "contacts": contacts or []}), encoding="utf-8")
     recorder = sender or _RecordingSender()
-    return SandboxAssist(recorder, Path(folder) / "log", path), recorder
+    return SandboxAssist(recorder, Path(folder) / "log", path, lab=lab), recorder
 
 
 def _step(box, now, **flags):
@@ -162,7 +162,7 @@ class Scene(unittest.TestCase):
                 hospital={"name": "City Hospital", "phone": "+91 40 0000 0000", "meters": 400},
             )
             self.assertIn("Hi, I am Ruby. Rohan's assistant.", note)
-            self.assertIn("Detected: He asked me for help.", note)
+            self.assertIn("What happened: He asked me for help.", note)
             self.assertIn("Nearest emergency department: City Hospital, +91 40 0000 0000, 400 m.", note)
             located = practice_message(
                 "Rohan", "He asked me for help.",
@@ -179,7 +179,7 @@ class Scene(unittest.TestCase):
             job = opened.jobs[0]
             noticed = what_ruby_noticed("manual", "asked")
             self.assertEqual(job.message, practice_message(
-                "Rohan", noticed, contacts=[{"name": "Ada", "whatsapp": "9198000"}]))
+                "Rohan", noticed, contacts=[{"name": "Ada", "whatsapp": "9198000"}], lab=True))
             self.assertIn("He asked me for help.", job.message)
             self.assertIn("call Ada, +9198000 or 112.", job.message)
             self.assertEqual(job.recipients[0].name, "Ada")
@@ -200,9 +200,10 @@ class Scene(unittest.TestCase):
             box, opened = _box(folder, [{"name": "Ada", "whatsapp": "919800011111", "email": ""}])
             box.answer("help", 1)
             told = box.answer("okay", 2)
-            self.assertEqual(told, ["I've told your contacts that you are okay."])
+            # In the lab nothing reaches anyone, so Ruby says what she would have done (M0).
+            self.assertEqual(told, ["Lab: I'd have told your contacts that you are okay. Nothing was sent."])
             self.assertEqual(len(opened.jobs), 2)
-            self.assertEqual(opened.jobs[1].message, follow_up_message("Rohan"))
+            self.assertEqual(opened.jobs[1].message, follow_up_message("Rohan", lab=True))
             self.assertNotIn("emergency situation", opened.jobs[1].message)
             self.assertEqual(opened.jobs[1].recipients[0].name, "Ada")
             self.assertEqual(box.phase, "idle")
@@ -242,7 +243,7 @@ class Scene(unittest.TestCase):
             message = opened.jobs[0].message
             self.assertIn("Hi, I am Ruby. Rohan's assistant.", message)
             self.assertIn(
-                "Detected: His chin stayed down and his hands stayed still. "
+                "What happened: His chin stayed down and his hands stayed still. "
                 "He stayed like that and did not answer.",
                 message,
             )
@@ -264,6 +265,48 @@ class Scene(unittest.TestCase):
             self.assertIn("Both of his hands kept moving fast.", message)
             self.assertNotIn("degree", message)
             self.assertNotIn("speed", message)
+
+
+class Production(unittest.TestCase):
+    """The medical layer acts only on rules that passed the lab. In M0 none has (PLAN.md)."""
+
+    def test_a_held_pose_is_never_a_check_in_in_production(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, lab=False)
+            for name in ("collapse", "shaking", "arms", "lean"):
+                for second in range(0, 60, 2):
+                    self.assertEqual(_step(box, second, **{name: True}), [])
+            self.assertEqual(_step(box, 61, present=False), [])
+            self.assertEqual(box.phase, "idle")
+            self.assertEqual(opened.jobs, [])
+
+    def test_asking_for_help_sends_a_production_note_that_claims_nothing_unseen(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, [{"name": "Ada", "whatsapp": "9198000"}], lab=False)
+            told = box.answer("help", 1)
+            self.assertIn("I've sent the alert", told[-1])
+            job = opened.jobs[0]
+            self.assertEqual(job.incident_id, "medical-manual-1")
+            self.assertNotIn("LAB TEST", job.message)
+            self.assertIn("Rohan may need help.", job.message)
+            self.assertIn("What happened: He asked me for help.", job.message)
+            self.assertNotIn("not able to respond", job.message)
+            log = Path(folder, "log", "medical.jsonl").read_text(encoding="utf-8")
+            self.assertIn('"sandbox": false', log)
+
+    def test_the_follow_up_passes_on_his_word_without_judging_it(self):
+        note = follow_up_message("Rohan")
+        self.assertIn("He says he is okay.", note)
+        self.assertNotIn("112", note)
+        self.assertNotIn("no need", note)
+        self.assertTrue(practice_message("Rohan", lab=True).startswith("LAB TEST. This is not a real alert."))
+        self.assertNotIn("LAB TEST", practice_message("Rohan"))
+
+    def test_send_the_alert_needs_a_request_first_in_production(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder, lab=False)
+            self.assertEqual(box.answer("confirm", 1), ["Tell me that you need help first."])
+            self.assertEqual(opened.jobs, [])
 
 
 class Recipients(unittest.TestCase):
