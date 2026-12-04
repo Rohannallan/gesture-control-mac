@@ -5,6 +5,7 @@ import io
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from gesture_control.app import commands_for_vertical, main, session_arguments
@@ -195,3 +196,24 @@ class Parts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeepsAwake(unittest.TestCase):
+    """Scope E04: while the medical layer watches, the Mac does not fall asleep on its own."""
+
+    def test_only_watching_sessions_keep_the_mac_awake_and_it_ends_with_them(self):
+        import v0_harness
+        from v0_harness import OPEN, hand, run_v0, script
+        for argv, expected in ((["--vertical", "medical"], True), ([], False)):
+            with self.subTest(argv=argv):
+                seen = []
+                original = v0_harness._Awake.set
+
+                def record(awake, on):
+                    seen.append(on)
+                    original(awake, on)
+
+                with unittest.mock.patch.object(v0_harness._Awake, "set", record):
+                    run_v0(script((5, hand(**OPEN))), argv=argv)
+                self.assertEqual(any(seen), expected)
+                self.assertFalse(seen[-1])

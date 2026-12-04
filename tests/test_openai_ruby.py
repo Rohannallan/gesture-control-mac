@@ -71,7 +71,7 @@ class OpenAIRubyTest(unittest.TestCase):
 
     def test_an_open_incident_reaches_the_conversation(self):
         opener = Opener(stream_of("DO: NONE\n", "I'm here."))
-        incident = {"phase": "alert delivered", "noticed": "He asked me for help.", "reached": ["Ada"]}
+        incident = {"phase": "alert sent; delivery not confirmed", "noticed": "He asked me for help.", "reached": ["Ada"]}
         OpenAIRuby("sk-test", opener).reply("who did you tell", status={"incident": incident, "secret": 1})
         instructions = json.loads(opener.requests[0][0].data)["instructions"]
         self.assertIn('"reached": ["Ada"]', instructions)

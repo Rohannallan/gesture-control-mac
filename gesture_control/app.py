@@ -107,6 +107,30 @@ _PERSON_WORDS = {
 }
 
 
+class KeepAwake:
+    """While the medical layer watches, the Mac does not fall asleep on its own (scope E04).
+
+    `caffeinate -i` stops idle sleep only. Closing the lid still sleeps the Mac, and then nothing
+    is watched; the README says so. `-w` ends it with this process, even after a crash.
+    """
+
+    def __init__(self):
+        self._process = None
+
+    def set(self, on):
+        if on and self._process is None:
+            self._process = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())])
+        elif not on and self._process is not None:
+            self._process.terminate()
+            self._process.wait()
+            self._process = None
+
+
+# A watching session ends when the camera stops (CAMERA_GIVE_UP_S); it is said, so the medical
+# layer is never silently off (scope E03, E10).
+_BLIND_END = "The camera stopped, so the medical layer has stopped. I'm not watching over you."
+
+
 def person_words(person):
     """Who is in view, in words. A name only when it is confirmed."""
     return person.name if person.state == "named" else _PERSON_WORDS[person.state]
@@ -440,6 +464,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True)
     observations = ObservationTracker()  # the signs of the person in view, while a watching vertical runs
     hand_signs = SignWatcher()
+    awake = KeepAwake()
     live_assist.observations = lab_assist.observations = observations
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
                         control_on=vertical not in CURSOR_STILL and (args.control_on or args.unified),
@@ -720,10 +745,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if shortcuts():
             stopped_by_voice = True
             return False
+        awake.set(vertical in WATCHING)
         if frame is None:
             now = time.perf_counter()
             if now - last_frame_t >= CAMERA_GIVE_UP_S:
                 print("No camera frames arriving (camera permission?).")
+                if vertical in WATCHING and ruby is not None:
+                    ruby.reply(_BLIND_END)
                 return False
             metrics.stalls += 1
             if isinstance(ruby, SessionCommands) and camera_active:
@@ -988,6 +1016,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if worker.ident is not None:
             worker.join(CAMERA_GIVE_UP_S)
         agent.close()
+        awake.set(False)
         send(pipeline.shutdown())
         if tracked_stop is not None:
             ruby.reply_action(tracked_stop, "applied", spoken_off(vertical),

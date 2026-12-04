@@ -104,7 +104,7 @@ class Scene(unittest.TestCase):
                                              "person": "Rohan"})
             box.answer("help", COLLAPSE_HOLD_S + 1)
             self.assertEqual(box.summary(), {
-                "phase": "alert delivered",
+                "phase": "alert sent; delivery not confirmed",
                 "noticed": "They asked me for help. Their chin stayed down and their hands stayed still.",
                 "person": "Rohan", "reached": ["Ada"]})
             box.answer("okay", COLLAPSE_HOLD_S + 2)

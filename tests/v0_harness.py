@@ -104,6 +104,16 @@ def _handed(label="Right", score=0.99):
     return [types.SimpleNamespace(category_name=label, score=score)]
 
 
+class _Awake:
+    """KeepAwake without caffeinate: a test never changes how the Mac sleeps."""
+
+    def __init__(self):
+        self.on = False
+
+    def set(self, on):
+        self.on = on
+
+
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
            shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None,
            faces=None):
@@ -305,6 +315,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "CONTACTS_PATH", Path(contacts) if contacts else Path("/nonexistent/no-contacts.json")),
             (g, "SenderAgent", lambda: run.senders.append(SimulatedSender()) or run.senders[-1]),
             (g, "NearbyPlaces", _QuietPlaces),
+            (g, "KeepAwake", _Awake),
             (g, "FACE_DETECTOR_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-detector")),
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
             (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),

@@ -157,7 +157,7 @@ _POSE_NOTICED = {
 # The phases of an incident, as Ruby's conversation is told them.
 _PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help",
                 "urgent": "showing urgent guidance and offering to alert contacts",
-                "sending": "sending the alert", "opened": "alert delivered"}
+                "sending": "sending the alert", "opened": "alert sent; delivery not confirmed"}
 
 
 def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):

@@ -72,6 +72,17 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## M3d as built: staying on, and saying when not
+
+- While a watching vertical runs, `caffeinate -i -w <pid>` stops idle sleep (E04). It ends with the
+  session, even after a crash. Closing the lid still sleeps the Mac; the README says so.
+- When the camera stops, the session ends (`CAMERA_GIVE_UP_S`) and Ruby says "The camera stopped,
+  so the medical layer has stopped. I'm not watching over you." (E03, E10).
+- Ruby's conversation is told "alert sent; delivery not confirmed", never "delivered": WhatsApp
+  automation cannot confirm delivery (§24).
+- Not in M3: delivery receipts and acknowledgements need a channel that reports them; per-person
+  incidents beyond one person wait for M6.
+
 ## M3c as built: silent signs
 
 - `gesture_control/hand_signs.py` reads hand shapes from the raw 2D landmarks: open (spread),
