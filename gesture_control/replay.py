@@ -44,14 +44,19 @@ class Step:
         return None if self.result is None else self.result.primary.facts
 
 
+def pipeline_for(recording, display=None):
+    """A pipeline set up as the live program was when it made this recording."""
+    profile = (recording.manifest or {}).get("control_profile", {})
+    return Pipeline(display or recording.display or REPLAY_DISPLAY,
+                    wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
+                    legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"),
+                    desktop_transform=profile.get("desktop_transform", False), two_hand=profile.get("two_hand", True),
+                    steady_pointer=profile.get("steady_pointer", False))
+
+
 def replay(recording, display=None):
     """Every step the pipeline takes for this recording, with the commands it produced."""
-    profile = (recording.manifest or {}).get("control_profile", {})
-    pipeline = Pipeline(display or recording.display or REPLAY_DISPLAY,
-                        wispr_flow=profile.get("wispr_flow", False), control_on=profile.get("control_on", False),
-                        legacy_wispr_flow="dictation_gesture" not in profile, lab_mode=profile.get("lab_mode"),
-                        desktop_transform=profile.get("desktop_transform", False), two_hand=profile.get("two_hand", True),
-                        steady_pointer=profile.get("steady_pointer", False))
+    pipeline = pipeline_for(recording, display)
     steps, t = [], 0.0
     for event in recording.events:
         if isinstance(event, Toggle):

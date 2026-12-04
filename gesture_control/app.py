@@ -48,7 +48,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import CHIN, FOREHEAD, FaceLandmarker, HandLandmarker, PoseLandmarker
+from gesture_control.perception import FaceLandmarker, HandLandmarker, PoseLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
@@ -56,8 +56,8 @@ from gesture_control.ruby import (
 )
 from gesture_control.assist import SandboxAssist
 from gesture_control.cards import REVIEW
-from gesture_control.hand_signs import SignWatcher
-from gesture_control.observations import ObservationTracker, measure, overlay_lines
+from gesture_control.medical import MedicalWatch
+from gesture_control.observations import overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns, to_seconds
@@ -462,10 +462,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     # Production and the lab each keep their own scene. The lab's sender cannot reach the network.
     live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False)
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True)
-    observations = ObservationTracker()  # the signs of the person in view, while a watching vertical runs
-    hand_signs = SignWatcher()
+    medical = MedicalWatch()  # the signs of the person in view, while a watching vertical runs
     awake = KeepAwake()
-    live_assist.observations = lab_assist.observations = observations
+    live_assist.observations = lab_assist.observations = medical.observations
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
                         control_on=vertical not in CURSOR_STILL and (args.control_on or args.unified),
                         lab_mode=args.two_hand_lab, desktop_transform=desktop_transform,
@@ -539,8 +538,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             return "blocked", _OPEN_INCIDENT
         lab_assist.reset()
         if vertical not in WATCHING:  # nothing was watched meanwhile: no history to continue
-            observations.reset()
-            hand_signs.reset()
+            medical.reset()
         if requested in CURSOR_STILL:
             narration = LabNarration()
             turning_off = pipeline.control
@@ -886,25 +884,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if spoken is not None:
                     say(spoken)
             now = to_seconds(last_ns)
-            observations.follow(person.name if person is not None and person.state == "named" else None)
-            observations.update(measure(result.derived), now)
-            # A chin-down check needs the hands still, or out of view: the note then says which.
-            hands = observations.state("hands_still").state
-            collapse = observations.observed("chin_down") and hands not in ("clear", "ended")
-            for line in watching.step(now, armed=narration.watching, present=observations.in_view,
-                                      collapse=collapse, shaking=observations.observed("hands_fast"),
-                                      arms=observations.observed("arms_up"),
-                                      lean=observations.observed("shoulders_tilted")):
+            named = person.name if person is not None and person.state == "named" else None
+            for line in medical.frame(watching, now, raw, result.derived, armed=narration.watching, person=named):
                 say(line)
-            first = raw.hands[0] if raw.hands else None
-            speed = next((hand.speed for hand in result.derived.hands
-                          if first is not None and hand.track_id == first.track_id), None)
-            face_points = raw.head.face_landmarks if raw.head is not None and raw.head.valid else None
-            face = (face_points[FOREHEAD].y, face_points[CHIN].y) if face_points else None
-            for sign in hand_signs.update(now, first.image_landmarks if first is not None else None, speed, face,
-                                          checking=watching.phase in ("checkin", "urgent")):
-                for line in watching.sign(sign, now):
-                    say(line)
             if vertical is Vertical.LAB:
                 if watching.phase == "idle":
                     lines.append(f"Lab: {narration.latest or 'watching'}")
@@ -912,7 +894,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     lines.append(f"Assist: {watching.phase}")
                 lines.append("Lab alerts are simulated. Nothing is sent.")
             else:
-                lines.extend(overlay_lines(observations, now))
+                lines.extend(overlay_lines(medical.observations, now))
                 if watching.phase != "idle":
                     lines.append(f"Medical: {watching.phase}")
                     lines.append("Call 112 from your phone if you need an ambulance.")

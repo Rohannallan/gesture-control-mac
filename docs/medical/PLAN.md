@@ -39,6 +39,9 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
 10. **The pass bar** (false check-ins allowed, events caught) is set from simulations in M4.
 11. **The owner records** performed events and hours of normal life for M4.
 12. **Real-world scenarios** are listed in `docs/medical/SCENARIOS.md`, to be extended by the owner.
+13. **A contacts log for every person Ruby recognises** (owner, 4 December 2026), so each person's
+    emergency alerts go to their own people. Later phase. Today the contacts file's `people` list
+    does this by hand.
 
 ## Phases
 
@@ -51,7 +54,7 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
 | **M4 Lab scenario runner** | The catalogue (F, N, SZ, R, C, E, FP, MP, T, SYS) as replayable tests; S0–S19 as a legacy policy; the promotion gate | §15–§21, §31 |
 | **M5 Baselines and guided tests** | Per-person, per-task baselines with fixed reference periods; hold, tapping, arm-drift and face-symmetry tests | §6, §8, §10, §12 |
 | **M7 Audio events** | Research only | §2 (voice and sound) |
-| **Later** | M6 multi-person; external sensors; Android 112 handoff; automatic 112; images in alerts | §3, §13, §24 |
+| **Later** | Per-person contacts log (decision 13); M6 multi-person; external sensors; Android 112 handoff; automatic 112; images in alerts | §3, §13, §24 |
 
 ## M1 as built
 
@@ -71,6 +74,29 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   confirmed name replaces someone unnamed. Their alert goes to their own list in the contacts
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
+
+## M4 as built: the lab runner and the gate
+
+- `gesture_control/scenarios.py`: the catalogue. Every RW, HS, D and E scenario of SCENARIOS.md,
+  "NORMAL" for hours of ordinary use, and the owner's S0–S19 with the scope's revised reading
+  (§21: observations, never emergencies). Each has its expected result with nobody answering:
+  OBS (no check-in), CHECK (check-in, nothing sent) or E-SIM (simulated alert), and the rule
+  that should catch it. Voice scenarios are tested in tests/, not replayed.
+- `gesture_control/medical.py`: the medical engine for one frame, now shared by the live app and
+  the runner, so the lab tests exactly what production runs.
+- `gesture_control/lab_runner.py` replays every recording whose `--label` is a catalogue ID, in
+  the lab scene with a sender that cannot reach the network, and writes
+  `recordings/medical-lab-report.md`: each run against its expectation, then per rule the
+  emergencies caught, hours of ordinary life, false check-ins and their rate per hour (§30).
+- The gate: `PROMOTED_RULES` in config, empty. A pose rule or "signs" acts in the medical layer
+  only once the owner lists it there after reading the report. The bar
+  (`GATE_FALSE_CHECKINS_PER_HOUR`) is not set: the owner sets it from the first reports
+  (decision 10).
+- Known gaps the report will show: RW02 (faint backward) and RW04 (fall to the floor) have no
+  camera rule yet; S1/S2 and D01 (chin down while reading) look like RW05 to today's collapse
+  rule, which only measures how long a pose lasts, not how fast it began.
+- Checked on the owner's real sessions of 4 December: about 5 minutes of gesture control replay
+  with no check-in.
 
 ## M3d as built: staying on, and saying when not
 

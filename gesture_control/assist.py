@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
-from gesture_control.config import CHECKIN_ANNOUNCE_S, CHECKIN_REASK_S, CHECKIN_SEND_S
+from gesture_control.config import CHECKIN_ANNOUNCE_S, CHECKIN_REASK_S, CHECKIN_SEND_S, PROMOTED_RULES
 from gesture_control.places import distance_text
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
@@ -196,8 +196,8 @@ class SandboxAssist:
     """The medical scene. `sender` takes one finished job and later reports who received it.
 
     `lab` is the sandbox: poses open check-ins and escalate, and every incident id carries the
-    lab prefix that the real sender refuses. Production (`lab=False`) acts only on an explicit
-    request until a pose rule has passed the lab.
+    lab prefix that the real sender refuses. Production (`lab=False`) acts on explicit
+    requests and reports, and on the pose rules and signs the owner promoted (PROMOTED_RULES).
     """
 
     def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True):
@@ -260,8 +260,8 @@ class SandboxAssist:
         return [self._say("I can message your emergency contacts. Say send the alert.")]
 
     def sign(self, sign, now):
-        """A hand sign (hand_signs.py). Lab only until the signs pass the owner's recordings (M4)."""
-        if not self.lab:
+        """A hand sign (hand_signs.py). In production only once "signs" is promoted (M4)."""
+        if not self.lab and "signs" not in PROMOTED_RULES:
             return []
         alerted = self.phase in ("sending", "opened")
         if sign == "thumbs_up":
@@ -319,8 +319,11 @@ class SandboxAssist:
                 return self._accept_follow_up(report)
             return self._accept(report)
         if self.phase == "idle":
-            if not armed or not self.lab:
+            if not armed:
                 return []
+            if not self.lab:  # production: only the rules the owner promoted after the lab (M4)
+                collapse, shaking = collapse and "collapse" in PROMOTED_RULES, shaking and "shaking" in PROMOTED_RULES
+                arms, lean = arms and "arms" in PROMOTED_RULES, lean and "lean" in PROMOTED_RULES
             collapsed = self._held(now, "collapse", collapse, COLLAPSE_HOLD_S)
             shook = self._held(now, "shaking", shaking and not collapse, SHAKE_HOLD_S)
             raised = self._held(now, "arms", arms and not collapse and not shaking, ARMS_HOLD_S)

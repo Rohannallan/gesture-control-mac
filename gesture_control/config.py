@@ -277,3 +277,10 @@ SIGN_REPEAT_S = 30.0  # a second Signal for Help within this sends
 SIGN_THUMBS_UP_S = 1.0
 SOS_PALM_WARN_S = 5.0  # open palm held still at face height: Ruby warns
 SOS_PALM_SEND_S = 3.0  # held this much longer: sends
+
+# The promotion gate (medical M4). A pose check-in rule (collapse, shaking, arms, lean) or the
+# hand signs ("signs") act in the medical layer only when listed here. The owner adds a rule
+# after the lab report shows its emergencies caught and its false check-ins within the bar
+# (docs/medical/PLAN.md, decision 10). In the lab every rule runs.
+PROMOTED_RULES = ()  # a tuple: recordings save the settings as JSON
+GATE_FALSE_CHECKINS_PER_HOUR = None  # the bar; None until the owner sets it from simulations

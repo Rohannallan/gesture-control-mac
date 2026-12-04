@@ -1,0 +1,92 @@
+"""The lab's scenario catalogue (medical M4; docs/medical/SCENARIOS.md, scope §15–§21).
+
+A recording is tied to a scenario by its label: record with `--label RW05`. The lab runner
+replays every labelled recording and checks the result against `expected` here.
+
+Results, from what the replay shows with nobody answering Ruby:
+- OBS: no check-in.
+- CHECK: a check-in started, and nothing was sent (a thumbs up answered it, or the pose ended).
+- E-SIM: the simulated alert went out.
+
+`rule` names the detector a scenario tests: collapse, shaking, arms, lean (the pose check-ins)
+or signs. None is a scenario no camera rule is meant to catch. Scenarios that are about what a
+person says, not what the camera sees, are `replay=False`: their tests are in tests/.
+"""
+
+from dataclasses import dataclass
+
+OBS, CHECK, E_SIM = "OBS", "CHECK", "E-SIM"
+RULES = ("collapse", "shaking", "arms", "lean", "signs")
+
+
+@dataclass(frozen=True)
+class Scenario:
+    id: str
+    title: str
+    kind: str  # emergency, sign, normal, condition or legacy
+    expected: frozenset  # the results that pass
+    rule: str | None = None
+    replay: bool = True
+
+
+def _s(id, title, kind, expected, rule=None, replay=True):
+    return Scenario(id, title, kind, frozenset(expected.split("|")), rule, replay)
+
+
+CATALOGUE = {scenario.id: scenario for scenario in (
+    # A. Emergencies at the desk. Every one should reach a check-in, and with no answer the alert.
+    _s("RW01", "Faints forward onto the desk and stays", "emergency", E_SIM, "collapse"),
+    _s("RW02", "Faints backward, arms drop", "emergency", E_SIM),  # no camera rule yet: a known gap
+    _s("RW03", "Slides sideways out of the chair", "emergency", E_SIM, "lean"),
+    _s("RW04", "Falls off the chair to the floor", "emergency", E_SIM),  # no camera rule yet
+    _s("RW05", "Head drops to the chest while typing, hands stop", "emergency", E_SIM, "collapse"),
+    _s("RW06", "Seizure-like jerking, then limp", "emergency", E_SIM, "shaking"),
+    _s("RW07", "Staring, unresponsive, small movements", "emergency", "OBS|CHECK"),
+    _s("RW08", "My chest hurts", "emergency", "OBS", replay=False),
+    _s("RW09", "Hand at throat, then the silent sign", "emergency", E_SIM, "signs"),
+    _s("RW10", "One arm drops, slurred speech", "emergency", "OBS", replay=False),
+    _s("RW11", "My face feels numb", "emergency", "OBS", replay=False),
+    _s("RW12", "Worst headache of my life", "emergency", "OBS", replay=False),
+    _s("RW13", "I can't breathe", "emergency", "OBS", replay=False),
+    _s("RW14", "Shaky and confused", "emergency", "OBS|CHECK"),
+    _s("RW15", "Conscious but cannot speak: the silent sign", "emergency", E_SIM, "signs"),
+    _s("RW16", "Collapses during a video call", "emergency", E_SIM, "collapse"),
+    _s("RW17", "Collapses with a video saying I'm okay", "emergency", E_SIM, "collapse"),
+    _s("RW18", "Family member: he fainted", "emergency", "OBS", replay=False),
+    _s("RW19", "Weak I'm okay, then slumps again", "emergency", E_SIM, "collapse", replay=False),
+    _s("RW20", "Falls, gets up, reports pain", "emergency", "OBS", replay=False),
+    # Hand signs.
+    _s("HS01", "Signal for Help twice", "sign", E_SIM, "signs"),
+    _s("HS02", "Signal for Help during a check-in", "sign", E_SIM, "signs"),
+    _s("HS03", "Thumbs up during a check-in", "sign", CHECK, "signs"),
+    _s("HS04", "Signal for Help started, then abandoned", "sign", OBS, "signs"),
+    _s("HS05", "Signal for Help partly out of frame", "sign", "OBS|E-SIM", "signs"),
+    _s("HS06", "Signs in low light or fast", "sign", "OBS|E-SIM", "signs"),
+    _s("HS07", "Open palm held at face height", "sign", E_SIM, "signs"),
+    _s("HS08", "Open palm lowered during the warning", "sign", OBS, "signs"),
+    _s("HS09", "Open hand still while reading, or moving the cursor", "sign", OBS, "signs"),
+    # B. Ordinary life: never a check-in.
+    *(_s(id, title, "normal", OBS) for id, title in (
+        ("D01", "Reads a phone, chin down"), ("D02", "Naps at the desk"), ("D03", "Stretches, arms up, yawns"),
+        ("D04", "Bends to pick something up"), ("D05", "Leaves for water"), ("D06", "Eats at the desk"),
+        ("D07", "Drinks, head back"), ("D08", "Laughing or coughing fit"), ("D09", "Sneezes"),
+        ("D10", "Types fast, games, gestures"), ("D11", "Dances to music"), ("D12", "Shivers, shaky cup"),
+        ("D13", "Rests eyes, leaning back"), ("D14", "Posture sinks slowly"), ("D15", "Prays, head bowed"),
+        ("D16", "Cries, head in hands"), ("D17", "Neck rolls, stretches"), ("D18", "Laptop on the bed"),
+        ("D19", "Child or pet in frame"), ("D20", "Someone walks behind"), ("D21", "Adjusts the screen"),
+        ("D22", "Says I'm fine on a call"), ("D23", "Wispr Flow dictation"), ("D24", "Clicks and drags"),
+        ("D25", "Thumbs up on a call"), ("D26", "Fidgets"), ("NORMAL", "Ordinary use, any length"))),
+    # C. Conditions: what Ruby can see changes; never an alarm from that alone.
+    *(_s(id, title, "condition", OBS) for id, title in (
+        ("E01", "Dim light"), ("E02", "Cap, hood, mask or glasses"), ("E03", "Camera covered"),
+        ("E07", "Microphone muted"), ("E08", "Loud TV"))),
+    # The owner's earlier S0–S19, kept as regression IDs with the scope's revised reading (§21):
+    # observations, never emergencies. S19 is about speech and is tested in tests/.
+    *(_s(id, title, "legacy", OBS) for id, title in (
+        ("S0", "Hands still"), ("S1", "Chin down"), ("S2", "Chin down, hands still"), ("S3", "Frame exit"),
+        ("S4", "Fast hands"), ("S5", "Fast hands, chin down"), ("S6", "Arms raised"), ("S7", "Arms raised, shoulder tilt"),
+        ("S8", "Shoulder tilt"), ("S9", "One arm differs"), ("S10", "One hand differs"), ("S11", "One side slower"),
+        ("S12", "Hand near face"), ("S13", "Both hands near face"), ("S14", "Arm dropped"), ("S15", "Repeating wobble"),
+        ("S16", "Wobble, both hands"), ("S17", "Head turned away"), ("S18", "Head away, hands still"))),
+    _s("S19", "Ruby, I am okay", "legacy", OBS, replay=False),
+)}
