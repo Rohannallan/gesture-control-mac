@@ -296,6 +296,5 @@ GATE_FALSE_CHECKINS_PER_HOUR = None  # the bar; None until the owner sets it fro
 # First settings, agreed in conversation; change them here.
 THEME_AWAY_S = 3 * 3600.0  # the owner was last seen at least this long ago
 THEME_DAILY_PLAYS = 2  # automatic plays a day
-THEME_QUIET_HOURS = (23, 7)  # local hours, from the first to before the second: no automatic play
 THEME_PLAY_S = 30  # the longest one play lasts
 THEME_VOLUME = 0.5  # afplay's volume, from 0 to 1, so Ruby's microphone still hears a request

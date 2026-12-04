@@ -15,7 +15,7 @@ from gesture_control import theme
 from gesture_control.config import IDENTITY_CONFIRM, THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_PLAY_S, THEME_VOLUME
 from gesture_control.face_id import Person, identify
 from gesture_control.ruby import Command, CommandInterpreter, RubyListener, SpokenReply, exit_command
-from gesture_control.theme import AFPLAY, NO_SONGS, Theme, ThemePlayer, ThemeRecord, held_back, pick, quiet
+from gesture_control.theme import AFPLAY, NO_SONGS, Theme, ThemePlayer, ThemeRecord, held_back, pick
 
 ZONE = timezone(timedelta(hours=1))
 MORNING = datetime(2026, 12, 5, 9, 0, tzinfo=ZONE)
@@ -93,10 +93,6 @@ class WakeLook(unittest.TestCase):
 
 
 class Conditions(unittest.TestCase):
-    def test_quiet_hours_run_past_midnight(self):
-        self.assertEqual([hour for hour in range(24) if quiet(hour, (23, 7))], [0, 1, 2, 3, 4, 5, 6, 23])
-        self.assertEqual([hour for hour in range(24) if quiet(hour, (13, 15))], [13, 14])
-
     def test_only_the_owner_confirmed_by_face(self):
         record = ThemeRecord()
         self.assertIsNone(held_back(ROHAN, "Rohan", MORNING, record))
@@ -106,8 +102,9 @@ class Conditions(unittest.TestCase):
             self.assertEqual(held_back(person, "Rohan", MORNING, record), "not the owner", person)
         self.assertEqual(held_back(ROHAN, "", MORNING, record), "not the owner")
 
-    def test_quiet_hours_time_away_and_the_daily_limit(self):
-        self.assertEqual(held_back(ROHAN, "Rohan", MORNING.replace(hour=23, minute=30), ThemeRecord()), "quiet hours")
+    def test_any_hour_time_away_and_the_daily_limit(self):
+        # Owner, 5 December 2026: no quiet hours for now, so midnight plays too.
+        self.assertIsNone(held_back(ROHAN, "Rohan", MORNING.replace(hour=0, minute=30), ThemeRecord()))
         recent = ThemeRecord(last_seen=MORNING.timestamp() - THEME_AWAY_S + 60)
         self.assertEqual(held_back(ROHAN, "Rohan", MORNING, recent), "not away long enough")
         away = ThemeRecord(last_seen=MORNING.timestamp() - THEME_AWAY_S)

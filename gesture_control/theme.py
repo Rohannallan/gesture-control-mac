@@ -5,7 +5,6 @@ one that played last when there is a choice. Asking Ruby for the theme always pl
 own it plays only as Ruby wakes, only for the owner confirmed by face (never for someone else,
 someone unknown, or a face not clear enough to name), and only when:
 
-- it is outside THEME_QUIET_HOURS,
 - the owner was last seen at least THEME_AWAY_S ago,
 - fewer than THEME_DAILY_PLAYS automatic plays happened today.
 
@@ -23,7 +22,7 @@ import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from gesture_control.config import THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_PLAY_S, THEME_QUIET_HOURS, THEME_VOLUME
+from gesture_control.config import THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_PLAY_S, THEME_VOLUME
 
 THEMES_DIR = Path(__file__).resolve().parent.parent / "Theme songs"  # git-ignored: the owner's own files
 RECORD_PATH = Path.home() / "Library" / "Application Support" / "GestureLayer" / "theme.json"
@@ -43,12 +42,6 @@ def pick(choices, last=None, rng=random):
     """A random song, not the one called `last` when there is another. None without songs."""
     fresh = [path for path in choices if path.name != last] or list(choices)
     return rng.choice(fresh) if fresh else None
-
-
-def quiet(hour, hours=THEME_QUIET_HOURS):
-    """Whether a local hour falls in the quiet hours, which may run past midnight."""
-    start, end = hours
-    return (hour >= start or hour < end) if start > end else start <= hour < end
 
 
 @dataclass
@@ -98,8 +91,6 @@ def held_back(person, owner, now, record):
     if (person is None or person.state != "named" or not owner
             or person.name.casefold() != owner.casefold()):
         return "not the owner"
-    if quiet(now.hour):
-        return "quiet hours"
     if record.last_seen is not None and now.timestamp() - record.last_seen < THEME_AWAY_S:
         return "not away long enough"
     if record.day == now.date().isoformat() and record.plays >= THEME_DAILY_PLAYS:
