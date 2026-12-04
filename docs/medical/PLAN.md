@@ -72,6 +72,24 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## M3a as built: reports and guidance
+
+- `gesture_control/cards.py`: seven guidance cards (possible stroke signs, chest pain, breathing,
+  choking, seizure, someone not responding, fall). Each starts with calling 112, names its public
+  source and revision date, and is marked "Awaiting medical review" (§25). Nothing promises that
+  help is coming.
+- Reports are matched locally and exactly, about oneself ("my chest hurts") or someone else ("my
+  father collapsed", only for pronouns and family words, so "the app is not responding" is not
+  one). A denial or a what-if before the words cancels them (§23). Ruby speaks the card at once,
+  with no model and no camera, whether or not a session runs.
+- In the medical layer and combined mode a report opens an urgent incident (§22 state 3): the
+  card stays on screen and Ruby offers to alert contacts. "Send the alert" or "I need help"
+  sends; a report alone never does. A camera reading never ends it; "I'm okay" ends it with
+  "If it comes back or gets worse, call 112" (§31 rule 6).
+- An alert about someone else says "Someone near Rohan's computer may need help".
+- The alert never waits for the map: the position is used as soon as it is known and the hospital
+  when its lookup has finished. The 8 s wait on the camera thread is gone (§24).
+
 ## M2 as built
 
 - `gesture_control/observations.py`. A **Measurement** is one quantity from one frame with its

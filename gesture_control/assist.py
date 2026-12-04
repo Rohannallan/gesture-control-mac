@@ -10,6 +10,7 @@ The sender delivers it. Nothing here decides the words or watches a second route
 import json
 from pathlib import Path
 
+from gesture_control.cards import CARDS
 from gesture_control.places import distance_text
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
@@ -43,6 +44,7 @@ _HELP = {
             "I'm contacting your emergency contacts.",
     "manual": "I'm with you. Call 112 from your phone if you need an ambulance. "
               "I'm contacting your emergency contacts.",
+    "report": "I'm contacting your emergency contacts now. Keep calling 112.",
 }
 
 
@@ -87,7 +89,7 @@ def _contact_lists(data):
 
 
 def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
-                     hospital=None, hospital_map=None, lab=False, person=None):
+                     hospital=None, hospital_map=None, lab=False, person=None, headline=None):
     """The note sent to emergency contacts. The baseline shape, with gaps left blank.
 
     `noticed` is what Ruby saw or heard, in ordinary words. The sender does not add it.
@@ -109,7 +111,7 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
         *(["LAB TEST. This is not a real alert.", ""] if lab else []),
         f"Hi, I am Ruby. {owner}'s assistant.",
         "",
-        f"{_headline(owner, person)} may need help.",
+        f"{headline or _headline(owner, person)} may need help.",
         f"What happened: {detected}",
         "",
         _location_line(who, position, pin),
@@ -147,16 +149,17 @@ _POSE_NOTICED = {
 }
 # The phases of an incident, as Ruby's conversation is told them.
 _PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help",
+                "urgent": "showing urgent guidance and offering to alert contacts",
                 "sending": "sending the alert", "opened": "alert delivered"}
 
 
-def what_ruby_noticed(drill, reason, *, hands_seen=True):
+def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):
     """The reason for the note, in ordinary words. No measurements.
 
     `hands_seen` is false when a chin-down check started with no hand in view: then the note
     says so, instead of claiming the hands were still (missing data is not stillness).
     """
-    pose = _POSE_NOTICED.get(drill)
+    pose = said or _POSE_NOTICED.get(drill)
     if drill == "collapse" and not hands_seen:
         pose = "Their chin stayed down. Their hands were not in view."
     if reason == "asked" and pose is None:
@@ -194,23 +197,12 @@ class SandboxAssist:
         self._name, self._contacts, self._groups, self._others = load_contacts(contacts_path)
         self._alerted = ([], [])  # the contacts and groups the open incident's alert went to
         self.observations = None  # the ObservationTracker of the person in view, when one runs
-        self._hands_seen = True
         self._places = places if places is not None else _QuietPlaces()
-        self.phase = "idle"  # idle, checkin, help, sending, opened
-        self.drill = None
-        self.banner = None
-        self._since = {}
-        self._pose_since = None
-        self._broken = None
-        self._lost = False
-        self._absent_since = None
+        self.phase = "idle"  # idle, checkin, urgent, help, sending, opened
         self._incident = None
+        self._since = {}
         self._jobs = 0
-        self._reason = None
-        self._reached = ()
-        self._followed = False
-        self._wants_follow_up = False
-        self._sending_follow_up = False
+        self.reset()
 
     def reset(self):
         if self.phase == "sending" and self._incident:
@@ -230,6 +222,36 @@ class SandboxAssist:
         self._wants_follow_up = False
         self._sending_follow_up = False
         self._hands_seen = True
+        self._card = None  # the guidance card of a reported symptom (cards.py), while it applies
+        self._about_other = False  # the report was about someone other than the speaker
+
+    @property
+    def card(self):
+        return CARDS.get(self._card)
+
+    def report(self, card, about_other, now):
+        """A reported acute symptom (scope §22 state 3): guidance first, then an offer to alert.
+
+        Ruby has already spoken the card. A report needs no pose and no camera reading, and a
+        normal reading never overrides it (§31 rule 6). The alert goes out on "send the alert"
+        or "I need help"; the conversation model never sends it.
+        """
+        self._card, self._about_other = card, about_other
+        if self.phase in ("sending", "opened"):
+            self._record("urgent", card=card, about_other=about_other)
+            return [self._say("Your contacts already have the alert. Keep calling 112.")]
+        self.phase = "urgent"
+        self.drill = "report"
+        self._pose_since = None
+        self._places.start()
+        self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
+        return [self._say("I can message your emergency contacts. Say send the alert.")]
+
+    def _said(self):
+        card = self.card
+        if card is None:
+            return None
+        return card.said_other if self._about_other else card.said_self
 
     def summary(self):
         """The open incident, for Ruby's conversation: where it stands, what she noticed, who has it.
@@ -240,8 +262,10 @@ class SandboxAssist:
             return None
         if self.phase == "checkin":
             noticed = _POSE_NOTICED.get(self.drill, "")
+        elif self.phase == "urgent":
+            noticed = self._said()
         else:
-            noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen)
+            noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen, said=self._said())
         incident = {"phase": ("telling their contacts they are okay" if self._sending_follow_up
                               else _PHASE_WORDS[self.phase]),
                     "noticed": noticed, "person": self._subject()}
@@ -325,6 +349,8 @@ class SandboxAssist:
                 return [self._say("I'm glad. I'm watching.")]
             if self.phase == "opened" and self._reached and not self._followed:
                 return self._send_follow_up()
+            if self.phase == "urgent":  # a reported symptom is not cleared by "okay"; it is not judged
+                return self._end(now, "All right. If it comes back or gets worse, call 112.", "okay")
             return self._end(now, "All right. I'm here.", "okay")
         if kind == "help":
             if self.phase == "opened":
@@ -332,11 +358,11 @@ class SandboxAssist:
             self.drill = self.drill or "manual"
             return self._enter_help(now, send=True, reason="asked")
         if kind == "confirm":
-            if self.phase not in ("checkin", "help", "opened"):
+            if self.phase not in ("checkin", "help", "opened", "urgent"):
                 return [self._say("Tell me that you need help first.")]
             if self.phase == "opened":
                 return [self._say("The alert has already been sent.")]
-            if self.phase == "checkin":
+            if self.phase in ("checkin", "urgent"):
                 return self._enter_help(now, send=True, reason="confirmed")
             self._reason = "confirmed"
             return self._open(now)
@@ -381,16 +407,17 @@ class SandboxAssist:
             return [self._say("The alert has already been sent.")]
         if self.phase == "sending":
             return [self._say("The alert is still going out.")]
-        facts = self._places.wait_facts()
+        facts = self._places.facts_now()
         self._jobs += 1
         incident = f"{self._prefix()}{self.drill or 'manual'}-{self._jobs}"
-        noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen)
+        noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen, said=self._said())
         contacts, groups = self._alerted = self._recipients()
         job = job_from_contacts(
             incident,
             practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
                              contacts=contacts, hospital=facts.get("hospital"),
-                             hospital_map=facts.get("hospital_map"), lab=self.lab, person=self._alert_person()),
+                             hospital_map=facts.get("hospital_map"), lab=self.lab, person=self._alert_person(),
+                             headline=self._subject() if self._about_other else None),
             contacts, groups)
         state = self._sender.submit(job)
         if state == "duplicate":
@@ -477,7 +504,9 @@ class SandboxAssist:
             self._who = person
 
     def _alert_person(self):
-        """None for the owner (or with face recognition off), a confirmed name, or "" for someone unnamed."""
+        """None for the owner (or with face recognition off), a confirmed name, or "" for someone unnamed.
+
+        After a report about someone else this is the speaker, who is with them."""
         if self._who is None:
             return None
         if self._who.state == "named":
@@ -486,6 +515,8 @@ class SandboxAssist:
 
     def _subject(self):
         """Who may need help, in words. A name only when face recognition has confirmed it."""
+        if self._about_other:
+            return f"Someone near {self._name or 'Rohan'}'s computer"
         return _headline(self._name or "Rohan", self._alert_person())
 
     def _recipients(self):
@@ -527,7 +558,7 @@ class _QuietPlaces:
     def start(self):
         return None
 
-    def wait_facts(self, timeout=8):
+    def facts_now(self):
         return {"position": "", "pin": "", "hospital": None, "hospital_map": ""}
 
 

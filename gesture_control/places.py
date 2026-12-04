@@ -9,7 +9,6 @@ import json
 import math
 import subprocess
 import threading
-import time
 import urllib.request
 from pathlib import Path
 
@@ -237,16 +236,12 @@ class NearbyPlaces:
         self._thread = threading.Thread(target=self._run, name="nearest-places", daemon=True)
         self._thread.start()
 
-    def wait_facts(self, timeout=8.0):
-        """Position, pin, nearest named hospital, and a hospital map centered on him."""
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            with self._lock:
-                if self._facts is not None:
-                    return self._facts
-            time.sleep(0.1)
+    def facts_now(self):
+        """Whatever is known now: position, pin, nearest named hospital, a hospital map. Never
+        waits. An alert must not be delayed by a map lookup (scope §24): the position is ready
+        as soon as the Mac knows it, and the hospital follows when its lookup finishes."""
         with self._lock:
-            return self._facts or {"position": "", "pin": "", "hospital": None, "hospital_map": ""}
+            return dict(self._facts or {"position": "", "pin": "", "hospital": None, "hospital_map": ""})
 
     def _run(self):
         facts = {"position": "", "pin": "", "hospital": None, "hospital_map": ""}
@@ -259,6 +254,8 @@ class NearbyPlaces:
             facts["position"] = f"{fix[0]:.5f}, {fix[1]:.5f}"
             facts["pin"] = location_pin(*fix)
             facts["hospital_map"] = hospital_map(*fix)
+            with self._lock:
+                self._facts = dict(facts)
             ranked = []
             try:
                 ranked = rank_places(*fix, self._fetch(*fix))

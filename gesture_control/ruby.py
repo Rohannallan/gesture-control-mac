@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pathlib import Path
 
+from gesture_control.cards import CARDS, urgent_report
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.openai_ruby import open_dialogue_model
@@ -38,6 +39,7 @@ class Command(Enum):
     ENROL = "remember my face"
     FORGET_FACE = "forget my face"
     WHO = "who do you see"
+    URGENT = "an urgent report"  # a reported acute symptom; its card travels as the argument
     COMBINED = "start combined mode"
     WATCH = "keep an eye on you"  # the medical layer, beside gesture control when that is running
     OKAY = "i am okay"
@@ -797,6 +799,8 @@ class RubyListener:
             if command == Command.STATUS:
                 self.speak_status(request.turn if request else None)
                 continue
+            if command is Command.URGENT:  # its card was spoken when it was heard
+                continue
             if command in _IDLE_ASSIST:
                 self.speak(_IDLE_ASSIST[command])
                 continue
@@ -1219,6 +1223,16 @@ class RubyListener:
                            and not _NEGATION.search(phrase) and not _MENTION.search(phrase))
         if session_command:
             directed = True
+        # A reported acute symptom: the card is spoken at once, here, with no model and no
+        # camera in the way (scope §22: no waiting). The camera session, if any, opens an incident.
+        report = urgent_report(phrase) if phrase and not quoted else None
+        if report is not None and (directed or parser.session or now < self._conversation_until):
+            parser._awake_until = 0.0
+            self._cancel_turn()
+            self._turn_text = text
+            self._queue_speech(SpokenReply(CARDS[report.card].spoken, self._turn, True, label="URGENT"))
+            return CommandRequest(Command.URGENT, self._turn,
+                                  argument=f"{report.card}:{'other' if report.about_other else 'self'}")
         exact = known if session_command else (parser.accept(result, now) if directed and not quoted else None)
         parser._awake_until = 0.0
         if not phrase or not (directed or now < self._conversation_until):

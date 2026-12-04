@@ -55,6 +55,7 @@ from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
 from gesture_control.assist import SandboxAssist
+from gesture_control.cards import REVIEW
 from gesture_control.observations import ObservationTracker, measure, overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
@@ -569,6 +570,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if ending:
                 tracked_stop = request if request and request.expected is not None else None
                 return True
+            if command is Command.URGENT:  # Ruby has spoken its card; a watching session opens an incident
+                if vertical in WATCHING and request is not None and request.argument:
+                    card, about = request.argument.split(":", 1)
+                    for line in scene().report(card, about == "other", to_seconds(last_ns or 0)):
+                        print(line, flush=True)
+                        ruby.reply(line)
+                continue
             if command in (Command.OKAY, Command.HELP, Command.CONFIRM):
                 if vertical not in WATCHING:
                     ruby.reply(EMERGENCY_REPLY if command is Command.HELP else "That is for the medical layer, sir.")
@@ -852,6 +860,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if watching.phase != "idle":
                     lines.append(f"Medical: {watching.phase}")
                     lines.append("Call 112 from your phone if you need an ambulance.")
+            if watching.card is not None:
+                card = watching.card
+                lines.append(f"URGENT: {card.title}")
+                lines.extend(f"  {number}. {step}" for number, step in enumerate(card.steps, 1))
+                lines.append(f"  Source: {card.source} ({card.revised}). {REVIEW}")
             fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
             seen_body = raw.body if raw.body is not None and raw.body.valid else None
             body = (raw.hands, fresh, seen_body)
