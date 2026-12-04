@@ -259,3 +259,17 @@ EVIDENCE_WINDOW_S = 60.0  # what an incident's record keeps from before it start
 CHECKIN_REASK_S = 20.0
 CHECKIN_ANNOUNCE_S = 35.0
 CHECKIN_SEND_S = 45.0
+
+# Hand signs (medical M3c; docs/medical/SCENARIOS.md). Shape values are in hand sizes (wrist to
+# middle knuckle). All are first settings, unvalidated: the signs stay in the lab until the
+# owner's recordings pass them (M4).
+SIGN_EXTENDED = 1.15  # a fingertip this many times farther from the wrist than its middle joint: straight
+SIGN_CURLED = 1.0  # a fingertip no farther from the wrist than its middle joint: folded
+SIGN_THUMB_IN = 0.55  # thumb tip within this of the middle or ring knuckle: tucked into the palm
+SIGN_SPREAD = 0.8  # index tip to little-finger tip, for spread fingers
+SIGN_SHAPE_S = 0.3  # each shape of the Signal for Help is held this long
+SIGN_STEP_S = 2.0  # the fist must follow the tucked palm within this
+SIGN_REPEAT_S = 30.0  # a second Signal for Help within this sends
+SIGN_THUMBS_UP_S = 1.0
+SOS_PALM_WARN_S = 5.0  # open palm held still at face height: Ruby warns
+SOS_PALM_SEND_S = 3.0  # held this much longer: sends

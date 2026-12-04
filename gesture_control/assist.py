@@ -44,6 +44,11 @@ _HELP = {
 }
 
 
+_SIGN_WORDS = {
+    "help_again": "I see the help signal. Do it once more to send.",
+    "palm_warn": "I see your SOS. Keep your hand up to send, lower it to cancel.",
+    "palm_cancel": "Okay. I won't send.",
+}
 _REASK = {
     "checkin": "Are you okay? Say I'm okay, or I need help.",
     "urgent": "Do you want me to message your emergency contacts? Say send the alert, or I'm okay.",
@@ -174,6 +179,8 @@ def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):
         sentences = ["They told me to send this.", pose]
     elif reason == "absent":
         sentences = [pose or "I had started a check.", "They then left the camera and did not answer."]
+    elif reason == "signed":
+        sentences = ["They made a silent help sign.", pose]
     elif reason == "silent":
         sentences = [pose, "They did not answer when I asked again."]
     else:
@@ -251,6 +258,26 @@ class SandboxAssist:
         self._places.start()
         self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
         return [self._say("I can message your emergency contacts. Say send the alert.")]
+
+    def sign(self, sign, now):
+        """A hand sign (hand_signs.py). Lab only until the signs pass the owner's recordings (M4)."""
+        if not self.lab:
+            return []
+        alerted = self.phase in ("sending", "opened")
+        if sign == "thumbs_up":
+            if self.phase != "checkin":
+                return []
+            self._record("sign", sign=sign)
+            return self._end(now, "All right. I'm here.", "okay")
+        if sign in _SIGN_WORDS:
+            if alerted:
+                return []
+            self._record("sign", sign=sign)
+            return [self._say(_SIGN_WORDS[sign])]
+        if alerted:  # help_signal or palm_send
+            return [self._say("The alert has already been sent.")]
+        self.drill = self.drill or "manual"
+        return self._enter_help(now, send=True, reason="signed")
 
     def _said(self):
         card = self.card

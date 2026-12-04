@@ -48,7 +48,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker, PoseLandmarker
+from gesture_control.perception import CHIN, FOREHEAD, FaceLandmarker, HandLandmarker, PoseLandmarker
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
@@ -56,6 +56,7 @@ from gesture_control.ruby import (
 )
 from gesture_control.assist import SandboxAssist
 from gesture_control.cards import REVIEW
+from gesture_control.hand_signs import SignWatcher
 from gesture_control.observations import ObservationTracker, measure, overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
@@ -438,6 +439,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False)
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True)
     observations = ObservationTracker()  # the signs of the person in view, while a watching vertical runs
+    hand_signs = SignWatcher()
     live_assist.observations = lab_assist.observations = observations
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
                         control_on=vertical not in CURSOR_STILL and (args.control_on or args.unified),
@@ -512,6 +514,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         lab_assist.reset()
         if vertical not in WATCHING:  # nothing was watched meanwhile: no history to continue
             observations.reset()
+            hand_signs.reset()
         if requested in CURSOR_STILL:
             narration = LabNarration()
             turning_off = pipeline.control
@@ -849,6 +852,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                       arms=observations.observed("arms_up"),
                                       lean=observations.observed("shoulders_tilted")):
                 say(line)
+            first = raw.hands[0] if raw.hands else None
+            speed = next((hand.speed for hand in result.derived.hands
+                          if first is not None and hand.track_id == first.track_id), None)
+            face_points = raw.head.face_landmarks if raw.head is not None and raw.head.valid else None
+            face = (face_points[FOREHEAD].y, face_points[CHIN].y) if face_points else None
+            for sign in hand_signs.update(now, first.image_landmarks if first is not None else None, speed, face,
+                                          checking=watching.phase in ("checkin", "urgent")):
+                for line in watching.sign(sign, now):
+                    say(line)
             if vertical is Vertical.LAB:
                 if watching.phase == "idle":
                     lines.append(f"Lab: {narration.latest or 'watching'}")

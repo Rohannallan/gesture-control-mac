@@ -72,6 +72,20 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## M3c as built: silent signs
+
+- `gesture_control/hand_signs.py` reads hand shapes from the raw 2D landmarks: open (spread),
+  tucked palm, tucked fist, thumbs up, fist. The thumb tells the Signal for Help (thumb inside)
+  from Wispr Flow's fist (thumb outside) and a click (thumb to index).
+- Signal for Help: tucked palm then tucked fist, each 0.3 s, the fist within 2 s. Once asks again;
+  a second within 30 s sends; during a check-in or urgent report, once sends.
+- Held open palm: spread, level with the face (from the face tracker; no face, no sign), still,
+  5 s warns, 3 s more sends; lowering it cancels.
+- Thumbs up held 1 s answers a pose check-in. It never dismisses a reported symptom.
+- **Lab only.** The shapes and times are unvalidated first settings (`SIGN_*`, `SOS_PALM_*`).
+  They reach production after the owner's recordings pass HS01–HS09 and D23–D26 (M4). Known
+  risk to measure there: an open cursor hand held still at face height in combined mode.
+
 ## M3b as built: no answer
 
 - With no answer, Ruby asks again at 20 s, says at 35 s that she will message contacts in 10 s
