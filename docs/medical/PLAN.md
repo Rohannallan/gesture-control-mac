@@ -53,6 +53,20 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
 | **M7 Audio events** | Research only | §2 (voice and sound) |
 | **Later** | M6 multi-person; external sensors; Android 112 handoff; automatic 112; images in alerts | §3, §13, §24 |
 
+## M1 as built
+
+- Face identity for one person (`gesture_control/face_id.py`): YuNet finds the face, SFace makes a
+  128-number faceprint, compared by cosine with OpenCV's published threshold (0.363). A name needs
+  two matching checks in a row and is kept while the face tracker still sees the face; it is let
+  go 3 s after the face is gone. States: no face, checking, named, unknown, uncertain.
+- The models are loaded per check (25–80 ms) and released, so they hold no memory between checks.
+- Faceprints are kept in the login Keychain, passed to `security` on its input, never its command
+  line. "Remember my face", "forget my face" and "who do you see" are exact commands.
+- The Person record is built now because the medical scene uses it: incidents carry the person,
+  and an alert names someone only when Ruby is sure ("Someone at Rohan's computer may need help"
+  otherwise). Measurement, Observation, Episode, Decision and Response are built in M2 and M3,
+  where they are first used (`AGENTS.md`: no speculative abstractions).
+
 ## M0 in detail
 
 - `Vertical.LAB` ("open the lab", "open the labs") is its own session. The cursor stays still.

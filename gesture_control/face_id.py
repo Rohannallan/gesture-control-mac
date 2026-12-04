@@ -1,0 +1,334 @@
+"""Who is in front of the camera, by face (medical M1).
+
+Local only. A faceprint is 128 numbers from OpenCV's SFace model (Apache 2.0), found with the
+YuNet detector (MIT); no image is kept. Faceprints live in the macOS login Keychain, only for
+people who asked Ruby to remember them, and are deleted when they ask. Recognition says whose
+measurements and incidents these are. It is not security: it unlocks and authorises nothing.
+
+The two models are loaded for each check and released after it (about 30 ms on an M5), so they
+hold no memory between checks. Checks run on their own thread, never in the cursor path. Once
+someone is named, the face tracker that already runs keeps the name while their face stays in
+view; a check confirms it now and then.
+"""
+
+import base64
+import json
+import re
+import subprocess
+import threading
+from dataclasses import dataclass, replace
+
+import cv2
+import numpy as np
+
+from gesture_control.config import (
+    ENROL_INTERVAL_S, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_CONFIRM,
+    IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
+)
+
+KEYCHAIN_SERVICE = "GestureLayer Faces"
+_INDEX = "_index"  # the Keychain account that lists the enrolled names
+PERSON_ID = "person_0"  # M1 follows one person: the main face in view
+_NAME = re.compile(r"[A-Za-z][A-Za-z ]{0,31}")
+
+
+@dataclass(frozen=True)
+class Person:
+    """The person in view, as far as Ruby can tell. Never a guess.
+
+    state: no_face (nobody in view), checking (a face, not yet decided), named (an enrolled
+    person, confirmed), unknown (a face that matches nobody enrolled), uncertain (a face is
+    tracked but no clear face could be read).
+    score: the last check's cosine similarity to the best enrolled faceprint; None without one.
+    """
+
+    person_id: str
+    state: str
+    name: str | None = None
+    score: float | None = None
+
+    @property
+    def enrolled(self):
+        return self.state == "named"
+
+
+NOBODY = Person(PERSON_ID, "no_face")
+
+
+def faceprint(frame, detector_path, recognizer_path):
+    """(faceprint of the largest face, how many faces). (None, 0) with no face."""
+    height, width = frame.shape[:2]
+    detector = cv2.FaceDetectorYN.create(str(detector_path), "", (width, height))
+    _, faces = detector.detect(frame)
+    if faces is None or len(faces) == 0:
+        return None, 0
+    largest = max(faces, key=lambda face: face[2] * face[3])
+    recognizer = cv2.FaceRecognizerSF.create(str(recognizer_path), "")
+    feature = recognizer.feature(recognizer.alignCrop(frame, largest))
+    return np.asarray(feature, np.float32).reshape(-1), len(faces)
+
+
+def best_match(print_, enrolled):
+    """(name, cosine) of the closest enrolled person, or (None, None) when nobody is enrolled."""
+    best_name, best_score = None, None
+    probe = print_ / np.linalg.norm(print_)
+    for name, prints in enrolled.items():
+        stored = prints / np.linalg.norm(prints, axis=1, keepdims=True)
+        score = float(np.max(stored @ probe))
+        if best_score is None or score > best_score:
+            best_name, best_score = name, score
+    return best_name, best_score
+
+
+class IdentityTracker:
+    """Who is in view, from face continuity and checks. One owner: LatestIdentity's lock."""
+
+    def __init__(self):
+        self.person = NOBODY
+        self._seen_at = None
+        self._last_check = None
+        self._streak = (None, 0)
+
+    def face(self, now, visible):
+        """Face continuity from the face tracker. A name is let go after IDENTITY_LOST_S unseen."""
+        if visible:
+            self._seen_at = now
+            if self.person.state == "no_face":
+                self.person = Person(PERSON_ID, "checking")
+                self._last_check, self._streak = None, (None, 0)
+        elif self.person.state != "no_face" and (self._seen_at is None or now - self._seen_at >= IDENTITY_LOST_S):
+            self.forget()
+
+    def forget(self):
+        self.person = NOBODY
+        self._last_check, self._streak = None, (None, 0)
+
+    def due(self, now):
+        if self.person.state == "no_face":
+            return False
+        if self._last_check is None:
+            return True
+        settled = self.person.state == "named" and self._streak[0] == self.person.name
+        return now - self._last_check >= (IDENTITY_RECHECK_S if settled else IDENTITY_INTERVAL_S)
+
+    def started(self, now):
+        self._last_check = now
+
+    def checked(self, name, score):
+        """name: the enrolled name matched, "" for a face that matches nobody, None for no clear face."""
+        if self.person.state == "no_face":
+            return
+        if name is None:
+            if self.person.state != "named":
+                self.person = Person(PERSON_ID, "uncertain")
+            return
+        previous, count = self._streak
+        self._streak = (name, count + 1 if previous == name else 1)
+        if self.person.state == "named" and name == self.person.name:
+            self.person = replace(self.person, score=score)
+        elif self._streak[1] >= IDENTITY_CONFIRM:
+            self.person = (Person(PERSON_ID, "named", name, score) if name
+                           else Person(PERSON_ID, "unknown", score=score))
+
+
+@dataclass
+class _Enrolment:
+    name: str
+    started: float
+    prints: list
+    last: float | None = None
+
+
+class LatestIdentity:
+    """Face identity beside the camera loop. `offer` and `person` never wait for a check."""
+
+    def __init__(self, store, detector_path, recognizer_path, *, read=faceprint, inline=False):
+        self.error = None
+        self._store = store
+        self._paths = (detector_path, recognizer_path)
+        self._read = read
+        self._inline = inline
+        self._enrolled = store.load()
+        self._tracker = IdentityTracker()
+        self._enrolment = None
+        self._events = []
+        self._cond = threading.Condition()
+        self._job = None
+        self._running = True
+        self._thread = None
+        if not inline:
+            self._thread = threading.Thread(target=self._loop, name="face-identity", daemon=True)
+            self._thread.start()
+
+    def offer(self, frame, now, face_visible):
+        """Hand over a frame at session time `now`. Copies it only when a check is due."""
+        with self._cond:
+            if self.error is not None:
+                return
+            self._tracker.face(now, face_visible)
+            enrolment = self._enrolment
+            if enrolment is not None:
+                if now - enrolment.started >= ENROL_TIMEOUT_S:
+                    self._enrolment = None
+                    self._events.append("I couldn't see one face clearly enough. "
+                                        "Say remember my face to try again.")
+                    return
+                due = enrolment.last is None or now - enrolment.last >= ENROL_INTERVAL_S
+            else:
+                due = self._tracker.due(now)
+            if not due or self._job is not None:
+                return
+            if enrolment is not None:
+                enrolment.last = now
+            else:
+                self._tracker.started(now)
+            self._job = (frame.copy(), now)
+            self._cond.notify()
+        if self._inline:
+            self._work()
+
+    def person(self):
+        with self._cond:
+            return self._tracker.person
+
+    def enrol(self, name, now):
+        """Start remembering `name`. False if a name is not usable or one is already being learned."""
+        if not _NAME.fullmatch(name or ""):
+            return False
+        with self._cond:
+            if self._enrolment is not None:
+                return False
+            self._enrolment = _Enrolment(name, now, [])
+            return True
+
+    def forget(self, name):
+        """Delete this person's faceprints. False if they were not enrolled."""
+        with self._cond:
+            if name not in self._enrolled:
+                return False
+            del self._enrolled[name]
+            if self._tracker.person.name == name:
+                self._tracker.forget()
+        self._store.forget(name)
+        return True
+
+    def take_events(self):
+        """What Ruby should say about enrolment since the last call."""
+        with self._cond:
+            events, self._events = self._events, []
+            return events
+
+    def close(self):
+        with self._cond:
+            self._running = False
+            self._cond.notify()
+        if self._thread is not None:
+            self._thread.join()
+
+    def _loop(self):
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._job is not None or not self._running)
+                if not self._running:
+                    return
+            self._work()
+
+    def _work(self):
+        with self._cond:
+            if self._job is None:
+                return
+            frame, _now = self._job
+        try:
+            print_, faces = self._read(frame, *self._paths)
+        except (cv2.error, OSError) as error:  # a face-model failure ends identity, not the session
+            with self._cond:
+                self.error = error
+                self._job = None
+            return
+        finished = None
+        with self._cond:
+            self._job = None
+            enrolment = self._enrolment
+            if enrolment is not None:
+                if faces == 1:
+                    enrolment.prints.append(print_)
+                if len(enrolment.prints) >= ENROL_PRINTS:
+                    self._enrolment = None
+                    finished = (enrolment.name, np.stack(enrolment.prints))
+            elif print_ is None:
+                self._tracker.checked(None, None)
+            else:
+                name, score = best_match(print_, self._enrolled)
+                self._tracker.checked(name if score is not None and score >= FACE_MATCH_COSINE else "", score)
+        if finished is not None:
+            name, prints = finished
+            try:
+                self._store.save(name, prints)
+            except OSError:
+                with self._cond:
+                    self._events.append("I couldn't save your face. Nothing was kept.")
+                return
+            with self._cond:
+                self._enrolled[name] = prints
+                self._tracker.forget()  # check again at once, against the new faceprints
+                self._events.append(f"I'll remember you, {name}.")
+
+
+def encode_prints(prints):
+    """Faceprints as Keychain text: float16, base64. About 2.7 KB for eight."""
+    return base64.b64encode(np.asarray(prints, np.float16).tobytes()).decode("ascii")
+
+
+def decode_prints(text):
+    return np.frombuffer(base64.b64decode(text), np.float16).astype(np.float32).reshape(-1, 128)
+
+
+class KeychainFaces:
+    """Faceprints in the login Keychain: one item per person, and an index of the names.
+
+    Values go to `security` on its standard input, never its command line, so they do not
+    appear in the process list.
+    """
+
+    def __init__(self, service=KEYCHAIN_SERVICE):
+        self._service = service
+
+    def load(self):
+        try:
+            names = json.loads(self._read(_INDEX) or "[]")
+        except ValueError:
+            return {}
+        faces = {}
+        for name in names:
+            text = self._read(name) if isinstance(name, str) and _NAME.fullmatch(name) else None
+            if text:
+                try:
+                    faces[name] = decode_prints(text)
+                except ValueError:
+                    continue
+        return faces
+
+    def save(self, name, prints):
+        if not _NAME.fullmatch(name):
+            raise OSError("not a usable name")
+        self._write(name, encode_prints(prints))
+        names = set(self.load()) | {name}
+        self._write(_INDEX, json.dumps(sorted(names)))
+
+    def forget(self, name):
+        subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", self._service, "-a", name],
+                       capture_output=True, check=False)
+        remaining = sorted(set(self.load()) - {name})
+        self._write(_INDEX, json.dumps(remaining))
+
+    def _read(self, account):
+        result = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", self._service,
+                                 "-a", account, "-w"], capture_output=True, text=True, check=False)
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def _write(self, account, value):
+        quoted = value.replace("\\", "\\\\").replace('"', '\\"')
+        command = f'add-generic-password -U -s "{self._service}" -a "{account}" -w "{quoted}"\n'
+        subprocess.run(["/usr/bin/security", "-i"], input=command, capture_output=True, text=True, check=False)
+        if self._read(account) != value:
+            raise OSError("the Keychain did not keep the faceprints")

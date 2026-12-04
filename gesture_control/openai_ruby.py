@@ -61,7 +61,7 @@ beside gesture control when that is running.
 STATUS reads him the current state. REPORT reads him the analysis of his latest session.
 SLEEP ends the conversation and sends you back to listening for your name."""
 _STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
-               "mouse_control", "clicking", "drag", "incident"}
+               "mouse_control", "clicking", "drag", "incident", "person"}
 
 
 def model_messages(text, history=(), status=None, preferences=None):

@@ -65,7 +65,17 @@ curl -L -o models/face_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
 curl -L -o models/pose_landmarker.task \
   https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+curl -L -o models/face_detection_yunet_2023mar.onnx \
+  https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx
+curl -L -o models/face_recognition_sface_2021dec.onnx \
+  https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
 ```
+
+The last two let Ruby recognise who is in front of the camera (YuNet, MIT licence; SFace,
+Apache 2.0; both run in the OpenCV already installed). They are loaded for each check, about
+every 2 s until someone is named and once a minute after, and released straight after it. Only
+the faceprints of people who asked to be remembered are kept, in the login Keychain under
+"GestureLayer Faces"; no image is saved. Without these files Ruby says face recognition is off.
 
 The second model is for head tracking (which way the head is turned, never the eyes or the
 expression). Without it the program runs as before and the preview says head tracking is off.
@@ -268,6 +278,9 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Lab (sandbox) | “Ruby, open the lab” or “Ruby, open the labs”. The same exoskeleton and the full scene below, with alerts that never leave the Mac: Ruby says who they would have gone to. “Ruby, close the lab” closes it. |
 | Control and medical together | “Ruby, start combined mode” or “Ruby, watch me while I work”. “Ruby, stop the medical layer” leaves gesture control running. |
 | Keep an eye on you | “Ruby, keep an eye on me” or “Ruby, watch over me”. With nothing running she opens the medical layer; during gesture control she adds the medical layer beside it (combined mode). In conversation she can offer the same when you sound tired or unwell. |
+| Remember a face | “Ruby, remember my face, my name is Asha” (or “Ruby, remember my face” for the name in the contacts file). Look at the camera and turn your head slowly for a few seconds. Needs a camera session. |
+| Who is there | “Ruby, who do you see?” She names someone only when she is sure; otherwise she says she can't tell. The preview shows “Person:”. |
+| Forget a face | “Ruby, forget my face” deletes the faceprints of the person she recognises now. |
 | Hear session analysis | “Ruby, give me the analysis” or “How did my last session go, Ruby?” |
 | Lab assist | In the lab, after Ruby has named your hand: hold your chin down with both hands still, shake both hands, raise both arms, or tilt your shoulders. She asks if you need help. Staying in the pose, leaving the picture, or “Ruby, I need help” hands her note to the lab's sender, which sends nothing and says who would have received it. In the medical layer and in combined mode, “Ruby, I need help” hands the note to the sender agent. The agent delivers it on WhatsApp, then email, then text message, one contact at a time, and tells her who it was sent to. A voice call and a call to 112 are skills on that same agent, disarmed until a later phase. “Ruby, I am okay” before the note goes out stops the contacts who have not been reached. After it has gone out, she tells those contacts that you are okay. |
 

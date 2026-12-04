@@ -226,3 +226,15 @@ LAB_STEADY_SPEED = 0.12
 TRANSFORM_JOIN_S = 0.10
 TRANSFORM_MIN_SPAN = 0.08  # in camera-frame heights
 TRANSFORM_RATE_S = 0.075
+
+# Face identity (medical M1). The match threshold is OpenCV's published cosine threshold for
+# SFace (opencv_zoo, face_recognition_sface). The timings are not tuned yet: they are first
+# settings, to be measured in the lab.
+FACE_MATCH_COSINE = 0.363
+IDENTITY_CONFIRM = 2  # matching checks in a row before a name is given or changed
+IDENTITY_INTERVAL_S = 2.0  # between checks while nobody is named
+IDENTITY_RECHECK_S = 60.0  # between confirmations while someone is named
+IDENTITY_LOST_S = 3.0  # with no face tracked this long, the name is let go
+ENROL_PRINTS = 8  # faceprints kept per person
+ENROL_INTERVAL_S = 0.5  # between faceprints while enrolling
+ENROL_TIMEOUT_S = 12.0

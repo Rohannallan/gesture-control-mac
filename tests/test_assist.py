@@ -86,12 +86,13 @@ class Scene(unittest.TestCase):
             _step(box, 0, collapse=True)
             _step(box, COLLAPSE_HOLD_S, collapse=True)
             self.assertEqual(box.summary(), {"phase": "asking if he is okay",
-                                             "noticed": "His chin stayed down and his hands stayed still."})
+                                             "noticed": "His chin stayed down and his hands stayed still.",
+                                             "person": "Rohan"})
             box.answer("help", COLLAPSE_HOLD_S + 1)
             self.assertEqual(box.summary(), {
                 "phase": "alert delivered",
                 "noticed": "He asked me for help. His chin stayed down and his hands stayed still.",
-                "reached": ["Ada"]})
+                "person": "Rohan", "reached": ["Ada"]})
             box.answer("okay", COLLAPSE_HOLD_S + 2)
             self.assertIsNone(box.summary())
 

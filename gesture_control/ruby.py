@@ -35,6 +35,9 @@ class Command(Enum):
     MEDICAL_OFF = "stop the medical layer"
     LAB = "open the lab"
     LAB_OFF = "close the lab"
+    ENROL = "remember my face"
+    FORGET_FACE = "forget my face"
+    WHO = "who do you see"
     COMBINED = "start combined mode"
     WATCH = "keep an eye on you"  # the medical layer, beside gesture control when that is running
     OKAY = "i am okay"
@@ -56,15 +59,18 @@ class CommandRequest:
     command: Command
     turn: int
     expected: tuple | None = None
+    argument: str | None = None  # a name to remember a face by
 
     def encode(self):
-        return json.dumps({"command": self.command.name, "id": self.turn, "expected": self.expected})
+        return json.dumps({"command": self.command.name, "id": self.turn, "expected": self.expected,
+                           "argument": self.argument})
 
     @classmethod
     def decode(cls, line):
         body = json.loads(line)
         expected = body["expected"]
-        return cls(Command[body["command"]], body["id"], tuple(expected) if expected is not None else None)
+        return cls(Command[body["command"]], body["id"], tuple(expected) if expected is not None else None,
+                   body.get("argument"))
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,13 @@ def _phrases():
         phrases[phrase] = Command.HELP
     for phrase in ("send the alert", "confirm send", "send it"):
         phrases[phrase] = Command.CONFIRM
+    for verb in ("remember", "learn", "save"):
+        phrases[f"{verb} my face"] = Command.ENROL
+    for verb in ("forget", "delete", "remove"):
+        phrases[f"{verb} my face"] = Command.FORGET_FACE
+    for phrase in ("who do you see", "who can you see", "who is in front of you", "who am i",
+                   "do you know who i am", "do you recognise me", "do you recognize me"):
+        phrases[phrase] = Command.WHO
     for target in ("two hand mode", "the two hand mode", "two hands mode", "both hands", "two hands"):
         for verb in ("activate", "enable", "turn on", "switch to", "give me access to"):
             phrases[f"{verb} {target}"] = Command.TWO_HAND_ON
@@ -180,7 +193,8 @@ _READS = {Command.STATUS, Command.REPORT}
 _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_OFF,
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
-            Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF}
+            Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
+            Command.WHO}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -230,6 +244,13 @@ _MODEL_CONTROL = {
 _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
+# Face commands need the camera, which is off while nothing is running.
+_CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO}
+_NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
+# "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
+_FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "
+                         r"([a-z]+(?: [a-z]+)?)"),
+              re.compile(r"(?:my name is|i am|i m|this is) ([a-z]+(?: [a-z]+)?) (?:and )?(?:remember|learn|save) my face"))
 # What is already off when nothing is running.
 _IDLE_OFF = {
     Command.STOP: "Gesture control is already off, sir.",
@@ -304,6 +325,15 @@ def exit_command(text):
         if action in (Command.STOP, Command.SLEEP) and f" {known} " in padded and len(known) > length:
             found, length = action, len(known)
     return found
+
+
+def face_name(phrase):
+    """The name in a request to remember a face, title-cased, or None."""
+    for pattern in _FACE_NAME:
+        match = pattern.fullmatch(phrase)
+        if match and match[1].split()[0] not in _NOT_NAMES:
+            return match[1].title()
+    return None
 
 
 def stop_words(status):
@@ -740,6 +770,12 @@ class RubyListener:
             if command == Command.SLEEP:
                 self.dismiss()
                 raise RubyAsleep()
+            if command in _CAMERA_ONLY:
+                if request:
+                    self.action_result(request.turn, "blocked", _NEEDS_CAMERA, self.gesture_status())
+                else:
+                    self.speak(_NEEDS_CAMERA)
+                continue
             if command in _IDLE_OFF:
                 if request:
                     self.action_result(request.turn, "already_set", _IDLE_OFF[command], self.gesture_status())
@@ -1216,6 +1252,8 @@ class RubyListener:
             if reply := self._set_preference(phrase):
                 self._queue_speech(SpokenReply(reply, self._turn, True))
                 return None
+            if (name := face_name(phrase)) is not None:
+                return CommandRequest(Command.ENROL, self._turn, argument=name)
             command = exact or (_known_command(phrase) if _known_command(phrase) is Command.STOP else None)
             if command is None and lesson is not None and not quoted:
                 command = lesson.aliases.get(phrase)

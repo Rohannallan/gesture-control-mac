@@ -80,11 +80,12 @@ def load_contacts(path):
 
 
 def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
-                     hospital=None, hospital_map=None, lab=False):
+                     hospital=None, hospital_map=None, lab=False, subject=None):
     """The note sent to emergency contacts. The baseline shape, with gaps left blank.
 
     `noticed` is what Ruby saw or heard, in ordinary words. The sender does not add it.
     The note claims nothing Ruby did not observe: not that he cannot respond, not a cause.
+    `subject` is who may need help when that is not the owner `name`, or not known to be.
     """
     who = name or "Rohan"
     detected = noticed or "I could not describe what I saw."
@@ -99,14 +100,15 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
         *(["LAB TEST. This is not a real alert.", ""] if lab else []),
         f"Hi, I am Ruby. {who}'s assistant.",
         "",
-        f"{who} may need help.",
+        f"{subject or who} may need help.",
         f"What happened: {detected}",
         "",
         _location_line(who, position, pin),
         call,
         "",
         _department_line(hospital, hospital_map),
-        f"Ruby will message again if {who} responds.",
+        f"Ruby will message again if {who} responds." if not subject or subject == who
+        else "Ruby will message again if they respond.",
     ])
 
 
@@ -191,6 +193,7 @@ class SandboxAssist:
 
     def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True):
         self.lab = lab
+        self.person = None  # who is in view (face_id.Person), or None when face recognition is off
         self._sender = sender
         self._log_dir = Path(log_dir)
         self._name, self._contacts, self._groups = load_contacts(contacts_path)
@@ -242,7 +245,7 @@ class SandboxAssist:
             noticed = what_ruby_noticed(self.drill, self._reason)
         incident = {"phase": ("telling his contacts he is okay" if self._sending_follow_up
                               else _PHASE_WORDS[self.phase]),
-                    "noticed": noticed}
+                    "noticed": noticed, "person": self._subject()}
         if self._reached:
             incident["reached"] = list(self._reached)
         return incident
@@ -385,7 +388,7 @@ class SandboxAssist:
             incident,
             practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
                              contacts=self._contacts, hospital=facts.get("hospital"),
-                             hospital_map=facts.get("hospital_map"), lab=self.lab),
+                             hospital_map=facts.get("hospital_map"), lab=self.lab, subject=self._subject()),
             self._contacts, self._groups)
         state = self._sender.submit(job)
         if state == "duplicate":
@@ -458,6 +461,20 @@ class SandboxAssist:
         self.reset()
         return [self._say(text)]
 
+    @property
+    def owner(self):
+        """The name in the contacts file: whose contacts these are."""
+        return self._name
+
+    def _subject(self):
+        """Who may need help. A name only when face recognition has confirmed it."""
+        owner = self._name or "Rohan"
+        if self.person is None:  # face recognition is off: the owner, as before M1
+            return owner
+        if self.person.state == "named":
+            return self.person.name
+        return f"Someone at {owner}'s computer"
+
     def _prefix(self):
         return LAB_INCIDENT_PREFIX if self.lab else "medical-"
 
@@ -468,7 +485,7 @@ class SandboxAssist:
     def _record(self, event, **fields):
         try:
             self._log_dir.mkdir(parents=True, exist_ok=True)
-            row = {"sandbox": self.lab, "event": event, **fields}
+            row = {"sandbox": self.lab, "event": event, "person": self._subject(), **fields}
             name = "sandbox.jsonl" if self.lab else "medical.jsonl"
             with (self._log_dir / name).open("a", encoding="utf-8") as log:
                 log.write(json.dumps(row) + "\n")

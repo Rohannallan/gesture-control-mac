@@ -39,6 +39,7 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
+from gesture_control.face_id import KeychainFaces, LatestIdentity
 from gesture_control.body import LatestBody
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
@@ -66,13 +67,15 @@ ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and r
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker.task"
+FACE_DETECTOR_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
+FACE_RECOGNIZER_PATH = ROOT / "models" / "face_recognition_sface_2021dec.onnx"
 RECORDINGS_DIR = ROOT / "recordings"
 CONTACTS_PATH = Path(__file__).resolve().parent / "assist_contacts.json"
 TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
-                   incident=None):
+                   incident=None, person=None):
     status = {
         "session_id": session_id,
         "revision": revision,
@@ -88,7 +91,33 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
     }
     if incident is not None:
         status["incident"] = incident
+    if person is not None:
+        status["person"] = person_words(person)
     return status
+
+
+_PERSON_WORDS = {
+    "no_face": "no one in view",
+    "checking": "checking who this is",
+    "unknown": "someone I don't know",
+    "uncertain": "a face I can't read clearly",
+}
+
+
+def person_words(person):
+    """Who is in view, in words. A name only when it is confirmed."""
+    return person.name if person.state == "named" else _PERSON_WORDS[person.state]
+
+
+def who_reply(person):
+    if person is None:
+        return "Face recognition is off, sir: its model files are missing. See README.md (Setup)."
+    if person.state == "named":
+        return f"I can see {person.name}."
+    return {"no_face": "I can't see anyone right now.",
+            "checking": "I can see a face. I'm still checking who it is.",
+            "unknown": "I can see someone I don't know.",
+            "uncertain": "I can see a face, but not clearly enough to know who it is."}[person.state]
 
 
 def publish_gesture_status(folder, payload):
@@ -390,6 +419,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["pose_landmarker"] = POSE_MODEL_PATH
     else:
         print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
+    face_identity = None
+    if FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists():
+        face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
+    else:
+        print("Face recognition is off: no face models in models/. See README.md (Setup).")
 
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
@@ -427,6 +461,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     control_state = None
     visible_hands = None
     camera_active = False
+    person = None  # who is in view, from face identity; None when it is off
 
     def current_state():
         nonlocal revision, control_state
@@ -436,7 +471,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             revision += 1
             control_state = flags
         return gesture_status(pipeline, visible_hands, camera_active, vertical, ruby.folder.name,
-                              revision, events_allowed, scene().summary())
+                              revision, events_allowed, scene().summary(), person)
 
     def scene():
         """The medical scene for this vertical: the lab's, or production's."""
@@ -552,6 +587,28 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = "already_set", "The medical layer isn't on, sir."
             elif command is Command.LAB_OFF:
                 outcome, text = "already_set", "The lab isn't open, sir."
+            elif command is Command.WHO:
+                outcome, text = "applied", who_reply(person)
+            elif command is Command.ENROL:
+                name = (request.argument if request else None) or live_assist.owner
+                if face_identity is None:
+                    outcome, text = "blocked", who_reply(None)
+                elif not name:
+                    outcome, text = "blocked", "Tell me your name, sir: say remember my face, my name is, then your name."
+                elif face_identity.enrol(name, to_seconds(last_ns or 0)):
+                    outcome, text = "applied", (f"I'll remember your face as {name} and keep it only on this Mac. "
+                                                "Look at the camera and turn your head slowly left and right.")
+                else:
+                    outcome, text = "blocked", "I'm already learning a face. Give me a moment."
+            elif command is Command.FORGET_FACE:
+                name = person.name if person is not None and person.state == "named" else None
+                if face_identity is None:
+                    outcome, text = "blocked", who_reply(None)
+                elif name is None:
+                    outcome, text = "blocked", "I don't recognise anyone right now, so I don't know whose face to forget."
+                else:
+                    face_identity.forget(name)
+                    outcome, text = "applied", f"I've forgotten your face, {name}."
             elif command in (Command.MEDICAL, Command.COMBINED, Command.LAB) or (
                     command is Command.START and vertical is not Vertical.CONTROL):
                 requested = {Command.MEDICAL: Vertical.MEDICAL, Command.COMBINED: Vertical.COMBINED,
@@ -643,7 +700,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
-        nonlocal visible_hands, camera_active
+        nonlocal visible_hands, camera_active, person
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -695,6 +752,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             transform_ready = transform_token is not None
         result = pipeline.step(raw, transform_ready=transform_ready)
         send(result.commands, transform_token)
+        if face_identity is not None:
+            # Without the face tracker, every check decides for itself whether a face is there.
+            face_identity.offer(frame, to_seconds(last_ns), raw.head.valid if raw.head is not None else head is None)
+            person = face_identity.person()
+            live_assist.person = lab_assist.person = person
+            for text in face_identity.take_events():
+                print(text, flush=True)
+                if ruby is not None:
+                    ruby.reply(text)
         if isinstance(ruby, SessionCommands):
             first_frame = not camera_active
             camera_active, visible_hands = True, len(raw.hands)
@@ -739,6 +805,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             recording = (f"{session_name} FAILED to start", 0, 0)
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
+        if person is not None:
+            lines.append(f"Person: {person_words(person)}")
+        elif face_identity is not None and face_identity.error is not None:
+            lines.append(f"Person: face recognition FAILED ({face_identity.error})")
         body = None
         if vertical in WATCHING:
             def say(text):
@@ -909,6 +979,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.close()
             if head.error:
                 print(f"Head tracking stopped early: {head.error!r}")
+        if face_identity is not None:
+            face_identity.close()
         if body_tracker:
             body_tracker.close()
             if body_tracker.error:

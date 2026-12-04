@@ -105,7 +105,8 @@ def _handed(label="Right", score=0.99):
 
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
-           shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None):
+           shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None,
+           faces=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -125,6 +126,8 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     contacts: a contacts file for the medical scene. Without one the list is empty. Either way
             the production sender is simulated and the place lookup is quiet: a test never
             messages a real contact or asks for the Mac's location.
+    faces:  a stand-in for LatestIdentity. Without one, face recognition is off, as it is when
+            its model files are missing. A test never reads or writes the real Keychain.
     """
     keys = dict(keys or {})
     mode_requests = dict(mode_requests or {})
@@ -302,6 +305,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "CONTACTS_PATH", Path(contacts) if contacts else Path("/nonexistent/no-contacts.json")),
             (g, "SenderAgent", lambda: run.senders.append(SimulatedSender()) or run.senders[-1]),
             (g, "NearbyPlaces", _QuietPlaces),
+            (g, "FACE_DETECTOR_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-detector")),
+            (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
+            (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),
             (g.cv2, "VideoCapture", FakeCapture),
             (g.cv2, "imshow", lambda *a: None),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
