@@ -23,6 +23,16 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
 5. **S0–S19.** The owner's earlier S0–S19 tests are not in the repository and the owner does not
    know where they are. They are rebuilt from the table in §21 as part of M4.
 6. `AGENTS.md` gets a V4 medical section taken from the scope.
+7. **The goal** (owner): when a person sits in front of Ruby with the medical layer or combined
+   mode on, and an emergency happens, the system does its job.
+8. **Escalation timings stay as approved:** re-ask at 20 s, announce at 35 s, a 10 s "I'm okay"
+   window, contacts at 45 s.
+9. **Silent SOS:** an open palm, held longer than 3 s. Proposed: raise it to face height, fingers
+   spread, still for 5 s; Ruby says "I see your SOS. Keep your hand up to send, lower it to
+   cancel"; 3 s more sends. It must never be confused with the cursor hand.
+10. **The pass bar** (false check-ins allowed, events caught) is set from simulations in M4.
+11. **The owner records** performed events and hours of normal life for M4.
+12. **Real-world scenarios** are listed in `docs/medical/SCENARIOS.md`, to be extended by the owner.
 
 ## Phases
 
