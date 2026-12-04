@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from gesture_control.assist import (
     ABSENT_SEND_S, ARMS_HOLD_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, LEAN_HOLD_S, SHAKE_HOLD_S,
     SandboxAssist, follow_up_message,
-    load_contacts, pose_flags, practice_message, what_ruby_noticed,
+    load_contacts, practice_message, what_ruby_noticed,
 )
 from gesture_control.ruby import EMERGENCY_REPLY, Command, CommandInterpreter
 from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
@@ -218,22 +218,6 @@ class Scene(unittest.TestCase):
             self.assertEqual(box.phase, "opened")
             self.assertEqual(box.answer("okay", 2), ["All right. I'm here."])
             self.assertEqual(len(opened.jobs), 1)
-
-    def test_pose_flags_notice_a_dropped_chin_and_ignore_a_pinch(self):
-        head = SimpleNamespace(pitch_deg=-30.0)
-        still = SimpleNamespace(speed=0.0, index_pinch_ratio=1.0)
-        derived = SimpleNamespace(head=head, hands=(still,))
-        self.assertEqual(pose_flags(derived), (True, True, False, False, False))
-        shaking = SimpleNamespace(speed=2.0, index_pinch_ratio=0.1)
-        derived.hands = (shaking, shaking)
-        self.assertEqual(pose_flags(derived)[2], False)
-        shaking.index_pinch_ratio = 1.0
-        self.assertEqual(pose_flags(derived)[2], True)
-        derived.body = SimpleNamespace(arms_raised=True, shoulder_tilt_deg=0.0)
-        self.assertTrue(pose_flags(derived)[3])
-        self.assertFalse(pose_flags(derived)[4])
-        derived.body = SimpleNamespace(arms_raised=False, shoulder_tilt_deg=15.0)
-        self.assertTrue(pose_flags(derived)[4])
 
     def test_the_draft_gives_the_reason_without_measurements(self):
         with tempfile.TemporaryDirectory() as folder:

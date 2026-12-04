@@ -54,7 +54,8 @@ from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_ma
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
-from gesture_control.assist import SandboxAssist, observed_words, pose_flags
+from gesture_control.assist import SandboxAssist
+from gesture_control.observations import ObservationTracker, measure, overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns, to_seconds
@@ -435,6 +436,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     # Production and the lab each keep their own scene. The lab's sender cannot reach the network.
     live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False)
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True)
+    observations = ObservationTracker()  # the signs of the person in view, while a watching vertical runs
+    live_assist.observations = lab_assist.observations = observations
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
                         control_on=vertical not in CURSOR_STILL and (args.control_on or args.unified),
                         lab_mode=args.two_hand_lab, desktop_transform=desktop_transform,
@@ -506,6 +509,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if live_assist.phase != "idle" and requested not in (Vertical.MEDICAL, Vertical.COMBINED):
             return "blocked", _OPEN_INCIDENT
         lab_assist.reset()
+        if vertical not in WATCHING:  # nothing was watched meanwhile: no history to continue
+            observations.reset()
         if requested in CURSOR_STILL:
             narration = LabNarration()
             turning_off = pipeline.control
@@ -825,9 +830,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                           advise=vertical in CURSOR_STILL)
                 if spoken is not None:
                     say(spoken)
-            present, collapse, shaking, arms, lean = pose_flags(result.derived)
-            for line in watching.step(to_seconds(last_ns), armed=narration.watching, present=present,
-                                      collapse=collapse, shaking=shaking, arms=arms, lean=lean):
+            now = to_seconds(last_ns)
+            observations.follow(person.name if person is not None and person.state == "named" else None)
+            observations.update(measure(result.derived), now)
+            # A chin-down check needs the hands still, or out of view: the note then says which.
+            hands = observations.state("hands_still").state
+            collapse = observations.observed("chin_down") and hands not in ("clear", "ended")
+            for line in watching.step(now, armed=narration.watching, present=observations.in_view,
+                                      collapse=collapse, shaking=observations.observed("hands_fast"),
+                                      arms=observations.observed("arms_up"),
+                                      lean=observations.observed("shoulders_tilted")):
                 say(line)
             if vertical is Vertical.LAB:
                 if watching.phase == "idle":
@@ -836,9 +848,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     lines.append(f"Assist: {watching.phase}")
                 lines.append("Lab alerts are simulated. Nothing is sent.")
             else:
-                seen = observed_words(collapse=collapse, shaking=shaking, arms=arms, lean=lean)
-                lines.append(f"Observed: {', '.join(seen) if seen else 'no tracked pose'}"
-                             if present else "Observed: no one in view")
+                lines.extend(overlay_lines(observations, now))
                 if watching.phase != "idle":
                     lines.append(f"Medical: {watching.phase}")
                     lines.append("Call 112 from your phone if you need an ambulance.")

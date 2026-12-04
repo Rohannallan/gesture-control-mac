@@ -72,6 +72,29 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## M2 as built
+
+- `gesture_control/observations.py`. A **Measurement** is one quantity from one frame with its
+  unit and grade: Q0 unavailable, Q1 in view but unreadable, Q2 relative (camera landmarks). Q3
+  and Q4 are never assigned; nothing is calibrated or validated (§7).
+- An **Observation** follows one sign: chin down, hands still, both hands moving fast, both arms
+  up, shoulders tilted. States: not evaluated, clear, observed, ended, missing; each keeps when
+  it was last observed (§4). No hand in view is "missing", never "hands still" (§31 rule 3).
+  Losing the view closes a sign as "unknown", not "still active" (T09, T12).
+- Hysteresis: each sign has an enter and an exit threshold (T13). The enter values are the
+  lab's, unchanged; the exit values are first settings, to be checked on recordings in M4.
+- History: ten minutes of intervals; a different confirmed person starts a clean one (rule 2).
+  Relations between intervals: simultaneous, precedes, follows (§5).
+- Each check-in and help request is logged with its **evidence**: every sign of the last 60 s,
+  how it stands to the sign that started the check, and which ended or became unmeasurable
+  (§27). A chin-down alert with no hand in view now says "Their hands were not in view" instead
+  of claiming they were still.
+- The production overlay shows what is observed now, what ended in the last minute, and which
+  regions cannot be measured.
+- Not yet: *repeats*, *escalates*, *recovers* and *contradicts* (§5) need episodes (M3) and
+  baselines (M5), and are built there. Nothing in production acts on these observations yet;
+  the rules that will are M3, after the lab passes them (M4).
+
 ## M0 in detail
 
 - `Vertical.LAB` ("open the lab", "open the labs") is its own session. The cursor stays still.

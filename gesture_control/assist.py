@@ -10,19 +10,14 @@ The sender delivers it. Nothing here decides the words or watches a second route
 import json
 from pathlib import Path
 
-from gesture_control.config import PINCH_ENTER
 from gesture_control.places import distance_text
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
 # Lab performances, not medical thresholds. Pitch is degrees, negative toward the chest.
 # Speed is in fractions of the camera picture per second.
-COLLAPSE_PITCH = -20.0
-STILL_SPEED = 0.35
-SHAKE_SPEED = 0.9
 COLLAPSE_HOLD_S = 6.0
 SHAKE_HOLD_S = 3.0
 ARMS_HOLD_S = 3.0
-LEAN_TILT_DEG = 12.0
 LEAN_HOLD_S = 3.0
 COLLAPSE_CONTINUE_S = 6.0
 SHAKE_CONTINUE_S = 3.0
@@ -155,9 +150,15 @@ _PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help
                 "sending": "sending the alert", "opened": "alert delivered"}
 
 
-def what_ruby_noticed(drill, reason):
-    """The reason for the note, in ordinary words. No measurements."""
+def what_ruby_noticed(drill, reason, *, hands_seen=True):
+    """The reason for the note, in ordinary words. No measurements.
+
+    `hands_seen` is false when a chin-down check started with no hand in view: then the note
+    says so, instead of claiming the hands were still (missing data is not stillness).
+    """
     pose = _POSE_NOTICED.get(drill)
+    if drill == "collapse" and not hands_seen:
+        pose = "Their chin stayed down. Their hands were not in view."
     if reason == "asked" and pose is None:
         sentences = ["They asked me for help."]
     elif reason == "asked":
@@ -173,34 +174,8 @@ def what_ruby_noticed(drill, reason):
     return " ".join(sentence for sentence in sentences if sentence)
 
 
-_POSE_OBSERVED = (("collapse", "chin down, hands still"), ("shaking", "both hands moving fast"),
-                  ("arms", "both arms up"), ("lean", "shoulders tilted"))
-
-
-def observed_words(**flags):
-    """The active poses as short words for the screen. All of them, none chosen over another."""
-    return [words for name, words in _POSE_OBSERVED if flags.get(name)]
-
-
-def pose_flags(derived):
-    """(in frame, chin down, fast hands, both arms up, shoulders tilted) from one derived frame."""
-    head = derived.head
-    head_visible = head is not None and head.pitch_deg is not None
-    pitch = head.pitch_deg if head_visible else None
-    motions = []
-    for hand in derived.hands:
-        pinching = hand.index_pinch_ratio is not None and hand.index_pinch_ratio < PINCH_ENTER
-        motions.append((hand.speed, pinching))
-    body = getattr(derived, "body", None)
-    present = head_visible or bool(motions) or body is not None
-    still = [(speed is None or speed < STILL_SPEED) and not pinching for speed, pinching in motions]
-    collapse = bool(head_visible and pitch is not None and pitch <= COLLAPSE_PITCH and all(still))
-    shaking = bool(len(motions) >= 2 and all(
-        speed is not None and speed >= SHAKE_SPEED and not pinching for speed, pinching in motions))
-    arms = bool(body is not None and body.arms_raised)
-    tilt = None if body is None else getattr(body, "shoulder_tilt_deg", None)
-    lean = bool(tilt is not None and abs(tilt) >= LEAN_TILT_DEG)
-    return present, collapse, shaking, arms, lean
+# The sign behind each check-in, for its evidence record.
+_DRILL_SIGNS = {"collapse": "chin_down", "shaking": "hands_fast", "arms": "arms_up", "lean": "shoulders_tilted"}
 
 
 class SandboxAssist:
@@ -218,6 +193,8 @@ class SandboxAssist:
         self._log_dir = Path(log_dir)
         self._name, self._contacts, self._groups, self._others = load_contacts(contacts_path)
         self._alerted = ([], [])  # the contacts and groups the open incident's alert went to
+        self.observations = None  # the ObservationTracker of the person in view, when one runs
+        self._hands_seen = True
         self._places = places if places is not None else _QuietPlaces()
         self.phase = "idle"  # idle, checkin, help, sending, opened
         self.drill = None
@@ -252,6 +229,7 @@ class SandboxAssist:
         self._followed = False
         self._wants_follow_up = False
         self._sending_follow_up = False
+        self._hands_seen = True
 
     def summary(self):
         """The open incident, for Ruby's conversation: where it stands, what she noticed, who has it.
@@ -263,7 +241,7 @@ class SandboxAssist:
         if self.phase == "checkin":
             noticed = _POSE_NOTICED.get(self.drill, "")
         else:
-            noticed = what_ruby_noticed(self.drill, self._reason)
+            noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen)
         incident = {"phase": ("telling their contacts they are okay" if self._sending_follow_up
                               else _PHASE_WORDS[self.phase]),
                     "noticed": noticed, "person": self._subject()}
@@ -383,14 +361,16 @@ class SandboxAssist:
         self._absent_since = None
         self._since.clear()
         self._places.start()
-        self._record("checkin", drill=drill)
+        self._hands_seen = (self.observations is None
+                            or self.observations.state("hands_still").state == "observed")
+        self._record("checkin", drill=drill, **self._evidence(now))
         return [self._say(_CHECKIN[drill])]
 
     def _enter_help(self, now, *, send, reason):
         self.phase = "help"
         self._reason = reason
         self._pose_since = None
-        self._record("help", drill=self.drill)
+        self._record("help", drill=self.drill, **self._evidence(now))
         lines = [self._say(_HELP[self.drill or "manual"])]
         if send and self.phase != "opened":
             lines.extend(self._open(now))
@@ -404,7 +384,7 @@ class SandboxAssist:
         facts = self._places.wait_facts()
         self._jobs += 1
         incident = f"{self._prefix()}{self.drill or 'manual'}-{self._jobs}"
-        noticed = what_ruby_noticed(self.drill, self._reason)
+        noticed = what_ruby_noticed(self.drill, self._reason, hands_seen=self._hands_seen)
         contacts, groups = self._alerted = self._recipients()
         job = job_from_contacts(
             incident,
@@ -516,6 +496,12 @@ class SandboxAssist:
             return self._contacts, self._groups
         contacts, groups = self._others.get(person.lower(), (self._contacts, self._groups))
         return [contact for contact in contacts if contact["name"].lower() != person.lower()], groups
+
+    def _evidence(self, now):
+        """What the camera showed, for the incident's record (scope §27). Empty without a tracker."""
+        if self.observations is None:
+            return {}
+        return {"evidence": self.observations.evidence(_DRILL_SIGNS.get(self.drill), now)}
 
     def _prefix(self):
         return LAB_INCIDENT_PREFIX if self.lab else "medical-"

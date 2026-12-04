@@ -238,3 +238,17 @@ IDENTITY_LOST_S = 3.0  # with no face tracked this long, the name is let go
 ENROL_PRINTS = 8  # faceprints kept per person
 ENROL_INTERVAL_S = 0.5  # between faceprints while enrolling
 ENROL_TIMEOUT_S = 12.0
+
+# Medical observations (M2). The enter values are the lab's first values, unchanged. The exit
+# values give each sign a hysteresis band so a reading near a threshold does not flicker
+# (scope §19, T13); they are first settings, to be checked against the owner's recordings (M4).
+COLLAPSE_PITCH = -20.0  # head pitch at or below this: chin down
+CHIN_UP_PITCH = -15.0  # above this, chin down ends
+STILL_SPEED = 0.35  # every visible hand below this (frame widths per second): hands still
+STILL_EXIT_SPEED = 0.45
+SHAKE_SPEED = 0.9  # two hands at or above this: both hands moving fast
+SHAKE_EXIT_SPEED = 0.7
+LEAN_TILT_DEG = 12.0  # shoulder tilt at or beyond this: shoulders tilted
+LEAN_EXIT_DEG = 9.0
+OBSERVATION_HISTORY_S = 600.0  # how long ended observations are kept for an episode's evidence
+EVIDENCE_WINDOW_S = 60.0  # what an incident's record keeps from before it started
