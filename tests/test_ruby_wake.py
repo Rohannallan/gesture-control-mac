@@ -137,3 +137,36 @@ class WakeDetection(unittest.TestCase):
                 mock.patch.object(ruby_wake, "print") as shown:
             self.assertIsNone(ruby_wake._capture_phrase())
         shown.assert_not_called()
+
+
+class Heartbeat(unittest.TestCase):
+    """A capture whose microphone has stopped must stop saying ALIVE, so it is restarted."""
+
+    def _beats(self, heard_ago):
+        import contextlib
+        import io
+        import threading
+        import time
+
+        release = threading.Event()
+
+        class Pipeline:
+            heard_at = None if heard_ago is None else time.monotonic() - heard_ago
+
+            def wake(self, phrases):
+                release.wait(2)
+                return b""
+
+        out = io.StringIO()
+        with mock.patch.object(ruby_wake, "_CAPTURE_HEARTBEAT_S", 0.2), contextlib.redirect_stdout(out):
+            timer = threading.Timer(0.5, release.set)
+            timer.start()
+            ruby_wake._wake_with_heartbeat(Pipeline())
+        return out.getvalue().count("ALIVE")
+
+    def test_alive_while_sound_arrives(self):
+        self.assertGreater(self._beats(0.0), 0)
+
+    def test_silent_when_the_stream_is_stuck(self):
+        self.assertEqual(self._beats(60.0), 0)
+        self.assertEqual(self._beats(None), 0)

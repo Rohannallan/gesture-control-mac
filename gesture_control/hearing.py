@@ -23,6 +23,10 @@ WAKE_HOLD_FRAMES = 6
 class Hearing:
     name = "ruby"
     engines = ("openwakeword", "silero-vad", "whisper")
+    # When sound last arrived, or a stream was last asked to open. Ruby Wake's heartbeat reads
+    # it: a stream that hangs opening or closing inside Core Audio delivers nothing, and must
+    # not look alive.
+    heard_at = None
 
     def input_name(self):
         return "default microphone"
@@ -34,6 +38,7 @@ class Hearing:
         training clips for a moment, is not enough to open Ruby.
         """
         del phrases
+        self.heard_at = time.monotonic()
         model = _wake_model()
         hit = {}
         seen = {"frames": 0, "streak": 0, "last": time.monotonic()}
@@ -44,7 +49,7 @@ class Hearing:
             if status or "audio" in hit:
                 return
             seen["frames"] += 1
-            seen["last"] = time.monotonic()
+            seen["last"] = self.heard_at = time.monotonic()
             pcm = (np.clip(indata[:, 0], -1, 1) * 32767.0).astype(np.int16)
             audio = np.concatenate((audio, pcm))
             if audio.size > RATE * 3:

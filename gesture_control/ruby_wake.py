@@ -312,7 +312,12 @@ def _wake_with_heartbeat(pipeline):
     thread = threading.Thread(target=run, name="ruby-wake-score", daemon=True)
     thread.start()
     while thread.is_alive():
-        print("ALIVE", flush=True)
+        # Alive only while sound arrives. A stream stuck opening or closing in Core Audio goes
+        # quiet here, and the parent kills this process and starts another (4 December 2026:
+        # one sat stuck for 19 minutes while the old heartbeat kept saying ALIVE).
+        heard = pipeline.heard_at
+        if heard is not None and time.monotonic() - heard < _CAPTURE_HEARTBEAT_S:
+            print("ALIVE", flush=True)
         thread.join(_CAPTURE_HEARTBEAT_S)
     if "error" in failure:
         raise failure["error"]
