@@ -66,6 +66,11 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   and an alert names someone only when Ruby is sure ("Someone at Rohan's computer may need help"
   otherwise). Measurement, Observation, Episode, Decision and Response are built in M2 and M3,
   where they are first used (`AGENTS.md`: no speculative abstractions).
+- Other people (owner, 4 December 2026: his mother may be enrolled). An incident is about the
+  person in view when it starts and stays about them when their face is lost; only a later
+  confirmed name replaces someone unnamed. Their alert goes to their own list in the contacts
+  file's `people`, or else the owner's, never to themselves. Alert and status wording carries
+  no "he" or "his".
 
 ## M0 in detail
 

@@ -52,13 +52,25 @@ _HELP = {
 
 
 def load_contacts(path):
-    """(your name, people, groups). A missing file is empty."""
+    """(your name, people, groups, others). A missing file is empty.
+
+    `others` holds the emergency contacts of other people Ruby knows by face, by lower-case name:
+    {"amma": (people, groups)}, from the file's optional "people" list.
+    """
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, TypeError):
-        return "", [], []
+        return "", [], [], {}
     if not isinstance(data, dict):
-        return "", [], []
+        return "", [], [], {}
+    others = {}
+    for row in data.get("people") or []:
+        if isinstance(row, dict) and str(row.get("name") or "").strip():
+            others[str(row["name"]).strip().lower()] = _contact_lists(row)
+    return (str(data.get("name") or "").strip(), *_contact_lists(data), others)
+
+
+def _contact_lists(data):
     contacts = []
     for row in data.get("contacts") or []:
         if not isinstance(row, dict):
@@ -76,18 +88,20 @@ def load_contacts(path):
         name = str(row.get("name") or "").strip()
         if name:
             groups.append({"name": name, "search": str(row.get("search") or name).strip()})
-    return str(data.get("name") or "").strip(), contacts, groups
+    return contacts, groups
 
 
 def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
-                     hospital=None, hospital_map=None, lab=False, subject=None):
+                     hospital=None, hospital_map=None, lab=False, person=None):
     """The note sent to emergency contacts. The baseline shape, with gaps left blank.
 
     `noticed` is what Ruby saw or heard, in ordinary words. The sender does not add it.
-    The note claims nothing Ruby did not observe: not that he cannot respond, not a cause.
-    `subject` is who may need help when that is not the owner `name`, or not known to be.
+    The note claims nothing Ruby did not observe: not that the person cannot respond, not a cause.
+    `name` is the owner, whose assistant Ruby is. `person` is who may need help when that is not
+    the owner: a name face recognition confirmed, or "" for someone it could not name.
     """
-    who = name or "Rohan"
+    owner = name or "Rohan"
+    who = person or owner
     detected = noticed or "I could not describe what I saw."
     backup = _backup_contacts(contacts)
     if not backup:
@@ -98,40 +112,46 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
         call = f"Please call {who} now. If no answer in 2 min, call {backup} or 112."
     return "\n".join([
         *(["LAB TEST. This is not a real alert.", ""] if lab else []),
-        f"Hi, I am Ruby. {who}'s assistant.",
+        f"Hi, I am Ruby. {owner}'s assistant.",
         "",
-        f"{subject or who} may need help.",
+        f"{_headline(owner, person)} may need help.",
         f"What happened: {detected}",
         "",
         _location_line(who, position, pin),
         call,
         "",
         _department_line(hospital, hospital_map),
-        f"Ruby will message again if {who} responds." if not subject or subject == who
-        else "Ruby will message again if they respond.",
+        "Ruby will message again if they respond." if person == "" else f"Ruby will message again if {who} responds.",
     ])
 
 
-def follow_up_message(name, *, lab=False):
-    """The note sent after he responds. His word that he is okay is passed on, not judged."""
-    who = name or "Rohan"
+def _headline(owner, person):
+    if person == "":
+        return f"Someone at {owner}'s computer"
+    return person or owner
+
+
+def follow_up_message(name, *, lab=False, person=None):
+    """The note sent after the person responds. Their word that they are okay is passed on, not judged."""
+    owner = name or "Rohan"
     return "\n".join([
         *(["LAB TEST. This is not a real alert.", ""] if lab else []),
-        f"Hi, I am Ruby. {who}'s assistant.",
+        f"Hi, I am Ruby. {owner}'s assistant.",
         "",
-        f"{who} has responded. He says he is okay.",
-        "Please still check on him when you can.",
+        f"{_headline(owner, person)} has responded and says they are okay.",
+        "Please still check on them when you can.",
     ])
 
 
+# Neutral words: the person in view may be anyone (M1 recognises more than the owner).
 _POSE_NOTICED = {
-    "collapse": "His chin stayed down and his hands stayed still.",
-    "shaking": "Both of his hands kept moving fast.",
-    "arms": "Both of his arms stayed up.",
-    "lean": "His shoulders stayed tilted.",
+    "collapse": "Their chin stayed down and their hands stayed still.",
+    "shaking": "Both of their hands kept moving fast.",
+    "arms": "Both of their arms stayed up.",
+    "lean": "Their shoulders stayed tilted.",
 }
 # The phases of an incident, as Ruby's conversation is told them.
-_PHASE_WORDS = {"checkin": "asking if he is okay", "help": "getting him help",
+_PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help",
                 "sending": "sending the alert", "opened": "alert delivered"}
 
 
@@ -139,17 +159,17 @@ def what_ruby_noticed(drill, reason):
     """The reason for the note, in ordinary words. No measurements."""
     pose = _POSE_NOTICED.get(drill)
     if reason == "asked" and pose is None:
-        sentences = ["He asked me for help."]
+        sentences = ["They asked me for help."]
     elif reason == "asked":
-        sentences = ["He asked me for help.", pose]
+        sentences = ["They asked me for help.", pose]
     elif reason == "confirmed" and pose is None:
-        sentences = ["He told me to send this."]
+        sentences = ["They told me to send this."]
     elif reason == "confirmed":
-        sentences = ["He told me to send this.", pose]
+        sentences = ["They told me to send this.", pose]
     elif reason == "absent":
-        sentences = [pose or "I had started a check.", "He then left the camera and did not answer."]
+        sentences = [pose or "I had started a check.", "They then left the camera and did not answer."]
     else:
-        sentences = [pose or "I had started a check.", "He stayed like that and did not answer."]
+        sentences = [pose or "I had started a check.", "They stayed like that and did not answer."]
     return " ".join(sentence for sentence in sentences if sentence)
 
 
@@ -193,10 +213,11 @@ class SandboxAssist:
 
     def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True):
         self.lab = lab
-        self.person = None  # who is in view (face_id.Person), or None when face recognition is off
+        self._who = None  # who the incident is about (face_id.Person); None while face recognition is off
         self._sender = sender
         self._log_dir = Path(log_dir)
-        self._name, self._contacts, self._groups = load_contacts(contacts_path)
+        self._name, self._contacts, self._groups, self._others = load_contacts(contacts_path)
+        self._alerted = ([], [])  # the contacts and groups the open incident's alert went to
         self._places = places if places is not None else _QuietPlaces()
         self.phase = "idle"  # idle, checkin, help, sending, opened
         self.drill = None
@@ -243,7 +264,7 @@ class SandboxAssist:
             noticed = _POSE_NOTICED.get(self.drill, "")
         else:
             noticed = what_ruby_noticed(self.drill, self._reason)
-        incident = {"phase": ("telling his contacts he is okay" if self._sending_follow_up
+        incident = {"phase": ("telling their contacts they are okay" if self._sending_follow_up
                               else _PHASE_WORDS[self.phase]),
                     "noticed": noticed, "person": self._subject()}
         if self._reached:
@@ -384,12 +405,13 @@ class SandboxAssist:
         self._jobs += 1
         incident = f"{self._prefix()}{self.drill or 'manual'}-{self._jobs}"
         noticed = what_ruby_noticed(self.drill, self._reason)
+        contacts, groups = self._alerted = self._recipients()
         job = job_from_contacts(
             incident,
             practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
-                             contacts=self._contacts, hospital=facts.get("hospital"),
-                             hospital_map=facts.get("hospital_map"), lab=self.lab, subject=self._subject()),
-            self._contacts, self._groups)
+                             contacts=contacts, hospital=facts.get("hospital"),
+                             hospital_map=facts.get("hospital_map"), lab=self.lab, person=self._alert_person()),
+            contacts, groups)
         state = self._sender.submit(job)
         if state == "duplicate":
             self.phase = "opened"
@@ -423,11 +445,12 @@ class SandboxAssist:
         if self._followed:
             return [self._say("I've already told your contacts that you are okay.")]
         reached = set(self._reached)
-        people = [person for person in self._contacts if person["name"] in reached]
-        groups = [group for group in self._groups if group["name"] in reached]
+        people = [person for person in self._alerted[0] if person["name"] in reached]
+        groups = [group for group in self._alerted[1] if group["name"] in reached]
         self._jobs += 1
         incident = f"{self._prefix()}okay-{self._jobs}"
-        job = job_from_contacts(incident, follow_up_message(self._name, lab=self.lab), people, groups)
+        job = job_from_contacts(incident, follow_up_message(self._name, lab=self.lab, person=self._alert_person()),
+                                people, groups)
         state = self._sender.submit(job)
         if state == "duplicate":
             self._followed = True
@@ -466,14 +489,33 @@ class SandboxAssist:
         """The name in the contacts file: whose contacts these are."""
         return self._name
 
+    def see(self, person):
+        """Who is in view now (face_id.Person). Between incidents it follows the view. Once an
+        incident starts, it stays about that person when their face is lost (a slump, a fall);
+        only a name confirmed later replaces someone it could not name."""
+        if self.phase == "idle" or (person.state == "named" and (self._who is None or self._who.state != "named")):
+            self._who = person
+
+    def _alert_person(self):
+        """None for the owner (or with face recognition off), a confirmed name, or "" for someone unnamed."""
+        if self._who is None:
+            return None
+        if self._who.state == "named":
+            return None if self._who.name.lower() == (self._name or "Rohan").lower() else self._who.name
+        return ""
+
     def _subject(self):
-        """Who may need help. A name only when face recognition has confirmed it."""
-        owner = self._name or "Rohan"
-        if self.person is None:  # face recognition is off: the owner, as before M1
-            return owner
-        if self.person.state == "named":
-            return self.person.name
-        return f"Someone at {owner}'s computer"
+        """Who may need help, in words. A name only when face recognition has confirmed it."""
+        return _headline(self._name or "Rohan", self._alert_person())
+
+    def _recipients(self):
+        """(contacts, groups) for the person this incident is about. Their own list when the
+        contacts file has one; otherwise the owner's. Never the person who needs help."""
+        person = self._alert_person()
+        if not person:
+            return self._contacts, self._groups
+        contacts, groups = self._others.get(person.lower(), (self._contacts, self._groups))
+        return [contact for contact in contacts if contact["name"].lower() != person.lower()], groups
 
     def _prefix(self):
         return LAB_INCIDENT_PREFIX if self.lab else "medical-"

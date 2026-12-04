@@ -756,7 +756,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             # Without the face tracker, every check decides for itself whether a face is there.
             face_identity.offer(frame, to_seconds(last_ns), raw.head.valid if raw.head is not None else head is None)
             person = face_identity.person()
-            live_assist.person = lab_assist.person = person
+            live_assist.see(person)
+            lab_assist.see(person)
             for text in face_identity.take_events():
                 print(text, flush=True)
                 if ruby is not None:

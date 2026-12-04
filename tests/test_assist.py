@@ -85,13 +85,13 @@ class Scene(unittest.TestCase):
             self.assertIsNone(box.summary())
             _step(box, 0, collapse=True)
             _step(box, COLLAPSE_HOLD_S, collapse=True)
-            self.assertEqual(box.summary(), {"phase": "asking if he is okay",
-                                             "noticed": "His chin stayed down and his hands stayed still.",
+            self.assertEqual(box.summary(), {"phase": "asking if they are okay",
+                                             "noticed": "Their chin stayed down and their hands stayed still.",
                                              "person": "Rohan"})
             box.answer("help", COLLAPSE_HOLD_S + 1)
             self.assertEqual(box.summary(), {
                 "phase": "alert delivered",
-                "noticed": "He asked me for help. His chin stayed down and his hands stayed still.",
+                "noticed": "They asked me for help. Their chin stayed down and their hands stayed still.",
                 "person": "Rohan", "reached": ["Ada"]})
             box.answer("okay", COLLAPSE_HOLD_S + 2)
             self.assertIsNone(box.summary())
@@ -141,7 +141,7 @@ class Scene(unittest.TestCase):
             asked = _step(box, ARMS_HOLD_S, arms=True)
             self.assertEqual(asked, ["Both arms are up. Are you okay? Do you need help?"])
             self.assertEqual(opened.jobs, [])
-            self.assertIn("Both of his arms stayed up.", what_ruby_noticed("arms", "stayed"))
+            self.assertIn("Both of their arms stayed up.", what_ruby_noticed("arms", "stayed"))
 
     def test_tilted_shoulders_are_their_own_check(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -150,7 +150,7 @@ class Scene(unittest.TestCase):
             asked = _step(box, LEAN_HOLD_S, lean=True)
             self.assertEqual(asked, ["Your shoulders are tilted. Are you okay? Do you need help?"])
             self.assertEqual(opened.jobs, [])
-            self.assertIn("His shoulders stayed tilted.", what_ruby_noticed("lean", "stayed"))
+            self.assertIn("Their shoulders stayed tilted.", what_ruby_noticed("lean", "stayed"))
 
     def test_saying_you_need_help_opens_the_map_and_send_opens_the_message(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -159,14 +159,14 @@ class Scene(unittest.TestCase):
             self.assertIn("112", told[0])
             self.assertIn("I've sent the alert", told[-1])
             note = practice_message(
-                "Rohan", "He asked me for help.",
+                "Rohan", "They asked me for help.",
                 hospital={"name": "City Hospital", "phone": "+91 40 0000 0000", "meters": 400},
             )
             self.assertIn("Hi, I am Ruby. Rohan's assistant.", note)
-            self.assertIn("What happened: He asked me for help.", note)
+            self.assertIn("What happened: They asked me for help.", note)
             self.assertIn("Nearest emergency department: City Hospital, +91 40 0000 0000, 400 m.", note)
             located = practice_message(
-                "Rohan", "He asked me for help.",
+                "Rohan", "They asked me for help.",
                 position="17.56320, 78.47572",
                 pin="https://www.google.com/maps?q=17.56320,78.47572&z=17",
                 hospital_map="https://www.google.com/maps/search/hospital/@17.56320,78.47572,15z",
@@ -181,7 +181,7 @@ class Scene(unittest.TestCase):
             noticed = what_ruby_noticed("manual", "asked")
             self.assertEqual(job.message, practice_message(
                 "Rohan", noticed, contacts=[{"name": "Ada", "whatsapp": "9198000"}], lab=True))
-            self.assertIn("He asked me for help.", job.message)
+            self.assertIn("They asked me for help.", job.message)
             self.assertIn("call Ada, +9198000 or 112.", job.message)
             self.assertEqual(job.recipients[0].name, "Ada")
             self.assertEqual(job.recipients[0].routes[0].channel, "whatsapp")
@@ -244,8 +244,8 @@ class Scene(unittest.TestCase):
             message = opened.jobs[0].message
             self.assertIn("Hi, I am Ruby. Rohan's assistant.", message)
             self.assertIn(
-                "What happened: His chin stayed down and his hands stayed still. "
-                "He stayed like that and did not answer.",
+                "What happened: Their chin stayed down and their hands stayed still. "
+                "They stayed like that and did not answer.",
                 message,
             )
             self.assertNotIn("degree", message)
@@ -262,8 +262,8 @@ class Scene(unittest.TestCase):
             _step(box, SHAKE_HOLD_S, shaking=True)
             box.answer("help", SHAKE_HOLD_S + 1)
             message = opened.jobs[0].message
-            self.assertIn("He asked me for help.", message)
-            self.assertIn("Both of his hands kept moving fast.", message)
+            self.assertIn("They asked me for help.", message)
+            self.assertIn("Both of their hands kept moving fast.", message)
             self.assertNotIn("degree", message)
             self.assertNotIn("speed", message)
 
@@ -290,14 +290,14 @@ class Production(unittest.TestCase):
             self.assertEqual(job.incident_id, "medical-manual-1")
             self.assertNotIn("LAB TEST", job.message)
             self.assertIn("Rohan may need help.", job.message)
-            self.assertIn("What happened: He asked me for help.", job.message)
+            self.assertIn("What happened: They asked me for help.", job.message)
             self.assertNotIn("not able to respond", job.message)
             log = Path(folder, "log", "medical.jsonl").read_text(encoding="utf-8")
             self.assertIn('"sandbox": false', log)
 
     def test_the_follow_up_passes_on_his_word_without_judging_it(self):
         note = follow_up_message("Rohan")
-        self.assertIn("He says he is okay.", note)
+        self.assertIn("has responded and says they are okay.", note)
         self.assertNotIn("112", note)
         self.assertNotIn("no need", note)
         self.assertTrue(practice_message("Rohan", lab=True).startswith("LAB TEST. This is not a real alert."))
@@ -329,7 +329,7 @@ class Recipients(unittest.TestCase):
         path = Path(__file__).resolve().parents[1] / "gesture_control" / "assist_contacts.json"
         if not path.is_file():
             self.skipTest("local contact list is not in the repo")
-        _name, people, groups = load_contacts(path)
+        _name, people, groups, _others = load_contacts(path)
         self.assertEqual([person["name"] for person in people], ["Nana", "Amma"])
         self.assertEqual([group["name"] for group in groups], ["DEVLOK🕉️🧿"])
 
@@ -340,7 +340,7 @@ class Recipients(unittest.TestCase):
                 "name": "Rohan",
                 "contacts": [{"name": "Nana", "whatsapp": "", "email": "", "sms": "+91 98000 11111"}],
             }), encoding="utf-8")
-            _name, people, _groups = load_contacts(path)
+            _name, people, _groups, _others = load_contacts(path)
             self.assertEqual(people[0]["sms"], "919800011111")
 
 

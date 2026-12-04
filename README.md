@@ -284,6 +284,21 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Hear session analysis | “Ruby, give me the analysis” or “How did my last session go, Ruby?” |
 | Lab assist | In the lab, after Ruby has named your hand: hold your chin down with both hands still, shake both hands, raise both arms, or tilt your shoulders. She asks if you need help. Staying in the pose, leaving the picture, or “Ruby, I need help” hands her note to the lab's sender, which sends nothing and says who would have received it. In the medical layer and in combined mode, “Ruby, I need help” hands the note to the sender agent. The agent delivers it on WhatsApp, then email, then text message, one contact at a time, and tells her who it was sent to. A voice call and a call to 112 are skills on that same agent, disarmed until a later phase. “Ruby, I am okay” before the note goes out stops the contacts who have not been reached. After it has gone out, she tells those contacts that you are okay. |
 
+Emergency contacts live in `gesture_control/assist_contacts.json` (never committed): your
+`name`, your `contacts` and `groups`, and optionally a `people` list for other people Ruby knows
+by face, each with their own contacts:
+
+```json
+{"name": "Rohan", "contacts": [...], "groups": [...],
+ "people": [{"name": "Amma", "contacts": [{"name": "Rohan", "whatsapp": "91..."}]}]}
+```
+
+Use the same name you gave Ruby when she remembered the face. An alert about Amma goes to her
+own list; without one it goes to yours. Either way it never goes to Amma herself. An alert
+names a person only when Ruby is sure who it is; otherwise it says “Someone at Rohan's
+computer may need help”. Once an alert starts, it stays about that person even if their face
+leaves the camera.
+
 Phrases such as “Could you open GestureLayer, Ruby?”, “Turn both hands on, Ruby” and
 “Ruby, go back to single-hand mode” map to the same actions as their equivalents above.
 You can add “please” or “for me” to a request.

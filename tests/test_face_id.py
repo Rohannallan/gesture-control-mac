@@ -1,5 +1,6 @@
 """Face identity (medical M1): a name only when it is confirmed, never a guess, nothing kept but faceprints."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +16,8 @@ from gesture_control.face_id import (
     IdentityTracker, KeychainFaces, LatestIdentity, Person, best_match, decode_prints, encode_prints,
 )
 from gesture_control.app import person_words, who_reply
-from gesture_control.assist import SandboxAssist, practice_message
+from gesture_control.assist import SandboxAssist, follow_up_message, practice_message
+from gesture_control.sender import SimulatedSender
 from gesture_control.ruby import Command, CommandInterpreter, CommandRequest, face_name
 from v0_harness import OPEN, hand, run_v0, script
 
@@ -212,19 +214,83 @@ class Words(unittest.TestCase):
                          "I can see a face, but not clearly enough to know who it is.")
         self.assertIn("Face recognition is off", who_reply(None))
 
+
+
+_AMMA = Person("person_0", "named", "Amma", 0.7)
+_OWNER_CONTACTS = [{"name": "Nana", "whatsapp": "91980001"}, {"name": "Amma", "whatsapp": "91980002"}]
+
+
+def _scene(folder, **extra):
+    """The production scene with the owner's contacts (Amma among them) and anything in `extra`."""
+    contacts = Path(folder) / "contacts.json"
+    contacts.write_text(json.dumps({"name": "Rohan", "contacts": _OWNER_CONTACTS, **extra}), encoding="utf-8")
+    sender = SimulatedSender()
+    return SandboxAssist(sender, Path(folder) / "log", contacts, lab=False), sender
+
+
+class OtherPeople(unittest.TestCase):
+    """Someone else Ruby knows by face, such as the owner's mother."""
+
     def test_an_alert_names_someone_only_when_ruby_is_sure(self):
         with tempfile.TemporaryDirectory() as folder:
-            contacts = Path(folder) / "contacts.json"
-            contacts.write_text('{"name": "Rohan"}', encoding="utf-8")
-            box = SandboxAssist(None, Path(folder) / "log", contacts)
+            box, _sender = _scene(folder)
             self.assertEqual(box._subject(), "Rohan")  # face recognition off: the owner, as before
-            box.person = Person("person_0", "named", "Asha", 0.7)
-            self.assertEqual(box._subject(), "Asha")
-            box.person = Person("person_0", "unknown")
+            box.see(_AMMA)
+            self.assertEqual(box._subject(), "Amma")
+            box.see(Person("person_0", "named", "rohan", 0.7))
+            self.assertEqual(box._subject(), "Rohan")
+            box.see(Person("person_0", "unknown"))
             self.assertEqual(box._subject(), "Someone at Rohan's computer")
-        note = practice_message("Rohan", subject="Someone at Rohan's computer")
+        note = practice_message("Rohan", person="")
         self.assertIn("Someone at Rohan's computer may need help.", note)
         self.assertIn("Ruby will message again if they respond.", note)
+
+    def test_her_alert_never_goes_to_her_and_names_her(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder)
+            box.see(_AMMA)
+            box.answer("help", 1)
+            job = sender.jobs[0]
+            self.assertEqual([person.name for person in job.recipients], ["Nana"])
+            self.assertIn("Hi, I am Ruby. Rohan's assistant.", job.message)
+            self.assertIn("Amma may need help.", job.message)
+            self.assertIn("Please call Amma now.", job.message)
+            self.assertIn("Amma's location:", job.message)
+            self.assertIn("Ruby will message again if Amma responds.", job.message)
+            for word in (" he ", " his ", " him ", "He ", "His "):
+                self.assertNotIn(word, job.message)
+
+    def test_her_own_list_is_used_when_the_contacts_file_has_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder, people=[{"name": "amma", "contacts": [
+                {"name": "Rohan", "whatsapp": "91980003"}, {"name": "Amma", "whatsapp": "91980002"}]}])
+            box.see(_AMMA)
+            box.answer("help", 1)
+            self.assertEqual([person.name for person in sender.jobs[0].recipients], ["Rohan"])
+
+    def test_the_incident_stays_about_her_when_her_face_is_lost(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder)
+            box.see(_AMMA)
+            box.answer("help", 1)
+            box.see(face_id.NOBODY)  # slumped out of view
+            self.assertEqual(box.summary()["person"], "Amma")
+            self.assertIn("Amma may need help.", sender.jobs[0].message)
+
+    def test_a_name_confirmed_after_the_incident_starts_replaces_someone_unnamed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, _sender = _scene(folder)
+            box.see(Person("person_0", "checking"))
+            box.answer("help", 1)
+            box.see(_AMMA)
+            self.assertEqual(box.summary()["person"], "Amma")
+            box.see(Person("person_0", "named", "Rohan", 0.7))  # a second name never takes over
+            self.assertEqual(box.summary()["person"], "Amma")
+
+    def test_the_follow_up_is_neutral(self):
+        note = follow_up_message("Rohan", person="Amma")
+        self.assertIn("Amma has responded and says they are okay.", note)
+        self.assertIn("Please still check on them when you can.", note)
 
 
 class Session(unittest.TestCase):
