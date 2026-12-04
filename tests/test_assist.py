@@ -7,10 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from gesture_control.assist import (
-    ABSENT_SEND_S, ARMS_HOLD_S, COLLAPSE_CONTINUE_S, COLLAPSE_HOLD_S, LEAN_HOLD_S, SHAKE_HOLD_S,
+    ARMS_HOLD_S, COLLAPSE_HOLD_S, LEAN_HOLD_S, SHAKE_HOLD_S,
     SandboxAssist, follow_up_message,
     load_contacts, practice_message, what_ruby_noticed,
 )
+from gesture_control.config import CHECKIN_SEND_S
 from gesture_control.ruby import EMERGENCY_REPLY, Command, CommandInterpreter
 from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
 from v0_harness import OPEN, hand, run_v0, script
@@ -61,6 +62,18 @@ def _step(box, now, **flags):
     return box.step(now, **values)
 
 
+def _wait(box, asked_at, **flags):
+    """Step once a second from the question until the alert is due; every line said on the way."""
+    lines = []
+    for second in range(1, int(CHECKIN_SEND_S) + 1):
+        lines += _step(box, asked_at + second, **flags)
+    return lines
+
+
+REASK = "Are you okay? Say I'm okay, or I need help."
+ANNOUNCE = "I haven't heard from you. I'll message your emergency contacts in 10 seconds. Say I'm okay to stop me."
+
+
 class Scene(unittest.TestCase):
     def test_a_collapse_asks_then_opens_the_map_if_the_pose_stays(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -72,8 +85,9 @@ class Scene(unittest.TestCase):
             asked = _step(box, COLLAPSE_HOLD_S, collapse=True)
             self.assertEqual(asked, ["Are you okay? Do you need help?"])
             self.assertEqual(opened.jobs, [])
-            shown = _step(box, COLLAPSE_HOLD_S + COLLAPSE_CONTINUE_S, collapse=True)
-            self.assertIn("112", shown[0])
+            shown = _wait(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertEqual(shown[:2], [REASK, ANNOUNCE])
+            self.assertIn("112", shown[2])
             self.assertIn("Nothing was sent", shown[-1])
             self.assertEqual(opened.jobs[0].recipients, ())
             log = Path(folder, "log", "sandbox.jsonl").read_text(encoding="utf-8")
@@ -114,14 +128,28 @@ class Scene(unittest.TestCase):
             _step(box, COLLAPSE_HOLD_S, collapse=True)
             self.assertEqual(_step(box, COLLAPSE_HOLD_S + 1, present=False, collapse=False),
                              ["I can't see you."])
-            self.assertEqual(_step(box, COLLAPSE_HOLD_S + 1 + 10, present=False), [])
+            self.assertEqual(_step(box, COLLAPSE_HOLD_S + 15, present=False), [])
             self.assertEqual(box.phase, "checkin")
             self.assertEqual(opened.jobs, [])
-            sent = _step(box, COLLAPSE_HOLD_S + 1 + ABSENT_SEND_S, present=False)
+            sent = _wait(box, COLLAPSE_HOLD_S, present=False)
             self.assertIn("Nothing was sent", sent[-1])
             self.assertEqual(box.phase, "opened")
             self.assertIn("left the camera", opened.jobs[0].message)
             self.assertIn("chin stayed down", opened.jobs[0].message)
+
+    def test_every_check_in_waits_45_seconds_and_out_of_view_does_not_hurry_it(self):  # §31 rule 8
+        for drill, hold in (("collapse", COLLAPSE_HOLD_S), ("shaking", SHAKE_HOLD_S), ("arms", ARMS_HOLD_S),
+                            ("lean", LEAN_HOLD_S)):
+            with self.subTest(drill=drill), tempfile.TemporaryDirectory() as folder:
+                box, opened = _box(folder)
+                _step(box, 0, **{drill: True})
+                _step(box, hold, **{drill: True})
+                self.assertEqual(box.phase, "checkin")
+                for second in range(1, int(CHECKIN_SEND_S)):
+                    _step(box, hold + second, present=second < 10, **{drill: True})
+                self.assertEqual(opened.jobs, [])
+                _step(box, hold + CHECKIN_SEND_S, present=False)
+                self.assertEqual(len(opened.jobs), 1)
 
     def test_shaking_both_hands_asks_and_one_hand_does_not(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -224,7 +252,7 @@ class Scene(unittest.TestCase):
             box, opened = _box(folder, [{"name": "Ada", "whatsapp": "9198000"}])
             _step(box, 0, collapse=True)
             _step(box, COLLAPSE_HOLD_S, collapse=True)
-            _step(box, COLLAPSE_HOLD_S + COLLAPSE_CONTINUE_S, collapse=True)
+            _wait(box, COLLAPSE_HOLD_S, collapse=True)
             message = opened.jobs[0].message
             self.assertIn("Hi, I am Ruby. Rohan's assistant.", message)
             self.assertIn(

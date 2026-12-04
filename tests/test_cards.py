@@ -103,11 +103,36 @@ class Scene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
             box.report("stroke", False, 1)
-            for second in range(2, 60):
+            for second in range(2, 20):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(box.phase, "urgent")
-            self.assertEqual(box.answer("okay", 61), ["All right. If it comes back or gets worse, call 112."])
+            self.assertEqual(box.answer("okay", 20), ["All right. If it comes back or gets worse, call 112."])
             self.assertIsNone(box.card)
+            self.assertEqual(sender.jobs, [])
+
+    def test_an_unanswered_report_asks_again_warns_then_alerts(self):  # owner: 20/35/45 s
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder)
+            box.report("chest", False, 0)
+            said = {}
+            for second in range(1, 46):
+                said[second] = box.step(second, armed=True, present=True, collapse=False, shaking=False)
+            self.assertEqual(said[20], ["Do you want me to message your emergency contacts? "
+                                        "Say send the alert, or I'm okay."])
+            self.assertIn("in 10 seconds", said[35][0])
+            self.assertEqual([second for second, lines in said.items() if lines], [20, 35, 45])
+            self.assertIn("They said they have chest pain or pressure. They did not answer when I asked again.",
+                          sender.jobs[0].message)
+
+    def test_okay_during_the_warning_stops_the_alert(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder)
+            box.report("breathing", False, 0)
+            for second in range(1, 40):
+                box.step(second, armed=True, present=True, collapse=False, shaking=False)
+            box.answer("okay", 40)
+            for second in range(41, 60):
+                box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(sender.jobs, [])
 
     def test_a_report_about_someone_else_is_not_about_the_speaker(self):

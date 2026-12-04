@@ -252,3 +252,10 @@ LEAN_TILT_DEG = 12.0  # shoulder tilt at or beyond this: shoulders tilted
 LEAN_EXIT_DEG = 9.0
 OBSERVATION_HISTORY_S = 600.0  # how long ended observations are kept for an episode's evidence
 EVIDENCE_WINDOW_S = 60.0  # what an incident's record keeps from before it started
+
+# Escalation after a check-in or a reported symptom with no answer (owner, 4 December 2026).
+# Seconds from the question: ask again, then say the alert is coming, then send. Silence is not
+# taken as proof of anything (scope §31 rule 8): this is the tested policy for no answer.
+CHECKIN_REASK_S = 20.0
+CHECKIN_ANNOUNCE_S = 35.0
+CHECKIN_SEND_S = 45.0

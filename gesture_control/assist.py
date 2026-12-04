@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
+from gesture_control.config import CHECKIN_ANNOUNCE_S, CHECKIN_REASK_S, CHECKIN_SEND_S
 from gesture_control.places import distance_text
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
@@ -20,12 +21,7 @@ COLLAPSE_HOLD_S = 6.0
 SHAKE_HOLD_S = 3.0
 ARMS_HOLD_S = 3.0
 LEAN_HOLD_S = 3.0
-COLLAPSE_CONTINUE_S = 6.0
-SHAKE_CONTINUE_S = 3.0
-ARMS_CONTINUE_S = 3.0
-LEAN_CONTINUE_S = 3.0
 BREAK_S = 1.0
-ABSENT_SEND_S = 15.0
 
 _CHECKIN = {
     "collapse": "Are you okay? Do you need help?",
@@ -45,6 +41,12 @@ _HELP = {
     "manual": "I'm with you. Call 112 from your phone if you need an ambulance. "
               "I'm contacting your emergency contacts.",
     "report": "I'm contacting your emergency contacts now. Keep calling 112.",
+}
+
+
+_REASK = {
+    "checkin": "Are you okay? Say I'm okay, or I need help.",
+    "urgent": "Do you want me to message your emergency contacts? Say send the alert, or I'm okay.",
 }
 
 
@@ -172,6 +174,8 @@ def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):
         sentences = ["They told me to send this.", pose]
     elif reason == "absent":
         sentences = [pose or "I had started a check.", "They then left the camera and did not answer."]
+    elif reason == "silent":
+        sentences = [pose, "They did not answer when I asked again."]
     else:
         sentences = [pose or "I had started a check.", "They stayed like that and did not answer."]
     return " ".join(sentence for sentence in sentences if sentence)
@@ -211,7 +215,6 @@ class SandboxAssist:
         self.drill = None
         self.banner = None
         self._since.clear()
-        self._pose_since = None
         self._broken = None
         self._lost = False
         self._absent_since = None
@@ -222,6 +225,8 @@ class SandboxAssist:
         self._wants_follow_up = False
         self._sending_follow_up = False
         self._hands_seen = True
+        self._asked_at = None  # when Ruby asked; the escalation counts from here
+        self._stage = 0  # 0 asked, 1 asked again, 2 said the alert is coming
         self._card = None  # the guidance card of a reported symptom (cards.py), while it applies
         self._about_other = False  # the report was about someone other than the speaker
 
@@ -242,7 +247,7 @@ class SandboxAssist:
             return [self._say("Your contacts already have the alert. Keep calling 112.")]
         self.phase = "urgent"
         self.drill = "report"
-        self._pose_since = None
+        self._asked_at, self._stage = now, 0
         self._places.start()
         self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
         return [self._say("I can message your emergency contacts. Say send the alert.")]
@@ -302,36 +307,49 @@ class SandboxAssist:
             if tilted:
                 return self._begin("lean", now)
             return []
+        if self.phase == "urgent":
+            return self._escalate(now)
         if self.phase != "checkin":
             return []
-        if not present:
-            self._pose_since = None
+        lines = []
+        if not present:  # out of view is not an answer, and not a reason to hurry (scope §31 rule 8)
             self._broken = None
             if self._absent_since is None:
                 self._absent_since = now
-            if now - self._absent_since >= ABSENT_SEND_S - 1e-6 and self.phase != "opened":
-                return self._enter_help(now, send=True, reason="absent")
-            if self._lost:
-                return []
-            self._lost = True
-            return [self._say("I can't see you.")]
+            if not self._lost:
+                self._lost = True
+                lines.append(self._say("I can't see you."))
+            return lines + self._escalate(now)
         self._lost = False
         self._absent_since = None
         performing = {"collapse": collapse, "shaking": shaking, "arms": arms, "lean": lean}.get(self.drill, False)
         if performing:
             self._broken = None
-            if self._pose_since is None:
-                self._pose_since = now
-            hold = {"collapse": COLLAPSE_CONTINUE_S, "shaking": SHAKE_CONTINUE_S,
-                    "arms": ARMS_CONTINUE_S, "lean": LEAN_CONTINUE_S}.get(self.drill, COLLAPSE_CONTINUE_S)
-            if now - self._pose_since >= hold - 1e-6:
-                return self._enter_help(now, send=True, reason="stayed")
-            return []
-        if self._broken is None:
+        elif self._broken is None:
             self._broken = now
-            return []
-        if now - self._broken >= BREAK_S - 1e-6:
+        elif now - self._broken >= BREAK_S - 1e-6:
             return self._end(now, "You moved. I'll keep watching.", "cancelled")
+        return self._escalate(now)
+
+    def _escalate(self, now):
+        """No answer yet: ask again, say the alert is coming, then send (CHECKIN_* in config)."""
+        waited = now - self._asked_at
+        if self._stage == 0 and waited >= CHECKIN_REASK_S - 1e-6:
+            self._stage = 1
+            self._record("reask", drill=self.drill)
+            return [self._say(_REASK["urgent" if self.phase == "urgent" else "checkin"])]
+        if self._stage == 1 and waited >= CHECKIN_ANNOUNCE_S - 1e-6:
+            self._stage = 2
+            self._record("announce", drill=self.drill)
+            seconds = round(CHECKIN_SEND_S - CHECKIN_ANNOUNCE_S)
+            return [self._say(f"I haven't heard from you. I'll message your emergency contacts in "
+                              f"{seconds} seconds. Say I'm okay to stop me.")]
+        if self._stage == 2 and waited >= CHECKIN_SEND_S - 1e-6:
+            if self.phase == "urgent":
+                reason = "silent"
+            else:
+                reason = "absent" if self._absent_since is not None else "stayed"
+            return self._enter_help(now, send=True, reason=reason)
         return []
 
     def answer(self, kind, now):
@@ -381,7 +399,7 @@ class SandboxAssist:
     def _begin(self, drill, now):
         self.phase = "checkin"
         self.drill = drill
-        self._pose_since = now
+        self._asked_at, self._stage = now, 0
         self._broken = None
         self._lost = False
         self._absent_since = None
@@ -395,7 +413,6 @@ class SandboxAssist:
     def _enter_help(self, now, *, send, reason):
         self.phase = "help"
         self._reason = reason
-        self._pose_since = None
         self._record("help", drill=self.drill, **self._evidence(now))
         lines = [self._say(_HELP[self.drill or "manual"])]
         if send and self.phase != "opened":

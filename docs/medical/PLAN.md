@@ -72,6 +72,18 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## M3b as built: no answer
+
+- With no answer, Ruby asks again at 20 s, says at 35 s that she will message contacts in 10 s
+  ("Say I'm okay to stop me"), and sends at 45 s (decision 8; `CHECKIN_*` in config). This
+  replaces the lab's old 6 s pose hold and 15 s out-of-view send.
+- It runs for pose check-ins (the lab only, until they pass M4) and for a reported symptom (both).
+- Leaving the camera neither cancels nor hurries it: out of view is not an answer (§31 rule 8).
+  Moving out of the pose still cancels a pose check-in after 1 s.
+- The alert says what happened without concluding anything: "They stayed like that and did not
+  answer", "They then left the camera and did not answer", or for a report "They did not answer
+  when I asked again".
+
 ## M3a as built: reports and guidance
 
 - `gesture_control/cards.py`: seven guidance cards (possible stroke signs, chest pain, breathing,
