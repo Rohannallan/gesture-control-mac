@@ -3,19 +3,23 @@ own only for the owner and within the agreed limits, and one that always plays w
 
 import random
 import tempfile
+import time
 import unittest
+import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from unittest import mock
 
 import numpy as np
 
 from gesture_control import theme
-from gesture_control.config import IDENTITY_CONFIRM, THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_PLAY_S, THEME_VOLUME
+from gesture_control.config import (
+    IDENTITY_CONFIRM, THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_FADE_S, THEME_PLAY_S, THEME_STOP_FADE_S, THEME_VOLUME,
+)
 from gesture_control.face_id import Person, identify
 from gesture_control.ruby import Command, CommandInterpreter, RubyListener, SpokenReply, exit_command
-from gesture_control.theme import AFPLAY, NO_SONGS, Theme, ThemePlayer, ThemeRecord, held_back, pick
+from gesture_control.theme import NO_SONGS, Theme, ThemePlayer, ThemeRecord, decode, fade_out, held_back, pick
 
 ZONE = timezone(timedelta(hours=1))
 MORNING = datetime(2026, 12, 5, 9, 0, tzinfo=ZONE)
@@ -182,26 +186,94 @@ class Arrival(unittest.TestCase):
         self.assertEqual(ThemeRecord.load(self.folder.record), ThemeRecord())
 
 
+class _Stream:
+    """A sounddevice output stream stand-in that keeps what was written."""
+
+    def __init__(self, rate, channels, gate=None):
+        self.rate, self.channels, self.gate, self.blocks = rate, channels, gate, []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def write(self, block):
+        self.blocks.append(np.array(block))
+        if self.gate is not None and len(self.blocks) == 2:
+            self.gate.wait(2)
+
+    def played(self):
+        return np.concatenate(self.blocks)
+
+
 class Player(unittest.TestCase):
-    def test_afplay_plays_one_song_at_a_time_for_a_limited_time(self):
-        processes = []
+    RATE = 1000
 
-        def start(command, **_):
-            process = mock.Mock()
-            process.poll.return_value = None
-            processes.append((command, process))
-            return process
+    def song(self, seconds=THEME_PLAY_S):
+        return np.ones((int(seconds * self.RATE), 2), np.float32), self.RATE
 
-        player = ThemePlayer(start)
+    def test_the_end_fades_smoothly_to_silence(self):
+        samples, rate = self.song()
+        faded = fade_out(samples, rate, THEME_FADE_S)
+        fade = int(THEME_FADE_S * rate)
+        np.testing.assert_array_equal(faded[:-fade], samples[:-fade])
+        self.assertTrue(np.all(np.diff(faded[-fade:, 0]) <= 0))
+        self.assertLess(faded[-1, 0], 1e-3)
+        self.assertEqual(fade_out(samples[:0], rate, THEME_FADE_S).shape, (0, 2))
+
+    def test_a_play_is_at_the_theme_volume_and_fades_out(self):
+        streams = []
+        player = ThemePlayer(lambda song: self.song(),
+                             lambda rate, channels: streams.append(_Stream(rate, channels)) or streams[-1])
         player.play(Path("a.mp3"))
-        self.assertEqual(processes[0][0], [AFPLAY, "-v", str(THEME_VOLUME), "-t", str(THEME_PLAY_S), "a.mp3"])
+        player._thread.join(2)
+        played = streams[0].played()
+        self.assertEqual(len(played), THEME_PLAY_S * self.RATE)
+        self.assertAlmostEqual(float(played[0, 0]), THEME_VOLUME)
+        self.assertLess(float(played[-1, 0]), 1e-3)
+
+    def test_decode_keeps_only_the_play_length(self):
+        with tempfile.TemporaryDirectory() as folder:
+            song = Path(folder) / "tone.wav"
+            with wave.open(str(song), "wb") as writer:
+                writer.setnchannels(2)
+                writer.setsampwidth(2)
+                writer.setframerate(8000)
+                writer.writeframes(np.full((8000 * 3, 2), 16384, "<i2").tobytes())
+            samples, rate = decode(song, seconds=1)
+        self.assertEqual((rate, samples.shape), (8000, (8000, 2)))
+        self.assertAlmostEqual(float(samples[0, 0]), 0.5)
+
+    def test_a_stop_fades_quickly_instead_of_cutting(self):
+        gate, streams = Event(), []
+        player = ThemePlayer(lambda song: self.song(),
+                             lambda rate, channels: streams.append(_Stream(rate, channels, gate)) or streams[-1])
+        player.play(Path("a.mp3"))
+        deadline = time.monotonic() + 2
+        while (not streams or len(streams[0].blocks) < 2) and time.monotonic() < deadline:
+            time.sleep(0.001)
         self.assertTrue(player.playing())
-        player.play(Path("b.mp3"))
-        processes[0][1].terminate.assert_called_once()
+        stopper = Thread(target=player.stop)
+        stopper.start()
+        gate.set()
+        stopper.join(2)
         player.stop()
-        player.stop()
-        processes[1][1].terminate.assert_called_once()
         self.assertFalse(player.playing())
+        ending = streams[0].blocks[-1]
+        self.assertEqual(len(ending), int(THEME_STOP_FADE_S * self.RATE))
+        self.assertLess(float(ending[-1, 0]), 1e-3)
+        self.assertLess(len(streams[0].played()), THEME_PLAY_S * self.RATE / 2)
+
+    def test_a_song_that_cannot_be_decoded_is_reported_not_raised(self):
+        def broken(song):
+            raise OSError("could not decode a.mp3")
+
+        player = ThemePlayer(broken, lambda rate, channels: self.fail("nothing to play"))
+        with mock.patch("builtins.print") as said:
+            player.play(Path("a.mp3"))
+            player._thread.join(2)
+        said.assert_called_once_with("The theme did not play: could not decode a.mp3", flush=True)
 
 
 class RubyAndTheTheme(unittest.TestCase):

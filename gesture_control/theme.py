@@ -9,8 +9,9 @@ someone unknown, or a face not clear enough to name), and only when:
 - fewer than THEME_DAILY_PLAYS automatic plays happened today.
 
 "Last seen" is when a wake look confirmed the owner, and when Ruby closed after one did.
-macOS's afplay plays the file. Nothing leaves the Mac. Ruby's speech stops the theme
-(RubyListener), so a reply, a card or an alert is never played under music.
+macOS's afconvert decodes the file and sounddevice plays it, so the last THEME_FADE_S fade
+out. Nothing leaves the Mac. Ruby's speech stops the theme (RubyListener), with a fade short
+enough that a reply, a card or an alert is never played under music.
 """
 
 import json
@@ -19,14 +20,19 @@ import random
 import subprocess
 import tempfile
 import threading
+import wave
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from gesture_control.config import THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_PLAY_S, THEME_VOLUME
+import numpy as np
+
+from gesture_control.config import (
+    THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_FADE_S, THEME_PLAY_S, THEME_STOP_FADE_S, THEME_VOLUME,
+)
 
 THEMES_DIR = Path(__file__).resolve().parent.parent / "Theme songs"  # git-ignored: the owner's own files
 RECORD_PATH = Path.home() / "Library" / "Application Support" / "GestureLayer" / "theme.json"
-AFPLAY = "/usr/bin/afplay"
+AFCONVERT = "/usr/bin/afconvert"
 NO_SONGS = "I don't have a theme song yet, sir. Put MP3 files in the Theme songs folder of GestureLayer."
 
 
@@ -98,35 +104,91 @@ def held_back(person, owner, now, record):
     return None
 
 
-class ThemePlayer:
-    """One song at a time, through afplay. `stop` is safe from any thread, at any time."""
+def decode(song, seconds=THEME_PLAY_S):
+    """(samples, rate): the first `seconds` of a song as float32 frames by channels, from -1 to 1.
 
-    def __init__(self, start=subprocess.Popen):
-        self._start = start
+    Raises OSError when the file cannot be decoded.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        pcm = Path(folder) / "theme.wav"
+        try:
+            subprocess.run([AFCONVERT, "-f", "WAVE", "-d", "LEI16", str(song), str(pcm)],
+                           check=True, capture_output=True, timeout=20)
+            with wave.open(str(pcm), "rb") as reader:
+                rate, channels = reader.getframerate(), reader.getnchannels()
+                data = reader.readframes(int(seconds * rate))
+        except (subprocess.SubprocessError, wave.Error, EOFError) as error:
+            raise OSError(f"could not decode {song.name}: {error}") from error
+    return np.frombuffer(data, "<i2").astype(np.float32).reshape(-1, channels) / 32768.0, rate
+
+
+def fade_out(samples, rate, seconds):
+    """The samples with their last `seconds` faded to silence along a smooth (cosine) curve."""
+    count = min(len(samples), int(seconds * rate))
+    if count <= 0:
+        return samples
+    curve = (0.5 + 0.5 * np.cos(np.linspace(0.0, np.pi, count, dtype=np.float32)))[:, None]
+    faded = samples.copy()
+    faded[-count:] *= curve
+    return faded
+
+
+def _output_stream(rate, channels):
+    import sounddevice
+
+    return sounddevice.OutputStream(samplerate=rate, channels=channels, dtype="float32")
+
+
+class ThemePlayer:
+    """One song at a time, on its own thread. `stop` is safe from any thread, at any time, and
+    fades the music out over THEME_STOP_FADE_S instead of cutting it."""
+
+    def __init__(self, decode=decode, open_stream=_output_stream):
+        self._decode = decode
+        self._open_stream = open_stream
         self._lock = threading.Lock()
-        self._process = None
+        self._thread = None
+        self._stop = None
 
     def play(self, song):
-        """Raises OSError when afplay cannot start."""
         self.stop()
-        process = self._start([AFPLAY, "-v", str(THEME_VOLUME), "-t", str(THEME_PLAY_S), str(song)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        stop = threading.Event()
+        thread = threading.Thread(target=self._run, args=(song, stop), name="ruby-theme-player", daemon=True)
         with self._lock:
-            self._process = process
+            self._thread, self._stop = thread, stop
+        thread.start()
 
     def playing(self):
         with self._lock:
-            return self._process is not None and self._process.poll() is None
+            return self._thread is not None and self._thread.is_alive()
 
     def stop(self):
         with self._lock:
-            process, self._process = self._process, None
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(1.0)
-            except subprocess.TimeoutExpired:
-                process.kill()
+            thread, stop, self._thread, self._stop = self._thread, self._stop, None, None
+        if thread is not None:
+            stop.set()
+            thread.join(1.0)
+
+    def _run(self, song, stop):
+        try:
+            from sounddevice import PortAudioError
+
+            samples, rate = self._decode(song)
+        except (ImportError, OSError) as error:
+            print(f"The theme did not play: {error}", flush=True)
+            return
+        audio = fade_out(samples * THEME_VOLUME, rate, THEME_FADE_S)
+        block = max(1, rate // 20)
+        try:
+            with self._open_stream(rate, audio.shape[1]) as stream:
+                for start in range(0, len(audio), block):
+                    if stop.is_set():
+                        ending = audio[start:start + int(THEME_STOP_FADE_S * rate)]
+                        stream.write(np.ascontiguousarray(fade_out(ending, rate, THEME_STOP_FADE_S)))
+                        return
+                    stream.write(np.ascontiguousarray(audio[start:start + block]))
+        except PortAudioError as error:
+            print(f"The theme did not play: {error}", flush=True)
 
 
 class Theme:
@@ -149,11 +211,7 @@ class Theme:
                 return NO_SONGS
             record.last_song = song.name
             self._save(record)
-        try:
-            self._player.play(song)
-        except OSError as error:
-            print(f"The theme did not play: {error}", flush=True)
-            return "I couldn't play your theme, sir."
+        self._player.play(song)
         print(f"Theme: {song.name}", flush=True)
         return None
 
@@ -178,10 +236,7 @@ class Theme:
         return song
 
     def play(self, song):
-        try:
-            self._player.play(song)
-        except OSError as error:
-            print(f"The theme did not play: {error}", flush=True)
+        self._player.play(song)
 
     def stop(self):
         self._player.stop()
