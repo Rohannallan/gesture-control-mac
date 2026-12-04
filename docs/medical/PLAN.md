@@ -28,10 +28,14 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
 8. **Escalation timings stay as approved:** re-ask at 20 s, announce at 35 s, a 10 s "I'm okay"
    window, contacts at 45 s.
 9. **Silent SOS:** the owner first chose an open palm held longer than 3 s, then asked for
-   real-world hand signs. Proposed instead: the **Signal for Help** (palm out, thumb tucked,
-   fingers fold over the thumb). Once: Ruby asks for it again; twice sends. During a check-in,
-   once is enough, and a **thumbs up** answers "I'm okay". Neither may be confused with Wispr
-   Flow's fist or the click pinch. See `SCENARIOS.md`, Hand signs.
+   real-world hand signs. **Both are kept** (owner, 4 December 2026):
+   - the **Signal for Help** (palm out, thumb tucked, fingers fold over the thumb): once, Ruby
+     asks for it again; twice sends. During a check-in, once is enough.
+   - the **held open palm**: at face height, fingers spread, still for 5 s; Ruby says "I see your
+     SOS. Keep your hand up to send, lower it to cancel"; 3 s more sends.
+   - a **thumbs up** answers a check-in with "I'm okay".
+   None may be confused with the cursor hand, Wispr Flow's fist or the click pinch. More signs
+   can be added later. See `SCENARIOS.md`, Hand signs.
 10. **The pass bar** (false check-ins allowed, events caught) is set from simulations in M4.
 11. **The owner records** performed events and hours of normal life for M4.
 12. **Real-world scenarios** are listed in `docs/medical/SCENARIOS.md`, to be extended by the owner.

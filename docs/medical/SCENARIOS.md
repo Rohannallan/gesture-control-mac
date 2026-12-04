@@ -45,7 +45,11 @@ Real-world signs, so a person who cannot speak can still answer Ruby or ask for 
 - **Signal for Help** (Canadian Women's Foundation, 2020; made for video calls and known
   worldwide): palm to the camera, thumb tucked into the palm, then the four fingers fold down
   over the thumb. It is the silent SOS.
+- **Held open palm**: at face height, fingers spread, still for 5 s, then 3 s more to send. A
+  second silent SOS, for someone who does not know the Signal for Help.
 - **Thumbs up**: "I'm okay", as an answer to a check-in.
+
+More signs can be added later.
 
 Gesture control already uses close shapes. Each sign must be told apart from them by the
 thumb: Wispr Flow dictation is an open palm then a fist with the thumb outside; the Signal for
@@ -59,6 +63,9 @@ the fingers curled.
 | HS03 | A check-in is open; he gives a thumbs up | C: thumbs up | Resolves the check-in like "I'm okay" | RW05, then thumbs up |
 | HS04 | Starts the Signal for Help, then opens his hand | C: half the sign | Cancelled; nothing sent | Perform and abandon it |
 | HS05 | Makes the sign with the other hand, or with a hand partly out of frame | C: partial | Recognised only when the thumb and fingers are clearly seen; otherwise Ruby asks | Both hands, edge of frame |
+| HS07 | Holds an open palm up at face height, still | C: the held palm | After 5 s Ruby says "Keep your hand up to send, lower it to cancel"; 3 s more sends | Hold the palm up 8 s |
+| HS08 | Lowers the palm during Ruby's warning | C: the palm leaves | Cancelled; nothing sent | Hold 6 s, lower |
+| HS09 | Rests an open hand still while reading, or moves the cursor with it | C: an open hand below face height, or moving | Never a help signal | Normal gesture control |
 | HS06 | Low light or a fast hand | C: unreliable landmarks | Not recognised from a doubtful view; never invented | Dim light |
 
 ## B. Ordinary life that must not raise an alarm
