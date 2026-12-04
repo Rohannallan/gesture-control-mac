@@ -10,7 +10,7 @@ import numpy as np
 
 from gesture_control import face_id
 from gesture_control.config import (
-    ENROL_INTERVAL_S, ENROL_PRINTS, ENROL_TIMEOUT_S, IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
+    ENROL_INTERVAL_S, ENROL_LOOKS, ENROL_PRINTS, ENROL_TIMEOUT_S, IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
 )
 from gesture_control.face_id import (
     IdentityTracker, KeychainFaces, LatestIdentity, Person, best_match, decode_prints, encode_prints,
@@ -38,8 +38,8 @@ class _Memory:
     def load(self):
         return dict(self.faces)
 
-    def save(self, name, prints):
-        self.faces[name] = prints
+    def add(self, name, prints):
+        self.faces[name] = np.concatenate((self.faces[name], prints)) if name in self.faces else prints
 
     def forget(self, name):
         self.faces.pop(name, None)
@@ -172,6 +172,17 @@ class Recognition(unittest.TestCase):
         identity.offer(_FRAME, later + IDENTITY_INTERVAL_S, True)
         self.assertEqual(identity.person().name, "Asha")
 
+    def test_remembering_someone_again_adds_a_look_and_keeps_the_old_ones(self):  # owner, 4 December 2026
+        identity, camera, store = _identity({"Asha": np.stack([ASHA] * ENROL_PRINTS)})
+        self.assertTrue(identity.knows("Asha"))
+        self.assertTrue(identity.enrol("Asha", 0))
+        camera.face = ASHA * 0.9 + ROHAN * 0.1  # the same person in other light
+        for step in range(1, ENROL_PRINTS + 1):
+            identity.offer(_FRAME, step * ENROL_INTERVAL_S, True)
+        self.assertEqual(store.faces["Asha"].shape, (2 * ENROL_PRINTS, 128))
+        self.assertTrue(np.allclose(store.faces["Asha"][0], ASHA))  # the first look is still there
+        self.assertEqual(identity.take_events(), ["I've added another look of you, Asha. I know 2 looks of you now."])
+
     def test_enrolling_with_no_clear_face_gives_up_and_keeps_nothing(self):
         identity, _camera, store = _identity()
         identity.enrol("Asha", 0)
@@ -215,10 +226,63 @@ class Keychain(unittest.TestCase):
             return mock.Mock(returncode=0 if account in stored else 44, stdout=stored.get(account, ""))
 
         with mock.patch.object(face_id.subprocess, "run", side_effect=run):
-            KeychainFaces("test service").save("Rohan", ROHAN[None])
+            KeychainFaces("test service").add("Rohan", ROHAN[None])
         secret = encode_prints(ROHAN[None])
         self.assertTrue(all(secret not in " ".join(argv) for argv, _ in calls))
         self.assertTrue(any(secret in (text or "") for _, text in calls))
+
+
+class _FakeKeychain:
+    """The `security` tool over a dict of account -> value."""
+
+    def __init__(self, items=None):
+        self.items = dict(items or {})
+
+    def __call__(self, argv, input=None, **_kwargs):
+        if argv[1] == "-i":
+            account = input.split('-a "', 1)[1].split('"', 1)[0]
+            quoted = input.split('-w "', 1)[1].rsplit('"', 1)[0]
+            self.items[account] = quoted.replace('\\"', '"').replace("\\\\", "\\")
+            return mock.Mock(returncode=0, stdout="")
+        account = argv[argv.index("-a") + 1]
+        if argv[1] == "delete-generic-password":
+            self.items.pop(account, None)
+            return mock.Mock(returncode=0, stdout="")
+        return mock.Mock(returncode=0 if account in self.items else 44, stdout=self.items.get(account, ""))
+
+
+class Looks(unittest.TestCase):
+    def test_each_look_is_its_own_item_and_the_oldest_gives_way_past_the_limit(self):
+        keychain = _FakeKeychain()
+        looks = [np.stack([_print(10 + n)] * ENROL_PRINTS) for n in range(ENROL_LOOKS + 1)]
+        with mock.patch.object(face_id.subprocess, "run", side_effect=keychain):
+            store = KeychainFaces("test service")
+            for look in looks:
+                store.add("Amma", look)
+            loaded = store.load()["Amma"]
+        self.assertEqual(loaded.shape, (ENROL_LOOKS * ENROL_PRINTS, 128))
+        self.assertFalse(any(np.allclose(row, looks[0][0], atol=1e-2) for row in loaded))  # the oldest went
+        self.assertTrue(any(np.allclose(row, looks[-1][0], atol=1e-2) for row in loaded))
+        self.assertEqual(len([item for item in keychain.items if item.startswith("Amma")]), ENROL_LOOKS)
+
+    def test_faces_saved_before_looks_existed_still_load_and_grow(self):
+        keychain = _FakeKeychain({"_index": json.dumps(["Nana"]), "Nana": encode_prints(np.stack([ASHA] * 8))})
+        with mock.patch.object(face_id.subprocess, "run", side_effect=keychain):
+            store = KeychainFaces("test service")
+            self.assertEqual(store.load()["Nana"].shape, (8, 128))
+            store.add("Nana", np.stack([ROHAN] * 8))
+            self.assertEqual(store.load()["Nana"].shape, (16, 128))
+
+    def test_forget_deletes_every_look(self):
+        keychain = _FakeKeychain()
+        with mock.patch.object(face_id.subprocess, "run", side_effect=keychain):
+            store = KeychainFaces("test service")
+            store.add("Amma", np.stack([ASHA] * 8))
+            store.add("Amma", np.stack([ASHA] * 8))
+            store.add("Rohan", np.stack([ROHAN] * 8))
+            store.forget("Amma")
+            self.assertEqual(set(store.load()), {"Rohan"})
+        self.assertEqual({item for item in keychain.items if item.startswith("Amma")}, set())
 
 
 class Words(unittest.TestCase):

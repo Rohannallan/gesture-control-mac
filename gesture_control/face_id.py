@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 
 from gesture_control.config import (
-    ENROL_INTERVAL_S, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
+    ENROL_INTERVAL_S, ENROL_LOOKS, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
     IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
 )
 
@@ -238,6 +238,11 @@ class LatestIdentity:
             self._enrolment = _Enrolment(name, now, [])
             return True
 
+    def knows(self, name):
+        """Whether this name is already enrolled: remembering it again adds a look."""
+        with self._cond:
+            return name in self._enrolled
+
     def forget(self, name):
         """Delete this person's faceprints. False if they were not enrolled."""
         with self._cond:
@@ -300,15 +305,21 @@ class LatestIdentity:
         if finished is not None:
             name, prints = finished
             try:
-                self._store.save(name, prints)
+                self._store.add(name, prints)
             except OSError:
                 with self._cond:
                     self._events.append("I couldn't save your face. Nothing was kept.")
                 return
             with self._cond:
-                self._enrolled[name] = prints
+                before = self._enrolled.get(name)
+                if before is None:
+                    self._enrolled[name] = prints
+                    self._events.append(f"I'll remember you, {name}.")
+                else:  # the store keeps the newest ENROL_LOOKS looks; so does memory
+                    self._enrolled[name] = np.concatenate((before, prints))[-ENROL_LOOKS * ENROL_PRINTS:]
+                    looks = len(self._enrolled[name]) // ENROL_PRINTS
+                    self._events.append(f"I've added another look of you, {name}. I know {looks} looks of you now.")
                 self._tracker.forget()  # check again at once, against the new faceprints
-                self._events.append(f"I'll remember you, {name}.")
 
 
 def encode_prints(prints):
@@ -321,7 +332,12 @@ def decode_prints(text):
 
 
 class KeychainFaces:
-    """Faceprints in the login Keychain: one item per person, and an index of the names.
+    """Faceprints in the login Keychain: one item per look, and an index of each person's looks.
+
+    A look is the faceprints of one "remember" (about 2.7 KB): `security -i` takes no more than
+    that in one item. The first look of a person is the item named after them; later looks are
+    "Name#2", "Name#3"... The index maps each name to its items, oldest first. An index written
+    before looks existed is a plain list of names, each with one look.
 
     Values go to `security` on its standard input, never its command line, so they do not
     appear in the process list.
@@ -331,32 +347,56 @@ class KeychainFaces:
         self._service = service
 
     def load(self):
-        try:
-            names = json.loads(self._read(_INDEX) or "[]")
-        except ValueError:
-            return {}
         faces = {}
-        for name in names:
-            text = self._read(name) if isinstance(name, str) and _NAME.fullmatch(name) else None
-            if text:
+        for name, items in self._index().items():
+            looks = []
+            for item in items:
+                text = self._read(item)
+                if not text:
+                    continue
                 try:
-                    faces[name] = decode_prints(text)
+                    looks.append(decode_prints(text))
                 except ValueError:
                     continue
+            if looks:
+                faces[name] = np.concatenate(looks)
         return faces
 
-    def save(self, name, prints):
+    def add(self, name, prints):
+        """Keep one more look of this person. Past ENROL_LOOKS the oldest item is reused."""
         if not _NAME.fullmatch(name):
             raise OSError("not a usable name")
-        self._write(name, encode_prints(prints))
-        names = set(self.load()) | {name}
-        self._write(_INDEX, json.dumps(sorted(names)))
+        index = self._index()
+        items = index.get(name, [])
+        if len(items) >= ENROL_LOOKS:
+            item, items = items[0], items[1:]
+        else:
+            taken = set(items)
+            item = next(candidate for candidate in (name, *(f"{name}#{n}" for n in range(2, ENROL_LOOKS + 2)))
+                        if candidate not in taken)
+        self._write(item, encode_prints(prints))
+        index[name] = [*items, item]
+        self._write(_INDEX, json.dumps(index, sort_keys=True))
 
     def forget(self, name):
-        subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", self._service, "-a", name],
-                       capture_output=True, check=False)
-        remaining = sorted(set(self.load()) - {name})
-        self._write(_INDEX, json.dumps(remaining))
+        index = self._index()
+        for item in index.pop(name, [name]):
+            subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", self._service, "-a", item],
+                           capture_output=True, check=False)
+        self._write(_INDEX, json.dumps(index, sort_keys=True))
+
+    def _index(self):
+        """{name: [Keychain items, oldest first]}."""
+        try:
+            stored = json.loads(self._read(_INDEX) or "{}")
+        except ValueError:
+            return {}
+        if isinstance(stored, list):  # written before looks existed: one item per name
+            stored = {name: [name] for name in stored}
+        if not isinstance(stored, dict):
+            return {}
+        return {name: [item for item in items if isinstance(item, str)] for name, items in stored.items()
+                if isinstance(name, str) and _NAME.fullmatch(name) and isinstance(items, list)}
 
     def _read(self, account):
         result = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", self._service,

@@ -239,7 +239,9 @@ IDENTITY_RECHECK_S = 10.0  # between confirmations while someone is named
 IDENTITY_LOST_S = 1.0  # with no face tracked this long, the name is let go
 IDENTITY_ASK_WAIT_S = 3.0  # the longest "who do you see" waits for a fresh look
 IDENTITY_ASK_TRIES = 3  # unclear checks before "who do you see" is answered with what is known
-ENROL_PRINTS = 8  # faceprints kept per person
+ENROL_PRINTS = 8  # faceprints taken each time a face is remembered: one look
+ENROL_LOOKS = 6  # looks kept per person (owner, 4 December 2026: remembering again adds,
+                 # never replaces); past this the oldest look gives way to the newest
 ENROL_INTERVAL_S = 0.5  # between faceprints while enrolling
 ENROL_TIMEOUT_S = 12.0
 

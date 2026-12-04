@@ -75,6 +75,15 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## Faces: more than one look (owner, 4 December 2026)
+
+Remembering a face again adds a look instead of replacing the first. A look is the 8
+faceprints of one "remember"; each is its own Keychain item ("Amma", "Amma#2"...) because
+`security -i` takes only about one look per item. Up to `ENROL_LOOKS` (6) are kept per person,
+the oldest giving way to the newest. Faces saved before this load unchanged. "Forget" deletes
+every look. Photos were considered and not built: the Mac's own camera, in different light,
+matches what Ruby sees better than phone photos.
+
 ## M4 as built: the lab runner and the gate
 
 - `gesture_control/scenarios.py`: the catalogue. Every RW, HS, D and E scenario of SCENARIOS.md,

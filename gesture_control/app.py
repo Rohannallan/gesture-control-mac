@@ -640,6 +640,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     outcome, text = "blocked", who_reply(None)
                 elif not name:
                     outcome, text = "blocked", "Tell me your name, sir: say remember my face, my name is, then your name."
+                elif face_identity.knows(name) and face_identity.enrol(name, to_seconds(last_ns or 0)):
+                    outcome, text = "applied", (f"I'll add another look of {name} and keep it only on this Mac. "
+                                                "Look at the camera and turn your head slowly left and right.")
                 elif face_identity.enrol(name, to_seconds(last_ns or 0)):
                     outcome, text = "applied", (f"I'll remember your face as {name} and keep it only on this Mac. "
                                                 "Look at the camera and turn your head slowly left and right.")
