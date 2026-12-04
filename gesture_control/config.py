@@ -233,8 +233,12 @@ TRANSFORM_RATE_S = 0.075
 FACE_MATCH_COSINE = 0.363
 IDENTITY_CONFIRM = 2  # matching checks in a row before a name is given or changed
 IDENTITY_INTERVAL_S = 2.0  # between checks while nobody is named
-IDENTITY_RECHECK_S = 60.0  # between confirmations while someone is named
-IDENTITY_LOST_S = 3.0  # with no face tracked this long, the name is let go
+# Owner, 4 December 2026: with 60 s and 3 s, swapping seats kept the first name until the next
+# confirmation. 10 s and 1 s follow a swap; a check costs well under 0.1 s.
+IDENTITY_RECHECK_S = 10.0  # between confirmations while someone is named
+IDENTITY_LOST_S = 1.0  # with no face tracked this long, the name is let go
+IDENTITY_ASK_WAIT_S = 3.0  # the longest "who do you see" waits for a fresh look
+IDENTITY_ASK_TRIES = 3  # unclear checks before "who do you see" is answered with what is known
 ENROL_PRINTS = 8  # faceprints kept per person
 ENROL_INTERVAL_S = 0.5  # between faceprints while enrolling
 ENROL_TIMEOUT_S = 12.0

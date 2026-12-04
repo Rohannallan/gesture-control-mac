@@ -79,7 +79,7 @@ class Tracker(unittest.TestCase):
         tracker.checked(None, None)  # looking down: no clear face, still the same tracked person
         self.assertEqual(tracker.person.name, "Rohan")
 
-    def test_one_disagreeing_check_does_not_change_the_name_and_brings_the_next_check_forward(self):
+    def test_a_disagreeing_check_drops_the_name_and_two_agreeing_give_the_new_one(self):
         tracker = IdentityTracker()
         tracker.face(0, True)
         tracker.checked("Rohan", 0.8)
@@ -87,21 +87,36 @@ class Tracker(unittest.TestCase):
         tracker.started(10)
         self.assertFalse(tracker.due(10 + IDENTITY_INTERVAL_S))
         self.assertTrue(tracker.due(10 + IDENTITY_RECHECK_S))
-        tracker.checked("", 0.1)
-        self.assertEqual(tracker.person.name, "Rohan")
-        self.assertTrue(tracker.due(10 + IDENTITY_INTERVAL_S))
-        tracker.checked("", 0.1)
-        self.assertEqual(tracker.person.state, "unknown")
+        tracker.checked("Amma", 0.7)  # seats swapped within a second: the face was never lost
+        self.assertEqual(tracker.person.state, "checking")
         self.assertIsNone(tracker.person.name)
+        self.assertTrue(tracker.due(10 + IDENTITY_INTERVAL_S))
+        tracker.checked("Amma", 0.7)
+        self.assertEqual(tracker.person.name, "Amma")
+
+    def test_who_do_you_see_is_answered_from_a_fresh_look(self):
+        tracker = IdentityTracker()
+        tracker.face(0, True)
+        tracker.checked("Rohan", 0.8)
+        tracker.checked("Rohan", 0.8)
+        tracker.started(1)
+        tracker.ask()
+        self.assertTrue(tracker.due(1.1))  # at once, not in ten seconds
+        self.assertIsNone(tracker.take_answer())
+        tracker.checked("Nana", 0.7)
+        self.assertIsNone(tracker.take_answer())  # one look is not a name
+        tracker.checked("Nana", 0.7)
+        self.assertEqual(tracker.take_answer().name, "Nana")
+        self.assertIsNone(tracker.take_answer())
 
     def test_the_name_is_let_go_when_the_face_is_gone(self):
         tracker = IdentityTracker()
         tracker.face(0, True)
         tracker.checked("Rohan", 0.8)
         tracker.checked("Rohan", 0.8)
-        tracker.face(1, False)
+        tracker.face(IDENTITY_LOST_S / 2, False)
         self.assertEqual(tracker.person.name, "Rohan")
-        tracker.face(1 + IDENTITY_LOST_S, False)
+        tracker.face(IDENTITY_LOST_S, False)
         self.assertEqual(tracker.person.state, "no_face")
         self.assertFalse(tracker.due(100))
 
@@ -136,8 +151,8 @@ class Recognition(unittest.TestCase):
         camera.face = ROHAN
         for tenth in range(0, 600):
             identity.offer(_FRAME, tenth / 10, True)
-        # Two to name him, then one confirmation a minute.
-        self.assertLessEqual(camera.reads, 3)
+        # Two to name him, then one confirmation every IDENTITY_RECHECK_S.
+        self.assertLessEqual(camera.reads, 2 + 60 / IDENTITY_RECHECK_S)
 
     def test_enrolling_keeps_faceprints_only_from_frames_with_one_face(self):
         identity, camera, store = _identity()
@@ -314,7 +329,7 @@ class Session(unittest.TestCase):
                                                3: send(CommandRequest(Command.ENROL, 2, None, "Asha")),
                                                448: send(CommandRequest(Command.WHO, 3))})
             replies = Path(bridge, "replies").read_text(encoding="utf-8")
-        self.assertIn("I can see a face. I'm still checking who it is.", replies)
+        self.assertIn("I can see someone I don't know.", replies)  # a fresh look, before she is enrolled
         self.assertIn("I'll remember your face as Asha and keep it only on this Mac.", replies)
         self.assertIn("I'll remember you, Asha.", replies)
         self.assertIn("I can see Asha.", replies)

@@ -22,7 +22,7 @@ import cv2
 import numpy as np
 
 from gesture_control.config import (
-    ENROL_INTERVAL_S, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_CONFIRM,
+    ENROL_INTERVAL_S, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
     IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S,
 )
 
@@ -88,6 +88,26 @@ class IdentityTracker:
         self._seen_at = None
         self._last_check = None
         self._streak = (None, 0)
+        self._asked = False  # "who do you see": check now, back to back, until it settles
+        self._unclear = 0
+        self._answer = None
+
+    def ask(self):
+        """Answer from a fresh look, not the remembered name."""
+        self._asked, self._unclear, self._answer = True, 0, None
+        self._last_check = None
+
+    def take_answer(self):
+        """The person once a check after `ask` has settled, else None. Nobody in view settles at once."""
+        if self._asked and self.person.state == "no_face":
+            self._asked = False
+            return self.person
+        answer, self._answer = self._answer, None
+        return answer
+
+    def _settle(self):
+        if self._asked:
+            self._asked, self._answer = False, self.person
 
     def face(self, now, visible):
         """Face continuity from the face tracker. A name is let go after IDENTITY_LOST_S unseen."""
@@ -106,7 +126,7 @@ class IdentityTracker:
     def due(self, now):
         if self.person.state == "no_face":
             return False
-        if self._last_check is None:
+        if self._last_check is None or self._asked:
             return True
         settled = self.person.state == "named" and self._streak[0] == self.person.name
         return now - self._last_check >= (IDENTITY_RECHECK_S if settled else IDENTITY_INTERVAL_S)
@@ -121,14 +141,23 @@ class IdentityTracker:
         if name is None:
             if self.person.state != "named":
                 self.person = Person(PERSON_ID, "uncertain")
+            self._unclear += 1
+            if self._unclear >= IDENTITY_ASK_TRIES:
+                self._settle()
             return
         previous, count = self._streak
         self._streak = (name, count + 1 if previous == name else 1)
         if self.person.state == "named" and name == self.person.name:
             self.person = replace(self.person, score=score)
+            self._settle()
+        elif self.person.state == "named":
+            # Someone else, or nobody enrolled: the name no longer holds, and is never kept as a
+            # guess. Checking goes on every IDENTITY_INTERVAL_S until a name is confirmed again.
+            self.person = Person(PERSON_ID, "checking")
         elif self._streak[1] >= IDENTITY_CONFIRM:
             self.person = (Person(PERSON_ID, "named", name, score) if name
                            else Person(PERSON_ID, "unknown", score=score))
+            self._settle()
 
 
 @dataclass
@@ -190,6 +219,14 @@ class LatestIdentity:
     def person(self):
         with self._cond:
             return self._tracker.person
+
+    def ask(self):
+        with self._cond:
+            self._tracker.ask()
+
+    def take_answer(self):
+        with self._cond:
+            return self._tracker.take_answer()
 
     def enrol(self, name, now):
         """Start remembering `name`. False if a name is not usable or one is already being learned."""

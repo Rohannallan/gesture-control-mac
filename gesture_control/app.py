@@ -36,7 +36,7 @@ import cv2
 
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
-from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S
+from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.face_id import KeychainFaces, LatestIdentity
@@ -493,6 +493,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     visible_hands = None
     camera_active = False
     person = None  # who is in view, from face identity; None when it is off
+    asked_who = None  # (request, when) while "who do you see" waits for a fresh look
 
     def current_state():
         nonlocal revision, control_state
@@ -575,7 +576,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def shortcuts():
         """Apply pending controls and return True if Ruby asked to stop the session."""
-        nonlocal tracked_stop
+        nonlocal tracked_stop, asked_who
         if hotkey is not None and vertical not in CURSOR_STILL:
             for _ in range(hotkey.pressed()):
                 toggle("control")
@@ -629,7 +630,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             elif command is Command.LAB_OFF:
                 outcome, text = "already_set", "The lab isn't open, sir."
             elif command is Command.WHO:
-                outcome, text = "applied", who_reply(person)
+                if face_identity is None or face_identity.error is not None or person is None:
+                    outcome, text = "applied", who_reply(None if face_identity is None else person)
+                else:  # answered from a fresh look in step(), not from the remembered name
+                    face_identity.ask()
+                    asked_who = (request, time.perf_counter())
+                    continue
             elif command is Command.ENROL:
                 name = (request.argument if request else None) or live_assist.owner
                 if face_identity is None:
@@ -741,7 +747,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
-        nonlocal visible_hands, camera_active, person
+        nonlocal visible_hands, camera_active, person, asked_who
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -800,6 +806,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             # Without the face tracker, every check decides for itself whether a face is there.
             face_identity.offer(frame, to_seconds(last_ns), raw.head.valid if raw.head is not None else head is None)
             person = face_identity.person()
+            if asked_who is not None:
+                answer = face_identity.take_answer()
+                if answer is None and time.perf_counter() - asked_who[1] >= IDENTITY_ASK_WAIT_S:
+                    answer = person  # the checks did not settle in time: say what is known
+                if answer is not None and ruby is not None:
+                    request, asked_who = asked_who[0], None
+                    if request is not None:
+                        ruby.reply_action(request, "applied", who_reply(answer), current_state())
+                    else:
+                        ruby.reply(who_reply(answer))
             live_assist.see(person)
             lab_assist.see(person)
             for text in face_identity.take_events():
