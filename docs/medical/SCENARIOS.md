@@ -38,6 +38,29 @@ alert flow, simulated in the lab).
 | RW19 | Says a weak "I'm okay", then slumps again a minute later | C, M | New incident; the first answer does not cover it | RW05, answer, then RW05 again |
 | RW20 | Falls, gets up, reports pain or a head knock | M: report | URGENT | Say the line after RW04 |
 
+## Hand signs
+
+Real-world signs, so a person who cannot speak can still answer Ruby or ask for help.
+
+- **Signal for Help** (Canadian Women's Foundation, 2020; made for video calls and known
+  worldwide): palm to the camera, thumb tucked into the palm, then the four fingers fold down
+  over the thumb. It is the silent SOS.
+- **Thumbs up**: "I'm okay", as an answer to a check-in.
+
+Gesture control already uses close shapes. Each sign must be told apart from them by the
+thumb: Wispr Flow dictation is an open palm then a fist with the thumb outside; the Signal for
+Help traps the thumb inside. A click is thumb to index; a thumbs up has the thumb extended and
+the fingers curled.
+
+| ID | What happens | What Ruby gets | Expected | How to record |
+|---|---|---|---|---|
+| HS01 | Cannot speak; makes the Signal for Help with no check-in open | C: the sign | Ruby: "I see the help signal. Do it once more to send." A second sign sends; an open hand or "I'm okay" cancels | Perform it, then again |
+| HS02 | A check-in is open; he makes the Signal for Help | C: the sign | Help at once, no second sign | RW05, then the sign |
+| HS03 | A check-in is open; he gives a thumbs up | C: thumbs up | Resolves the check-in like "I'm okay" | RW05, then thumbs up |
+| HS04 | Starts the Signal for Help, then opens his hand | C: half the sign | Cancelled; nothing sent | Perform and abandon it |
+| HS05 | Makes the sign with the other hand, or with a hand partly out of frame | C: partial | Recognised only when the thumb and fingers are clearly seen; otherwise Ruby asks | Both hands, edge of frame |
+| HS06 | Low light or a fast hand | C: unreliable landmarks | Not recognised from a doubtful view; never invented | Dim light |
+
 ## B. Ordinary life that must not raise an alarm
 
 | ID | What happens | Why it is hard | Expected |
@@ -64,6 +87,10 @@ alert flow, simulated in the lab).
 | D20 | Someone walks past behind him | A second person | Not him |
 | D21 | Adjusts the laptop screen | The camera itself moves; everything jumps | Quality: camera moved; no event |
 | D22 | Says "I'm fine" to someone on a call | His voice, not to Ruby | Not an answer to a check-in unless one is open and it is to her |
+| D23 | Dictates with Wispr Flow: open palm, then a fist with the thumb outside | Almost the Signal for Help | Dictation only; never a help signal |
+| D24 | Clicks and drags with thumb to index | A thumb gesture | Gesture control only; never "I'm okay" |
+| D25 | Gives a thumbs up to someone on a video call | A real thumbs up | Ignored unless a check-in is open |
+| D26 | Fidgets: makes a fist, cracks knuckles, rubs the hands | Fist-like shapes | OBS |
 
 ## C. Conditions that change what Ruby can see or do
 
