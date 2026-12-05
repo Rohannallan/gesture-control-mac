@@ -138,17 +138,33 @@ def pose_body(joints, rest=None):
         rotations[segment] = rotation
         transforms[segment] = _place(rotation, scale, stretch, bone_rest, rest[start], begin)
 
-    eyes_rest = (rest["left_eye"] + rest["right_eye"]) / 2
+    # The head stays on the neck where the torso puts it, and only turns with the face. Placed by the
+    # face's own points instead, it parted from the neck whenever their depth disagreed with the
+    # shoulders' (close to the camera, leaning in).
+    torso = rotations["torso"]
+    rotation, seen["head"] = torso, 0.0
     if "left_eye" in live and "right_eye" in live and "nose" in live:
-        eyes = (live["left_eye"] + live["right_eye"]) / 2
-        facing = eyes - live["nose"]  # from the nose back into the head: away from the camera when facing it
-        head = _head_frame(live["left_eye"] - live["right_eye"], facing)
-        rotation = head @ _head_frame(rest["left_eye"] - rest["right_eye"], np.array((0.0, 0.0, 1.0))).T
-        start, seen["head"] = eyes, 1.0
-        transforms["head"] = _place(rotation, scale, 1.0, up_rest, eyes_rest, start)
-    else:
-        transforms["head"], seen["head"] = transforms["torso"], 0.0
+        facing = (live["left_eye"] + live["right_eye"]) / 2 - live["nose"]  # into the head, from the nose
+        face = _head_frame(live["left_eye"] - live["right_eye"], facing)
+        face_rest = _head_frame(rest["left_eye"] - rest["right_eye"], np.array((0.0, 0.0, 1.0)))
+        rotation, seen["head"] = _at_most(face @ face_rest.T @ torso.T, _HEAD_TURN) @ torso, 1.0
+    transforms["head"] = _place(rotation, scale, 1.0, up_rest, rest["head_base"],
+                                _apply(transforms["torso"], rest["head_base"]))
     return np.array([transforms[s] for s in BODY_SEGMENTS]), np.array([seen[s] for s in BODY_SEGMENTS])
+
+
+_HEAD_TURN = np.radians(60)  # the most a head turns from its shoulders, any way
+
+
+def _at_most(rotation, limit):
+    """The rotation, or as far as `limit` along it."""
+    angle = np.arccos(np.clip((np.trace(rotation) - 1) / 2, -1.0, 1.0))
+    if angle <= limit:
+        return rotation
+    axis = _unit(np.array((rotation[2, 1] - rotation[1, 2], rotation[0, 2] - rotation[2, 0],
+                           rotation[1, 0] - rotation[0, 1])))
+    k = np.array(((0, -axis[2], axis[1]), (axis[2], 0, -axis[0]), (-axis[1], axis[0], 0)))
+    return np.eye(3) + np.sin(limit) * k + (1 - np.cos(limit)) * k @ k
 
 
 def _head_frame(across, back):

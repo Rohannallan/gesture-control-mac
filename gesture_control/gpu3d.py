@@ -80,18 +80,22 @@ class Renderer:
         self._meshes = {}  # (id of edges, id of triangles, vertex count) -> buffers and arrays on the card
         self._last = None  # (view, projection, size) of the last picture, for place()
 
-    def draw(self, size, meshes, turn, tilt=np.radians(12), glow=0.9):
-        """The meshes seen from the front, turned by `turn` about the vertical, as a BGR picture of `size`."""
+    def draw(self, size, meshes, turn, tilt=np.radians(12), glow=0.9, focus=None):
+        """The meshes seen from the front, turned by `turn` about the vertical, as a BGR picture of `size`.
+
+        The view is fitted to `focus`, points that should stay in sight (all the meshes' when None):
+        a figure framed by its own steady parts does not drift as its arms move.
+        """
         w, h = size
         target = self._target(w * _SUPERSAMPLE, h * _SUPERSAMPLE)
         target.use()
         target.clear(0.0, 0.0, 0.0, 1.0, depth=1.0)
-        points = np.concatenate([mesh[0] for mesh in meshes])
+        points = np.concatenate([mesh[0] for mesh in meshes]) if focus is None else np.asarray(focus, float)
         centre = (points.min(axis=0) + points.max(axis=0)) / 2
         offset = points - centre
         around = max(np.hypot(offset[:, 0], offset[:, 2]).max(), 1e-6)  # its reach as it turns
         tall = max(np.abs(offset[:, 1]).max(), 1e-6)
-        radius = max(np.linalg.norm(offset, axis=1).max(), 1e-6)
+        radius = max(np.linalg.norm(np.concatenate([mesh[0] for mesh in meshes]) - centre, axis=1).max(), 1e-6)
         aspect = w / h
         across = 2 * np.arctan(np.tan(_FOV / 2) * aspect)
         distance = max(tall / np.tan(_FOV / 2), around / np.tan(across / 2)) * 1.08 + around

@@ -222,6 +222,17 @@ class Template(unittest.TestCase):
         self.assertEqual(seen[thigh], 0.0)
         self.assertTrue(np.allclose(transforms[thigh][:3, :3], transforms[0][:3, :3]))
 
+    def test_the_head_stays_on_the_neck_when_the_face_points_disagree(self):
+        leaning = dict(self.rest)
+        leaning["nose"] = (self.rest["left_eye"] + self.rest["right_eye"]) / 2 + (0.0, 0.03, -0.03)
+        for name in ("left_eye", "right_eye", "nose"):
+            leaning[name] = leaning[name] + (0.0, 0.1, -0.25)  # the face's depth 25 cm off the shoulders'
+        transforms, seen = body_template.pose_body(leaning)
+        base = self.rest["head_base"]
+        head, torso = transforms[1], transforms[0]
+        self.assertEqual(seen[1], 1.0)
+        self.assertTrue(np.allclose(head[:3, :3] @ base + head[:3, 3], torso[:3, :3] @ base + torso[:3, 3]))
+
     def test_a_bent_elbow_turns_the_forearm(self):
         bent = dict(self.rest)
         bent["left_wrist"] = bent["left_elbow"] + np.array((0.0, -0.25, 0.0))  # the forearm raised

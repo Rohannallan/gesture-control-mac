@@ -645,8 +645,9 @@ def _brackets(canvas, box, colour):
         cv2.line(canvas, (cx, cy), (cx, cy + 12 * dy), colour, 1)
 
 
-def _scene(panel, meshes, turn, *, top=30, bottom=22):
-    """Draw meshes into the panel between its title and its footnote; the renderer, for place()."""
+def _scene(panel, meshes, turn, *, top=30, bottom=22, focus=None):
+    """Draw meshes into the panel between its title and its footnote, framed on `focus` (gpu3d); the
+    renderer, for place()."""
     h, w = panel.shape[:2]
     try:
         gpu = gpu3d.renderer()
@@ -654,7 +655,7 @@ def _scene(panel, meshes, turn, *, top=30, bottom=22):
         _absent(panel, "3D NEEDS THE GRAPHICS CARD")
         return None
     area = panel[top:h - bottom]
-    cv2.add(area, gpu.draw((w, h - top - bottom), meshes, turn), dst=area)
+    cv2.add(area, gpu.draw((w, h - top - bottom), meshes, turn, focus=focus), dst=area)
     return gpu
 
 
@@ -689,9 +690,17 @@ def _body3d(hud, panel, facts, turn, accent, ink, hands, size):
     sign = body_template.mirror_sign(flat["left_shoulder"], flat["right_shoulder"], solid["left_shoulder"],
                                      solid["right_shoulder"])
     joints = hud._ease("skeleton", {name: point * (sign, 1.0, 1.0) for name, point in solid.items()})
-    body = _posed_body(joints, body_template.template(), accent)
-    placed = body[0]
-    _scene(panel, [_floor((placed[:, 0].mean(), placed[:, 1].max() + 0.01, placed[:, 2].mean()), 0.45), body], turn)
+    template = body_template.template()
+    body = _posed_body(joints, template, accent)
+    # Framed on the whole standing template carried by the torso, so the view holds still as the arms
+    # move, with the floor under its feet.
+    torso = body_template.pose_body(joints)[0][0]
+    rest = template.body[0]
+    low, high = rest.min(axis=0), rest.max(axis=0)
+    corners = np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
+    frame = corners @ torso[:3, :3].T + torso[:3, 3]
+    feet = frame[[2, 3, 6, 7]].mean(axis=0)  # the corners at the template's feet (largest y)
+    _scene(panel, [_floor(feet, 0.45 * np.linalg.norm(torso[:3, 0])), body], turn, focus=frame)
 
 
 def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
