@@ -31,6 +31,16 @@ _FACE = (255, 200, 0)
 _BODY = (80, 180, 255)
 _FACE_NAMES = ((NOSE, "nose"), (FOREHEAD, "brow"), (CHIN, "chin"), (FACE_LEFT, "side"), (FACE_RIGHT, "side"))
 
+# The detailed view (medical B4). A body point is drawn by how sure the model is it saw it;
+# a point below POSE_MIN_VISIBILITY was not seen and is not drawn.
+SURE_VISIBILITY = 0.8
+_SURE = (90, 220, 120)
+_UNSURE = (0, 200, 255)
+_HAND = (255, 170, 60)
+_OTHER_HAND = (60, 60, 255)
+_ANGLES = (("left_elbow", "left_elbow_deg"), ("right_elbow", "right_elbow_deg"),
+           ("left_knee", "left_knee_deg"), ("right_knee", "right_knee_deg"))
+
 
 class LabNarration:
     """One spoken line at a time: fix the picture first, then name each region once."""
@@ -169,8 +179,16 @@ def _tour(hands, derived, *, head_enabled):
         yield "knees", "I can see your knees."
 
 
-def draw_exoskeleton(frame, hands, head, body=None):
-    """Draw named joints over a camera frame. `head` and `body` are observations, or None."""
+def draw_exoskeleton(frame, hands, head, body=None, derived=None, *, detailed=False):
+    """Draw named joints over a camera frame. `head` and `body` are observations, or None.
+
+    `detailed` (the x key) draws the whole body coloured by how sure each point is, the face's
+    five tracked points, joint angles and the head's height, and whose each hand is; `derived` is the
+    frame's DerivedSignalFrame, for those measurements.
+    """
+    if detailed:
+        _draw_detailed(frame, hands, head, body, derived)
+        return
     height, width = frame.shape[:2]
 
     def place(point):
@@ -207,6 +225,63 @@ def draw_exoskeleton(frame, hands, head, body=None):
             cv2.circle(frame, point, 4, _BODY, -1)
             if name.endswith("shoulder") or name.endswith("hip"):
                 _label(frame, point, name.replace("_", " "), _BODY, below=name.endswith("hip"))
+
+
+def _draw_detailed(frame, hands, head, body, derived):
+    height, width = frame.shape[:2]
+
+    def place(point):
+        return int(point.x * width), int(point.y * height)
+
+    measured = getattr(derived, "body", None)
+    sides = {hand.track_id: hand.body_side for hand in getattr(derived, "hands", ())}
+    if head is not None and head.valid and head.face_landmarks and len(head.face_landmarks) > FACE_RIGHT:
+        face = [place(point) for point in head.face_landmarks]
+        cv2.line(frame, face[FOREHEAD], face[CHIN], _FACE, 1)
+        cv2.line(frame, face[FACE_LEFT], face[FACE_RIGHT], _FACE, 1)
+        for index, _ in _FACE_NAMES:
+            cv2.circle(frame, face[index], 3, _FACE, -1)
+    if body is not None and body.valid:
+        seen = {joint.name: joint.landmark for joint in body.joints if joint.landmark is not None}
+        sure = {name: (point.visibility or 0.0) >= SURE_VISIBILITY for name, point in seen.items()}
+        for start, end in POSE_CONNECTIONS:
+            if start in seen and end in seen:
+                color = _SURE if sure[start] and sure[end] else _UNSURE
+                cv2.line(frame, place(seen[start]), place(seen[end]), color, 2)
+        for name, point in seen.items():
+            cv2.circle(frame, place(point), 4, _SURE if sure[name] else _UNSURE, -1)
+        for joint, field in _ANGLES:
+            value = getattr(measured, field, None)
+            if joint in seen and value is not None:
+                _label(frame, place(seen[joint]), f"{value:.0f} deg", _SURE if sure[joint] else _UNSURE, below=True)
+        rise = getattr(measured, "head_rise_widths", None)
+        if rise is not None and "left_shoulder" in seen and "right_shoulder" in seen:
+            neck = place(seen["left_shoulder"]), place(seen["right_shoulder"])
+            middle = ((neck[0][0] + neck[1][0]) // 2, (neck[0][1] + neck[1][1]) // 2)
+            _label(frame, middle, f"head {rise:.2f}", _SURE, below=False)
+    for hand in hands:
+        points = hand.image_landmarks
+        if len(points) < 21:
+            continue
+        side = sides.get(hand.track_id)
+        color = _OTHER_HAND if side == "other" else _HAND
+        placed = [place(point) for point in points]
+        for start, end in HAND_CONNECTIONS:
+            cv2.line(frame, placed[start], placed[end], color, 2)
+        for point in placed:
+            cv2.circle(frame, point, 2, _TIP, -1)
+        owner = {"left": "left hand", "right": "right hand", "other": "not this body's hand"}.get(side, "hand")
+        _label(frame, placed[WRIST], owner, color, below=True)
+    _legend(frame)
+
+
+def _legend(frame):
+    """What the colours mean, bottom left."""
+    height = frame.shape[0]
+    for row, (text, color) in enumerate((("sure", _SURE), ("unsure", _UNSURE), ("not seen: not drawn", (200, 200, 200)))):
+        y = height - 12 - 16 * (2 - row)
+        cv2.circle(frame, (14, y - 4), 5, color, -1)
+        cv2.putText(frame, text, (26, y), cv2.FONT_HERSHEY_SIMPLEX, 0.42, color, 1)
 
 
 def _label(frame, point, text, color, *, below):

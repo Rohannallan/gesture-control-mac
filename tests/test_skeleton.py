@@ -159,6 +159,31 @@ class Drawing(unittest.TestCase):
         self.assertGreater(int(frame.sum()), 0)
         draw_exoskeleton(frame, (observation,), HeadObservation(0, None, None, False))
 
+    def test_the_detailed_view_draws_sure_and_unsure_points_and_skips_unseen_ones(self):  # medical B4
+        from gesture_control.perception import POSE_JOINTS
+        from gesture_control.signals import BodyJoint, BodyObservation
+        from gesture_control.skeleton import _SURE, _UNSURE
+
+        def body(visibility):
+            return BodyObservation(0, tuple(
+                BodyJoint(name, Landmark(0.3 + 0.01 * index, 0.3 + 0.015 * index, 0.0, visibility(name), 0.9)
+                if visibility(name) is not None else None) for index, name in POSE_JOINTS), True)
+
+        frame = np.zeros((480, 640, 3), np.uint8)
+        observation, _ = _hand()
+        derived = SimpleNamespace(body=SimpleNamespace(left_elbow_deg=95.0, right_elbow_deg=None, left_knee_deg=None,
+                                                       right_knee_deg=None, head_rise_widths=0.65),
+                                  hands=(SimpleNamespace(track_id="hand_0", body_side="other"),))
+        draw_exoskeleton(frame, (observation,), None, body(lambda name: 0.95 if "left" in name else 0.6),
+                         derived, detailed=True)
+        colors = {tuple(int(v) for v in pixel) for pixel in frame.reshape(-1, 3)}
+        self.assertIn(_SURE, colors)
+        self.assertIn(_UNSURE, colors)
+        blank = np.zeros((480, 640, 3), np.uint8)
+        draw_exoskeleton(blank, (), None, body(lambda name: None if name != "nose" else 0.9), None, detailed=True)
+        above_the_legend = blank[:400]
+        self.assertNotIn(_UNSURE, {tuple(int(v) for v in pixel) for pixel in above_the_legend.reshape(-1, 3)})
+
 
 if __name__ == "__main__":
     unittest.main()

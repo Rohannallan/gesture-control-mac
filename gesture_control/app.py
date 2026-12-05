@@ -15,6 +15,7 @@ Keys (the preview window must be focused):
     c  toggle pinch click
     d  toggle drag (pinch-hold) instead of instant click
     r  reset metrics
+    x  detailed exoskeleton: the whole body, how sure each point is, angles, whose hand (medical, lab)
     1-9  while recording: mark this moment (the list is printed when recording starts)
     q / Esc  quit and print the metrics summary
 """
@@ -932,7 +933,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append(f"  Source: {card.source} ({card.revised}). {REVIEW}")
             fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
             seen_body = raw.body if raw.body is not None and raw.body.valid else None
-            body = (raw.hands, fresh, seen_body)
+            body = (raw.hands, fresh, seen_body, result.derived)
         if vertical is not Vertical.CONTROL:
             lines.append(f"Vertical: {vertical.value}")
         if args.unified:
@@ -1011,6 +1012,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         worker.start()
         if ruby is not None and two_hand:
             ruby.reply("You have access to both hands now, sir.")
+        detailed = False  # the x key: the detailed exoskeleton (medical B4)
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
             if shown is None and preview.closed:
@@ -1019,7 +1021,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 frame, hands, lines, banner, lab, body = shown
                 draw_overlay(frame, hands, lines, banner)
                 if body is not None:
-                    draw_exoskeleton(frame, body[0], body[1], body[2] if len(body) > 2 else None)
+                    draw_exoskeleton(frame, *body, detailed=detailed)
                 if lab is not None:
                     frame = render_lab(frame, lab)
                 cv2.imshow("GestureLayer", frame)
@@ -1027,6 +1029,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
+            if key == ord("x"):  # only the drawing changes: nothing the pipeline does
+                detailed = not detailed
+                continue
             if key != 255:
                 with in_use:
                     key_pressed(key)
