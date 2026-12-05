@@ -10,16 +10,17 @@ A request travels as a short argument: "show:face", "hide:hands", "preset:minima
 
 import threading
 
-LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance")
+LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance", "particles", "ascii")
 PRESETS = (
     ("standard", frozenset({"hands", "face", "profile"})),
     ("minimal", frozenset({"hands"})),
     ("demo", frozenset({"hands", "face", "profile", "body", "network", "chrome"})),
     ("scan", frozenset({"face", "profile", "body", "telemetry", "chrome", "surveillance"})),
+    ("hologram", frozenset({"particles", "hands", "network", "chrome"})),
     ("clear", frozenset()),
 )
 # Layers drawn from the pose model. While one shows, the body is tracked in gesture control too.
-BODY_LAYERS = frozenset({"body"})
+BODY_LAYERS = frozenset({"body", "particles", "ascii"})
 
 # What he may call each layer. Names are matched whole, after "the", "my" and "me" are dropped.
 NAMES = {
@@ -32,6 +33,8 @@ NAMES = {
     "chrome": ("chrome", "grid", "rulers", "gauges", "hud frame", "chrome layer"),
     "surveillance": ("surveillance", "surveillance look", "grain", "camera grain", "cctv", "cctv look",
                      "night vision", "surveillance layer"),
+    "particles": ("particles", "particle", "particle body", "data body", "dots", "particle layer"),
+    "ascii": ("ascii", "ascii art", "ascii body", "text body", "characters", "letters", "ascii layer"),
 }
 _SHOW = ("show", "display", "turn on", "enable", "bring up", "put up", "switch on")
 _HIDE = ("hide", "turn off", "disable", "remove", "take off", "take down", "switch off", "get rid of")

@@ -107,6 +107,28 @@ class Drawing(unittest.TestCase):
         np.testing.assert_array_equal(on[ABOVE_LAYER_LINE], off[ABOVE_LAYER_LINE])
 
 
+OUTLINE = ((0.3, 0.2), (0.7, 0.2), (0.8, 0.9), (0.2, 0.9))
+
+
+class BodyAsData(unittest.TestCase):
+    def test_particles_need_the_silhouette_and_ascii_fills_the_picture_without_one(self):
+        def render(on, outline):
+            return Hud(Layers(on), Clock()).render(_frame(), [], None, _facts(outline=outline))[ABOVE_LAYER_LINE]
+
+        plain = render((), None)
+        self.assertFalse(np.array_equal(render({"particles"}, OUTLINE), plain))
+        self.assertFalse(np.array_equal(render({"ascii"}, OUTLINE), plain))
+        self.assertFalse(np.array_equal(render({"ascii"}, None), plain))
+        # Without a silhouette there is nothing to fill with points: only the picture is darkened.
+        no_points = render({"particles"}, None)
+        self.assertLess(int(no_points.max()), int(plain.max()) + 1)
+
+    def test_outside_the_silhouette_there_are_no_points(self):
+        shown = Hud(Layers({"particles"}), Clock()).render(_frame(), [], None, _facts(outline=OUTLINE))
+        corner = shown[100:200, 20:120]  # left of the silhouette, below the title
+        self.assertLess(int(corner.max()), 60)
+
+
 class InTheApp(unittest.TestCase):
     def test_the_app_shows_the_hud_and_h_switches_to_the_debug_view(self):
         run = run_v0(script((6, hand(**OPEN))), hud=True)

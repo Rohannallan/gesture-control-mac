@@ -1051,13 +1051,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         head_signals, seen = result.derived.head, raw.head if raw.head is not None and raw.head.valid else None
         face = tuple((point.x, point.y) for point in seen.face_landmarks) if seen and seen.face_landmarks else None
         mesh = tuple((point.x, point.y) for point in seen.face_mesh) if seen and seen.face_mesh else None
+        body = _fresh_body(raw)
         return HudFacts(
             vertical.value, metrics.processed_fps,
             "off" if ruby is None else "unavailable" if ruby.error else "listening",
             tuple((hand.track_id, hand.handedness_label) for hand in raw.hands), face, mesh, person,
             medical.posture.posture if vertical in WATCHING else None,
             head_signals.yaw_deg if head_signals else None, head_signals.pitch_deg if head_signals else None,
-            recording, tuple(context), _hud_body(raw), (
+            recording, tuple(context), None if body is None else tuple(
+                (joint.name, joint.landmark.x, joint.landmark.y, (joint.landmark.visibility or 0.0) >= SURE_VISIBILITY)
+                for joint in body.joints if joint.landmark is not None), (
                 ("CAMERA", reading(metrics.camera_fps, "{:.0f} FPS")),
                 ("PROCESSED", reading(metrics.processed_fps, "{:.0f} FPS")),
                 ("HAND MODEL", reading(metrics.infer_ms[-1] if metrics.infer_ms else None, "{:.1f} MS")),
@@ -1072,16 +1075,14 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 ("POSE MODEL", raw.body is not None and raw.body.valid),
                 ("FACE ID", face_identity is not None and face_identity.error is None),
                 ("RUBY", ruby is not None and not ruby.error), ("MEDICAL", vertical in WATCHING),
-            ))
+            ), body.outline if body is not None else None)
 
-    def _hud_body(raw):
-        """The body points for the HUD; none when the reading is over half a second old."""
+    def _fresh_body(raw):
+        """The body reading for the HUD; None when there is none or it is over half a second old."""
         body = raw.body
         if body is None or not body.valid or raw.camera.source_timestamp_ns - body.source_timestamp_ns > 500_000_000:
             return None
-        return tuple((joint.name, joint.landmark.x, joint.landmark.y,
-                      (joint.landmark.visibility or 0.0) >= SURE_VISIBILITY)
-                     for joint in body.joints if joint.landmark is not None)
+        return body
 
     def process():
         """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""

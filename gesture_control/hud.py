@@ -47,7 +47,7 @@ RED = (60, 50, 235)
 _MEDICAL = ("medical", "lab")
 
 MENU_KEYS = {"h": "hands", "f": "face", "p": "profile", "b": "body", "n": "network", "t": "telemetry",
-             "c": "chrome", "s": "surveillance"}  # inside the layer menu
+             "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
 
@@ -72,6 +72,7 @@ class HudFacts:
     body: Optional[tuple] = None  # (name, x, y, sure) for each body point the pose model saw
     telemetry: tuple = ()  # (label, reading) rows; see reading()
     systems: tuple = ()  # (name, running) for the models and services, for the network layer
+    outline: Optional[tuple] = None  # the edge of the person's silhouette, (x, y) fractions, from the pose model
 
 
 def reading(value, pattern):
@@ -89,6 +90,8 @@ class Hud:
         self._grade_mask = None
         self._grain = None
         self._frames = 0
+        self._specks = None
+        self._glyphs = None
 
     def key(self, key):
         """Handle a key press. True when the HUD used it (the layer menu, Tab). q always reaches the app."""
@@ -128,6 +131,8 @@ class Hud:
         else:
             self._grade(canvas)
         face_crop = _crop_face(canvas, facts.face) if "profile" in shown else None
+        if "ascii" in shown or "particles" in shown:
+            self._body_as_data(canvas, facts, shown, ink, now)
 
         if "chrome" in shown:
             _chrome(canvas, facts, accent)
@@ -165,6 +170,69 @@ class Hud:
         grey = cv2.cvtColor(cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
         cv2.addWeighted(canvas, 0.75, grey, 0.25, 0, dst=canvas)
         cv2.multiply(canvas, self._grade_mask, dst=canvas, scale=1 / 255)
+
+    def _body_as_data(self, canvas, facts, shown, ink, now):
+        """The particle and ASCII layers: the person redrawn as points or characters on a dark picture.
+
+        Both fill the silhouette the pose model traced; ASCII fills the whole picture when there is none.
+        The characters follow the camera's light and shade; the points and their streaks are decoration.
+        """
+        h, w = canvas.shape[:2]
+        mask = None
+        if facts.outline:
+            mask = np.zeros((h // 4, w // 4), np.uint8)
+            edge = np.array([(x * w / 4, y * h / 4) for x, y in facts.outline], np.int32)
+            cv2.fillPoly(mask, [edge], 255)
+        light = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+        canvas //= 5
+        if "ascii" in shown:
+            self._ascii(canvas, light, mask, ink)
+        if "particles" in shown and mask is not None:
+            self._particles(canvas, light, mask, ink, now)
+
+    def _ascii(self, canvas, light, mask, ink):
+        h, w = canvas.shape[:2]
+        if self._glyphs is None:
+            self._glyphs = np.stack([_glyph(char) for char in _RAMP])
+        cell_h, cell_w = self._glyphs.shape[1:]
+        rows, cols = h // cell_h, w // cell_w
+        shade = cv2.resize(light[:rows * cell_h, :cols * cell_w], (cols, rows), interpolation=cv2.INTER_AREA)
+        inside = (cv2.resize(mask, (cols, rows), interpolation=cv2.INTER_NEAREST) > 0 if mask is not None
+                  else np.ones((rows, cols), bool))
+        # Spread the person's own darkest to lightest over the whole ramp, so a dim room still reads.
+        low, high = np.percentile(shade[inside], (5, 95)) if inside.any() else (0, 255)
+        stretched = np.clip((shade.astype(np.float32) - low) / max(high - low, 1.0), 0.0, 1.0)
+        index = (1 + stretched * (len(_RAMP) - 2)).round().astype(np.intp)  # a lit cell is never blank
+        index[~inside] = 0
+        ink_mask = self._glyphs[index].transpose(0, 2, 1, 3).reshape(rows * cell_h, cols * cell_w)
+        region = canvas[:rows * cell_h, :cols * cell_w]
+        region[ink_mask > 0] = ink
+
+    def _particles(self, canvas, light, mask, ink, now):
+        h, w = canvas.shape[:2]
+        if self._specks is None or self._specks[0].max() >= w or self._specks[1].max() >= h:
+            rng = np.random.default_rng(11)
+            self._specks = (rng.integers(1, w - 2, 14000), rng.integers(1, h - 2, 14000), rng.random(14000))
+        xs, ys, chance = self._specks
+        beat = int(now * 6)  # a slow shimmer: a different tenth of the points rests each sixth of a second
+        keep = (mask[ys // 4, xs // 4] > 0) & (((chance * 10).astype(int) + beat) % 10 != 0)
+        xs, ys = xs[keep], ys[keep]
+        big = light[ys, xs] > 110  # lit parts of the body get the larger points
+        canvas[ys, xs] = ink
+        for dx, dy in ((1, 0), (0, 1), (1, 1)):
+            canvas[ys[big] + dy, xs[big] + dx] = ink
+        # Data streaks trailing off the silhouette's edges, as in the references.
+        rng = np.random.default_rng(int(now * 4))
+        rows = np.flatnonzero(mask.any(axis=1))
+        for row in rng.choice(rows, size=min(len(rows), 22), replace=False) if len(rows) else ():
+            filled = np.flatnonzero(mask[row])
+            y = int(row * 4 + rng.integers(0, 4))
+            side = rng.choice((-1, 1))
+            start = int((filled[0] if side < 0 else filled[-1]) * 4)
+            length = int(rng.integers(20, 140))
+            for x in range(start, start + side * length, side * 7):
+                if 0 <= x < w - 4:
+                    canvas[y, x:x + 4] = DIM if abs(x - start) > length // 2 else ink
 
     def _surveil(self, canvas):
         """The surveillance layer: a grey, grainy picture. The grain is drawn noise, not the camera's."""
@@ -516,6 +584,17 @@ def _urgent(canvas, context):
 
 
 # --- drawing pieces --------------------------------------------------------------------
+_RAMP = " .:-=+*#%@"  # dark to light
+
+
+def _glyph(char):
+    """One character as an 8 by 13 ink mask, drawn once for the ASCII layer."""
+    cell = np.zeros((13, 8, 3), np.uint8)
+    if char != " ":
+        cv2.putText(cell, char, (1, 10), WHITE, MONO, 11, 500)
+    return cell[:, :, 0]
+
+
 _scratch = np.zeros((1, 1, 3), np.uint8)
 _advances = {}
 
