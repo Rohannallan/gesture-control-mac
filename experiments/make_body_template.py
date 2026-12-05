@@ -15,8 +15,7 @@ The base mesh is shaped by the six young-adult targets in equal parts, MakeHuman
 human: no sex and no ancestry is chosen for the person the template stands in for.
 
 The template keeps the body's surface and nothing of MakeHuman's helpers. Its 163 bones are
-gathered into the segments the pose model can move (gesture_control/body_template.py), and the
-left hand's into the hand model's 21 points. Coordinates are turned to the HUD's: metres, x to
+gathered into the template's segments (gesture_control/body_template.py). Coordinates are turned to the HUD's: metres, x to
 the right of the mirrored picture, y down, z away from the camera, the figure facing the camera.
 """
 
@@ -26,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gesture_control.body_template import BODY_SEGMENTS, HAND_SEGMENTS
+from gesture_control.body_template import BODY_SEGMENTS
 
 # MakeHuman bone -> body segment. Bones not named here belong to the head.
 _BODY = {
@@ -34,9 +33,6 @@ _BODY = {
     "shoulder01": "upper_arm", "upperarm": "upper_arm", "lowerarm": "forearm", "wrist": "hand", "metacarpal": "hand",
     "finger": "hand", "upperleg": "thigh", "lowerleg": "shin", "foot": "foot", "toe": "foot",
 }
-# MakeHuman's fingers: 1 the thumb to 5 the little finger; metacarpal1 to 4 for index to little.
-_HAND = {f"finger{f}-{j}": f"finger{f}_{j}" for f in range(1, 6) for j in range(1, 4)}
-_HAND.update({"wrist": "palm", **{f"metacarpal{m}": "palm" for m in range(1, 5)}})
 
 
 def _ours(points):
@@ -135,37 +131,18 @@ def main(obj, skeleton, weights, *targets):
         "left_knee": joint("lowerleg01.L", "head"), "right_knee": joint("lowerleg01.R", "head"),
         "left_ankle": joint("foot.L", "head"), "right_ankle": joint("foot.R", "head"),
         "left_foot_index": joint("toe2-1.L", "head"), "right_foot_index": joint("toe2-1.R", "head"),
-        "left_eye": joint("eye.L", "head"), "right_eye": joint("eye.R", "head"), "head_base": joint("head", "head"),
+        "head_base": joint("head", "head"),
     }
 
-    hand_table = _weights(weights, lambda bone: _HAND.get(bone.removesuffix(".L")) if bone.endswith(".L") else None,
-                          list(HAND_SEGMENTS), len(vertices))
-    hand = [v for v in body if hand_table[v].sum() > 0.5]
-    hand_vertices, hand_quads, _ = _keep(vertices, quads, np.array(hand))
-    # The hand model's 21 points on the template's left hand, in its numbering.
-    tips = {1: "finger1-1", 2: "finger1-2", 3: "finger1-3", 5: "finger2-1", 6: "finger2-2", 7: "finger2-3",
-            9: "finger3-1", 10: "finger3-2", 11: "finger3-3", 13: "finger4-1", 14: "finger4-2", 15: "finger4-3",
-            17: "finger5-1", 18: "finger5-2", 19: "finger5-3"}
-    hand_rest = np.zeros((21, 3))
-    hand_rest[0] = joint("wrist.L", "head")
-    for point, bone in tips.items():
-        hand_rest[point] = joint(f"{bone}.L", "head")
-        if point % 4 == 3:
-            hand_rest[point + 1] = joint(f"{bone}.L", "tail")
-
     body_bones, body_share = _top4(body_weights)
-    hand_bones, hand_share = _top4(hand_table[hand])
     np.savez_compressed(
         "models/body_template.npz",
         body_vertices=_ours(body_vertices).astype(np.float32), body_edges=_edges(body_quads),
         body_triangles=_triangles(body_quads), body_bones=body_bones, body_weights=body_share,
         rest_names=np.array(list(rest)), rest_points=np.array(list(rest.values()), np.float32),
-        hand_vertices=_ours(hand_vertices).astype(np.float32), hand_edges=_edges(hand_quads),
-        hand_triangles=_triangles(hand_quads), hand_bones=hand_bones, hand_weights=hand_share,
-        hand_rest=hand_rest.astype(np.float32),
         licence=np.array("MakeHuman base mesh hm08, default skeleton, weights and targets: CC0 1.0 (September 2020)"),
     )
-    print(f"body {len(body_vertices)} vertices, hand {len(hand_vertices)}; models/body_template.npz written")
+    print(f"body {len(body_vertices)} vertices; models/body_template.npz written")
 
 
 if __name__ == "__main__":

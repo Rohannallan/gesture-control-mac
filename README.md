@@ -71,15 +71,7 @@ curl -L -o models/face_recognition_sface_2021dec.onnx \
   https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx
 curl -L -o models/efficientdet_lite2.tflite \
   https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite
-curl -L -o models/depth_anything_v2_small.onnx \
-  https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx
 ```
-
-The depth model (Depth Anything V2 Small, Apache 2.0, 99 MB) draws the HUD's 3D scan: the
-camera picture of the person as a surface in depth, from the one side the camera sees. It runs
-only while the scan is shown, on two processor cores, about six times a second. Its depth is
-relative (nearer and farther, no centimetres), is never recorded and is not a measurement.
-Without it the scan says so and everything else runs as before.
 
 The last two let Ruby recognise who is in front of the camera (YuNet, MIT licence; SFace,
 Apache 2.0; both run in the OpenCV already installed). They are loaded for each check, about

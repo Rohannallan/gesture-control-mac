@@ -22,8 +22,8 @@ from gesture_control import body_template, gpu3d
 from gesture_control.diagnostics import mode as hand_mode
 from gesture_control.layers import LAYERS, title
 from gesture_control.perception import (
-    FACE_RIGHT, FACE_TRIANGLES, FOREHEAD, HAND_CONNECTIONS, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE,
-    PINKY_MCP, POSE_CONNECTIONS, THUMB_TIP, WRIST,
+    FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
+    WRIST,
 )
 
 HEIGHT = 720  # the camera picture is scaled to this height, so thin lines and small type stay sharp
@@ -48,8 +48,8 @@ RED = (60, 50, 235)
 _MEDICAL = ("medical", "lab")
 
 MENU_KEYS = {"h": "hands", "f": "face", "p": "profile", "b": "body", "n": "network", "t": "telemetry",
-             "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii", "3": "skeleton3d",
-             "4": "face3d", "5": "hands3d", "6": "mannequin"}  # inside the layer menu
+             "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii",
+             "6": "mannequin"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
 
@@ -75,11 +75,7 @@ class HudFacts:
     telemetry: tuple = ()  # (label, reading) rows; see reading()
     systems: tuple = ()  # (name, running) for the models and services, for the network layer
     outline: Optional[tuple] = None  # the edge of the person's silhouette, (x, y) fractions, from the pose model
-    skeleton3d: Optional[tuple] = None  # (name, x, y, z, sure): the pose model's 3D skeleton, metres about the hips
-    face3d: Optional[tuple] = None  # the face model's 478 points (x, y, z): x, y fractions of the picture, z in widths
-    hands3d: tuple = ()  # (track_id, ((x, y, z), ...)): each hand's 21 points in metres about its centre
     mannequin: Optional[tuple] = None  # (field, value) of the named person's measured body profile
-    depth3d: Optional[object] = None  # depth.Depth: the picture's relative nearness, for the 3D scan
 
 
 def reading(value, pattern):
@@ -99,7 +95,6 @@ class Hud:
         self._frames = 0
         self._specks = None
         self._glyphs = None
-        self._eased = {}  # the 3D views' last drawn points, by what they are
         self._measured = (None, None, None)  # (sizes, joints, mesh) of the measured figure
 
     def key(self, key):
@@ -159,8 +154,8 @@ class Hud:
             _profile(canvas, facts, face_crop, accent)
         if "telemetry" in shown:
             _telemetry(canvas, facts.telemetry)
-        self._views(canvas, facts, shown, {state.track_id: (landmarks, owns) for landmarks, state, owns in hands},
-                    accent, ink, now, frame.shape[1::-1])
+        if "mannequin" in shown:
+            self._measured_body(canvas, facts, accent, now)
 
         _frame_text(canvas, banner, facts, accent, now)
         _feed(canvas, facts.context)
@@ -245,40 +240,18 @@ class Hud:
                 if 0 <= x < w - 4:
                     canvas[y, x:x + 4] = DIM if abs(x - start) > length // 2 else ink
 
-    def _views(self, canvas, facts, shown, hands, accent, ink, now, size):
-        """The 3D views that are on, as side panels, turning slowly to show their depth."""
-        on = [view for view in _VIEWS if view[0] in shown]
-        h, w = canvas.shape[:2]
-        turn = _SWING * np.sin(now * 0.45)
-        for column in (0, 1):
-            mine = [view for view in on if view[3] == column]
-            top, room = 96, h - 70 - 96
-            tall = min(room, 430) if len(mine) == 1 else (room - 8 * (len(mine) - 1)) // max(len(mine), 1)
-            x = 20 if column == 0 else w - 20 - _PANEL_W
-            for _, label, footnote, _, draw in mine:
-                region = canvas[top:top + tall, x:x + _PANEL_W]
-                panel = region.copy()
-                cv2.addWeighted(panel, 0.3, np.full_like(panel, INK), 0.7, 0, dst=panel)
-                draw(self, panel, facts, turn, accent, ink, hands, (canvas.shape[1], canvas.shape[0]))
-                region[:] = panel
-                _brackets(canvas, (x, top, _PANEL_W, tall), WHITE)
-                text(canvas, label, (x + 12, top + 20), WHITE, 11, 600, tracking=2)
-                text(canvas, footnote, (x + 12, top + tall - 10), DIM, 8, 600, tracking=1.2)
-                top += tall + 8
-        if len(self._eased) > 16:  # people come and go: forget what is no longer drawn
-            self._eased.clear()
-
-    def _ease(self, what, points):
-        """The points to draw: eased toward the new reading so the view does not shiver. Display only;
-        the readings themselves are untouched. `points` is an array, or a {name: point} dict."""
-        named = isinstance(points, dict)
-        names = sorted(points) if named else None
-        now = np.array([points[name] for name in names], float) if named else np.asarray(points, float)
-        before = self._eased.get(what)
-        if before is not None and before[0] == names and before[1].shape == now.shape:
-            now = before[1] + 0.5 * (now - before[1])
-        self._eased[what] = (names, now)
-        return dict(zip(names, now)) if named else now
+    def _measured_body(self, canvas, facts, accent, now):
+        """The measured body, as a side panel turning slowly to show its depth."""
+        h = canvas.shape[0]
+        x, top, tall = 20, 96, min(h - 70 - 96, 430)
+        region = canvas[top:top + tall, x:x + _PANEL_W]
+        panel = region.copy()
+        cv2.addWeighted(panel, 0.3, np.full_like(panel, INK), 0.7, 0, dst=panel)
+        _mannequin(self, panel, facts, _SWING * np.sin(now * 0.45), accent)
+        region[:] = panel
+        _brackets(canvas, (x, top, _PANEL_W, tall), WHITE)
+        text(canvas, "MEASURED BODY", (x + 12, top + 20), WHITE, 11, 600, tracking=2)
+        text(canvas, "TEMPLATE AT YOUR MEASURED SIZES", (x + 12, top + tall - 10), DIM, 8, 600, tracking=1.2)
 
     def _surveil(self, canvas):
         """The surveillance layer: a grey, grainy picture. The grain is drawn noise, not the camera's."""
@@ -624,14 +597,11 @@ def _urgent(canvas, context):
         text(canvas, words, (x + 15, y + 24 + 24 * i), WHITE, 15, 400)
 
 
-# --- the 3D views ----------------------------------------------------------------------
-# Side panels drawn on the graphics card (gpu3d): the body and the measured figure on the left,
-# the face and the hands on the right. The face is the face model's own mesh; the body and the
-# hands are a standard template posed by the models' joints and scaled to the person.
+# --- the measured body ----------------------------------------------------------------
+# A side panel drawn on the graphics card (gpu3d): a standard template at the named person's
+# measured sizes.
 _PANEL_W = 330
-_SWING = np.radians(35)  # how far the views turn each way
-_FACE_SURFACE = np.array(FACE_TRIANGLES)
-_FACE_EDGES = np.array(sorted({tuple(sorted(pair)) for a, b, c in FACE_TRIANGLES for pair in ((a, b), (b, c), (a, c))}))
+_SWING = np.radians(35)  # how far the figure turns each way
 
 
 def _absent(panel, words):
@@ -646,9 +616,8 @@ def _brackets(canvas, box, colour):
         cv2.line(canvas, (cx, cy), (cx, cy + 12 * dy), colour, 1)
 
 
-def _scene(panel, meshes, turn, *, top=30, bottom=22, focus=None):
-    """Draw meshes into the panel between its title and its footnote, framed on `focus` (gpu3d); the
-    renderer, for place()."""
+def _scene(panel, meshes, turn, *, top=30, bottom=22):
+    """Draw meshes into the panel between its title and its footnote; the renderer, for place()."""
     h, w = panel.shape[:2]
     try:
         gpu = gpu3d.renderer()
@@ -656,7 +625,7 @@ def _scene(panel, meshes, turn, *, top=30, bottom=22, focus=None):
         _absent(panel, "3D NEEDS THE GRAPHICS CARD")
         return None
     area = panel[top:h - bottom]
-    cv2.add(area, gpu.draw((w, h - top - bottom), meshes, turn, focus=focus), dst=area)
+    cv2.add(area, gpu.draw((w, h - top - bottom), meshes, turn), dst=area)
     return gpu
 
 
@@ -668,136 +637,7 @@ _GRID_EDGES = np.arange(len(_GRID)).reshape(-1, 2)
 
 def _floor(centre, half):
     """A grid on the floor, `half` metres each way from `centre`: a mesh."""
-    return _GRID * half + centre, _GRID_EDGES, (), DIM, 0.5, None
-
-
-def _posed_body(joints, rest_template, colour):
-    """The template posed by `joints`, as a mesh: what the model did not see is dim. None without shoulders."""
-    posed = body_template.pose_body(joints)
-    if posed is None:
-        return None
-    transforms, seen = posed
-    vertices, edges, triangles, bones, weights = rest_template.body
-    placed = body_template.skin(vertices, bones, weights, transforms)
-    return placed, edges, triangles, colour, 1.0, 0.25 + 0.75 * (seen[bones] * weights).sum(axis=1)
-
-
-def _body3d(hud, panel, facts, turn, accent, ink, hands, size):
-    flat = {name: (x, y) for name, x, y, sure in facts.body or () if sure}
-    solid = {name: np.array((x, y, z)) for name, x, y, z, sure in facts.skeleton3d or () if sure}
-    if any(name not in flat or name not in solid for name in ("left_shoulder", "right_shoulder")):
-        _absent(panel, "NO BODY IN VIEW")
-        return
-    sign = body_template.mirror_sign(flat["left_shoulder"], flat["right_shoulder"], solid["left_shoulder"],
-                                     solid["right_shoulder"])
-    joints = hud._ease("skeleton", {name: point * (sign, 1.0, 1.0) for name, point in solid.items()})
-    template = body_template.template()
-    body = _posed_body(joints, template, accent)
-    # Framed on the whole standing template carried by the torso, so the view holds still as the arms
-    # move, with the floor under its feet.
-    torso = body_template.pose_body(joints)[0][0]
-    rest = template.body[0]
-    low, high = rest.min(axis=0), rest.max(axis=0)
-    corners = np.array([(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])])
-    frame = corners @ torso[:3, :3].T + torso[:3, 3]
-    feet = frame[[2, 3, 6, 7]].mean(axis=0)  # the corners at the template's feet (largest y)
-    _scene(panel, [_floor(feet, 0.45 * np.linalg.norm(torso[:3, 0])), body], turn, focus=frame)
-
-
-_SCAN = 96  # the scan's grid, points a side
-_SCAN_NEAR = 0.55  # metres: where the nearest part of the person is put
-_SCAN_RELIEF = 0.3  # metres from the person's nearest part to their farthest. The model's nearness
-# has no unit: this only shows its order, at about a seated person's depth.
-_SCAN_JUMP = 0.035  # metres between neighbours beyond which they are not joined: an edge in depth
-_SCAN_FOCAL = 0.9  # the camera's focal length in picture widths (about 58 degrees across)
-_SCAN_CELLS = np.arange(_SCAN * _SCAN).reshape(_SCAN, _SCAN)
-_SCAN_EDGES = np.concatenate((np.stack((_SCAN_CELLS[:, :-1], _SCAN_CELLS[:, 1:]), -1).reshape(-1, 2),
-                              np.stack((_SCAN_CELLS[:-1], _SCAN_CELLS[1:]), -1).reshape(-1, 2)))
-_SCAN_TRIANGLES = np.concatenate((
-    np.stack((_SCAN_CELLS[:-1, :-1], _SCAN_CELLS[:-1, 1:], _SCAN_CELLS[1:, :-1]), -1).reshape(-1, 3),
-    np.stack((_SCAN_CELLS[:-1, 1:], _SCAN_CELLS[1:, 1:], _SCAN_CELLS[1:, :-1]), -1).reshape(-1, 3)))
-
-
-def _scan(depth, outline, colour):
-    """The person in the camera picture as a surface in depth: a mesh, and the points on the person;
-    None without enough of them. Only the side the camera sees: what it cannot see is not made up."""
-    rows, cols = depth.nearness.shape
-    mask = np.zeros((rows, cols), np.uint8)
-    cv2.fillPoly(mask, [np.array([(x * cols, y * rows) for x, y in outline], np.int32)], 1)
-    mask = cv2.erode(mask, np.ones((5, 5), np.uint8))  # the outline is drawn loosely round the person
-    ys, xs = np.nonzero(mask)
-    if len(xs) < 200:
-        return None
-    half = max(np.ptp(xs), np.ptp(ys)) / 2 + 1  # a square around the person, so the grid is one size
-    u, v = np.meshgrid(np.linspace(-half, half, _SCAN) + (xs.min() + xs.max()) / 2,
-                       np.linspace(-half, half, _SCAN) + (ys.min() + ys.max()) / 2)
-    u, v = u.astype(np.float32), v.astype(np.float32)
-
-    def sample(picture, border=cv2.BORDER_REPLICATE):
-        return cv2.remap(picture.astype(np.float32), u, v, cv2.INTER_LINEAR, borderMode=border)
-
-    inside = sample(mask, cv2.BORDER_CONSTANT) > 0.5  # nothing beyond the picture's edge
-    near, grey = sample(depth.nearness), sample(depth.grey)
-    low, high = np.percentile(near[inside], (5, 98))
-    inside &= near >= low  # behind the person, though inside the outline: the room
-    z = _SCAN_NEAR + _SCAN_RELIEF * (1 - np.clip((near - low) / max(high - low, 1e-6), 0, 1))
-    focal = _SCAN_FOCAL * cols
-    vertices = np.stack(((u - cols / 2) / focal * z, (v - rows / 2) / focal * z, z), -1).reshape(-1, 3)
-    flat_in, flat_z = inside.ravel(), z.ravel()
-    joined = flat_in[_SCAN_EDGES].all(axis=1) & (np.ptp(flat_z[_SCAN_EDGES], axis=1) < _SCAN_JUMP)
-    filled = flat_in[_SCAN_TRIANGLES].all(axis=1) & (np.ptp(flat_z[_SCAN_TRIANGLES], axis=1) < _SCAN_JUMP)
-    dark, light = np.percentile(grey[inside], (2, 98))
-    shade = 0.35 + 1.6 * np.clip((grey.ravel() - dark) / max(light - dark, 1.0), 0, 1)  # the picture's light
-    return ((vertices, np.where(joined[:, None], _SCAN_EDGES, 0), np.where(filled[:, None], _SCAN_TRIANGLES, 0),
-             colour, 1.2, shade), vertices[flat_in])
-
-
-def _scan3d(hud, panel, facts, turn, accent, ink, hands, size):
-    if facts.depth3d is None:
-        _absent(panel, "NO DEPTH YET")
-        return
-    made = _scan(facts.depth3d, facts.outline, accent) if facts.outline else None
-    if made is None:
-        _absent(panel, "NO BODY IN VIEW")
-        return
-    mesh, person = made
-    _scene(panel, [mesh], turn * 0.7, focus=person)  # one side only: a smaller swing keeps it facing you
-
-
-def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
-    if not facts.face3d:
-        _absent(panel, "NO FACE IN VIEW")
-        return
-    w, h = size
-    surface = hud._ease("face", np.array(facts.face3d) * (w, h, w))[:468]  # the mesh: the irises are not in it
-    _scene(panel, [(surface, _FACE_EDGES, _FACE_SURFACE, accent, 1.3, None)], turn)
-
-
-def _hands3d(hud, panel, facts, turn, accent, ink, hands, size):
-    shown = [(track_id, points) for track_id, points in facts.hands3d if track_id in hands]
-    if not shown:
-        _absent(panel, "NO HANDS IN VIEW")
-        return
-    sides = dict(facts.handedness)
-    template = body_template.template()
-    vertices, edges, triangles, bones, weights = template.hand
-    meshes = []
-    for i, (track_id, points) in enumerate(shown):
-        image, owns = hands[track_id]
-        live = np.array(points, float)
-        live[:, 0] *= body_template.mirror_sign((image[INDEX_MCP].x, 0), (image[PINKY_MCP].x, 0), live[INDEX_MCP],
-                                                live[PINKY_MCP])
-        live = hud._ease(f"hand {track_id}", live)
-        # The template's hand has a right hand's shape in this frame (the mirrored picture), so a hand the
-        # model calls left takes its mirror image: checked by which side of the palm the fingers curl to.
-        flip = sides.get(track_id) == "Left"
-        rest = body_template.mirrored(template.hand_rest) if flip else template.hand_rest
-        surface = body_template.mirrored(vertices) if flip else vertices
-        transforms = body_template.pose_hand(live, rest)
-        placed = body_template.skin(surface, bones, weights, transforms)
-        meshes.append((placed + ((i - (len(shown) - 1) / 2) * 0.16, 0.0, 0.0), edges, triangles,
-                       accent if owns else ink, 1.0, None))
-    _scene(panel, meshes, turn)
+    return _GRID * half + centre, _GRID_EDGES, (), DIM, 0.5
 
 
 # The measured sizes beside the figure, in centimetres.
@@ -837,7 +677,7 @@ _BELOW = {"elbow": ("wrist", "index", "pinky", "hand_end"), "wrist": ("index", "
           "knee": ("ankle", "foot_index"), "ankle": ("foot_index",)}
 
 
-def _mannequin(hud, panel, facts, turn, accent, ink, hands, size):
+def _mannequin(hud, panel, facts, turn, accent):
     """The template standing, at the named person's measured sizes, with its dimensions drawn."""
     sizes = dict(facts.mannequin or ())
     if "shoulder_width_m" not in sizes or "torso_m" not in sizes:
@@ -847,9 +687,11 @@ def _mannequin(hud, panel, facts, turn, accent, ink, hands, size):
     if hud._measured[0] != key:  # the figure stands still: made once for each set of sizes
         template = body_template.template()
         joints = _measured_joints(sizes, template.rest)
-        body = _posed_body({name: point for name, point in joints.items() if not name.endswith("hand_end")},
-                           template, accent)
-        hud._measured = (key, joints, body[:5] + (None,))  # seen or not, every size here was measured
+        vertices, edges, triangles, bones, weights = template.body
+        transforms = body_template.pose_body({name: point for name, point in joints.items()
+                                              if not name.endswith("hand_end")}, template.rest)
+        body = (body_template.skin(vertices, bones, weights, transforms), edges, triangles, accent, 1.0)
+        hud._measured = (key, joints, body)
     _, joints, body = hud._measured
     placed = body[0]
     h, w = panel.shape[:2]
@@ -884,16 +726,6 @@ def _dimension(panel, gpu, a, b, away, words, top=30):
     middle = ((qa[0] + qb[0]) // 2, (qa[1] + qb[1]) // 2)
     _box(panel, middle[0] - 13, middle[1] - 8, 26, 14, INK, 0.8)
     text(panel, words, (middle[0], middle[1] + 4), WHITE, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER, font=MONO)
-
-
-# (layer, title, footnote, column, drawing)
-_VIEWS = (
-    ("depth3d", "3D SCAN", "YOUR CAMERA PICTURE IN DEPTH / RELATIVE, ONE SIDE", 0, _scan3d),
-    ("skeleton3d", "3D BODY", "TEMPLATE POSED BY YOUR JOINTS / DEPTH ESTIMATED", 0, _body3d),
-    ("mannequin", "MEASURED BODY", "TEMPLATE AT YOUR MEASURED SIZES", 0, _mannequin),
-    ("face3d", "3D FACE", "YOUR FACE MESH / 468 POINTS / DEPTH ESTIMATED", 1, _face3d),
-    ("hands3d", "3D HANDS", "TEMPLATE POSED BY 21 POINTS A HAND", 1, _hands3d),
-)
 
 
 # --- drawing pieces --------------------------------------------------------------------

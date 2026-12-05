@@ -29,13 +29,8 @@ class Words(unittest.TestCase):
             ("switch to minimal view", "preset:minimal"),
             ("minimal mode", "preset:minimal"),
             ("standard", "preset:standard"),
-            ("show my skeleton in 3d", "show:skeleton3d"),
-            ("show the three d face", "show:face3d"),
-            ("hide the 3d hands", "hide:hands3d"),
             ("turn on the mannequin", "show:mannequin"),
             ("model view", "preset:model"),
-            ("show me the 3d scan", "show:depth3d"),
-            ("depth mode", "show:depth3d"),
             ("hologram mode", "preset:hologram"),
             ("surveillance mode", "show:surveillance"),
         ):
@@ -63,7 +58,7 @@ class Words(unittest.TestCase):
         self.assertEqual(describe("hide:hands"), "Hands off, sir.")
         self.assertEqual(describe("preset:minimal"), "Minimal view, sir.")
         self.assertEqual(describe("hide:all"), "Nothing extra on screen, sir.")
-        self.assertEqual(describe("show:skeleton3d"), "3D skeleton on, sir.")
+        self.assertEqual(describe("show:mannequin"), "Measured body on, sir.")
 
     def test_every_display_label_is_one_the_model_may_use_and_maps_to_a_request(self):
         for label in model_labels():
@@ -143,7 +138,7 @@ class InTheApp(unittest.TestCase):
 
             run_v0(script((8, hand(**OPEN))), argv=["--vertical", "combined", "--ruby-session", bridge], hud=True,
                    keys={1: send("hide:face", 7), 3: send("hide:face", 8), 5: send("preset:minimal", 9),
-                         6: send("preset:model", 10)})  # the 3D views, drawn from frames with no body or face
+                         6: send("preset:model", 10)})  # the measured body, with nobody named
             replies = Path(bridge, "replies").read_text(encoding="utf-8")
         self.assertIn('"say": "Face off, sir."', replies)
         self.assertIn('"say": "It\'s already like that, sir."', replies)

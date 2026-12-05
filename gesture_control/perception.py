@@ -21,7 +21,6 @@ from gesture_control.signals import (
 
 # Indices into MediaPipe's 21 hand landmarks.
 WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP = 0, 4, 5, 8, 9, 12
-PINKY_MCP = 17
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
     (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),
@@ -47,17 +46,6 @@ _AT = {index: position for position, index in enumerate(FACE_MESH_POINTS)}
 FACE_OUTLINES = tuple((_AT[c.start], _AT[c.end]) for group in _FACE_GROUPS for c in group)
 
 
-def _triangles(edges):
-    """The triangles of a mesh given as its edges: each three points joined to one another."""
-    near = {}
-    for c in edges:
-        near.setdefault(c.start, set()).add(c.end)
-        near.setdefault(c.end, set()).add(c.start)
-    return tuple(sorted({tuple(sorted((a, b, c))) for a in near for b in near[a] for c in near[a] & near[b]}))
-
-
-# The face's surface as triangles of all 478 points, for the HUD's 3D face only (FaceLandmarker.surface).
-FACE_TRIANGLES = _triangles(vision.FaceLandmarksConnections.FACE_LANDMARKS_TESSELATION)
 # Positions in face_mesh of the points the face measurements use, by MediaPipe's mesh numbers.
 # MediaPipe's "left" is the person's own left.
 MESH = {name: _AT[index] for name, index in {
@@ -171,9 +159,6 @@ class FaceLandmarker:
             output_facial_transformation_matrixes=True,
         ))
         self._last_ms = 0
-        # (stamp ns, all 478 points as (x, y, z)) of the newest face, or None: drawn by the HUD's 3D
-        # face and nothing else. Not part of HeadObservation, so it is never recorded.
-        self.surface = None
 
     def detect(self, frame_bgr, stamp):
         """The head in a BGR frame captured at `stamp` seconds. `valid` is False when no face was found."""
@@ -181,10 +166,8 @@ class FaceLandmarker:
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         result = self._landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
         if not result.face_landmarks or not len(result.facial_transformation_matrixes):
-            self.surface = None
             return HeadObservation(to_ns(stamp), None, None, False)
         face = result.face_landmarks[0]
-        self.surface = (to_ns(stamp), tuple((point.x, point.y, point.z) for point in face))
         matrix = result.facial_transformation_matrixes[0]
         scores = None
         if result.face_blendshapes:

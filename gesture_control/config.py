@@ -218,11 +218,6 @@ POSTURE_HEAD_LOW_WIDTHS = 0.32
 # 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
 # about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.
 BODY_INTERVAL_S = 0.06
-# The HUD's 3D scan (depth.py): a display, so it gives way to the hands. On two cores the depth
-# model takes about 50 ms at 196 rows (5 December 2026); every 0.15 s is a third of those cores.
-DEPTH_INTERVAL_S = 0.15
-DEPTH_ROWS = 196
-DEPTH_THREADS = 2
 # How far the head must turn from facing the camera before it counts as fully turned away.
 # facing_screen_confidence falls in a straight line from 1 (straight on) to 0 (at these
 # angles). Starting values: no head recording exists yet to tune them on.

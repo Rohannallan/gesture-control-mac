@@ -1,12 +1,10 @@
-"""The HUD's 3D views drawn on the graphics card: glowing wireframes over a faint surface.
+"""The HUD's measured body drawn on the graphics card: a glowing wireframe over a faint surface.
 
 An offscreen OpenGL context renders a panel's scene to a picture, which the HUD lays over its
 panel. Display only: nothing here reads the camera or reaches the cursor. The context is made
-the first time a 3D view is drawn, on the thread that draws the preview, and used only there.
+the first time the figure is drawn, on the thread that draws the preview, and used only there.
 
-A scene is a list of meshes: (vertices n x 3, edges m x 2, triangles k x 3, colour, brightness,
-shade), `shade` being each vertex's own brightness (n) or None for all alike. An edge (i, i) or a
-triangle (i, i, i) draws nothing: a mesh that changes shape keeps its size by leaving such gaps.
+A scene is a list of meshes: (vertices n x 3, edges m x 2, triangles k x 3, colour, brightness).
 Coordinates are the HUD's: x right, y down, z away from the camera.
 """
 
@@ -21,13 +19,10 @@ _VERTEX = """
 uniform mat4 view;
 uniform mat4 projection;
 in vec3 position;
-in float shade;
 out float depth;
-out float lit;
 void main() {
     vec4 seen = view * vec4(position, 1.0);
     depth = -seen.z;
-    lit = shade;
     gl_Position = projection * seen;
 }
 """
@@ -37,11 +32,10 @@ uniform vec3 colour;
 uniform float brightness;
 uniform vec2 near_far;
 in float depth;
-in float lit;
 out vec4 result;
 void main() {
     float fade = 1.0 - 0.75 * clamp((depth - near_far.x) / max(near_far.y - near_far.x, 1e-6), 0.0, 1.0);
-    result = vec4(colour * brightness * lit * fade, 1.0);
+    result = vec4(colour * brightness * fade, 1.0);
 }
 """
 _FOV = np.radians(28)
@@ -80,22 +74,18 @@ class Renderer:
         self._meshes = {}  # (vertex, edge, triangle counts) -> its buffers and arrays on the card
         self._last = None  # (view, projection, size) of the last picture, for place()
 
-    def draw(self, size, meshes, turn, tilt=np.radians(12), glow=0.9, focus=None):
-        """The meshes seen from the front, turned by `turn` about the vertical, as a BGR picture of `size`.
-
-        The view is fitted to `focus`, points that should stay in sight (all the meshes' when None):
-        a figure framed by its own steady parts does not drift as its arms move.
-        """
+    def draw(self, size, meshes, turn, tilt=np.radians(12), glow=0.9):
+        """The meshes seen from the front, turned by `turn` about the vertical, as a BGR picture of `size`."""
         w, h = size
         target = self._target(w * _SUPERSAMPLE, h * _SUPERSAMPLE)
         target.use()
         target.clear(0.0, 0.0, 0.0, 1.0, depth=1.0)
-        points = np.concatenate([mesh[0] for mesh in meshes]) if focus is None else np.asarray(focus, float)
+        points = np.concatenate([mesh[0] for mesh in meshes])
         centre = (points.min(axis=0) + points.max(axis=0)) / 2
         offset = points - centre
         around = max(np.hypot(offset[:, 0], offset[:, 2]).max(), 1e-6)  # its reach as it turns
         tall = max(np.abs(offset[:, 1]).max(), 1e-6)
-        radius = max(np.linalg.norm(np.concatenate([mesh[0] for mesh in meshes]) - centre, axis=1).max(), 1e-6)
+        radius = max(np.linalg.norm(offset, axis=1).max(), 1e-6)
         aspect = w / h
         across = 2 * np.arctan(np.tan(_FOV / 2) * aspect)
         distance = max(tall / np.tan(_FOV / 2), around / np.tan(across / 2)) * 1.08 + around
@@ -106,8 +96,8 @@ class Renderer:
         self._program["projection"].write(projection.T.astype("f4").tobytes())
         self._program["near_far"].value = (distance - radius, distance + radius)
         ctx = self._ctx
-        for vertices, edges, triangles, colour, brightness, shade in meshes:
-            lines, surface = self._upload(vertices, edges, triangles, shade)
+        for vertices, edges, triangles, colour, brightness in meshes:
+            lines, surface = self._upload(vertices, edges, triangles)
             self._program["colour"].value = tuple(c / 255 for c in colour[::-1])  # BGR in, RGB on the card
             if surface is not None:  # the surface: faint, and hiding the far side's lines
                 ctx.enable(moderngl.DEPTH_TEST)
@@ -134,23 +124,21 @@ class Renderer:
         ndc = clip[:, :2] / clip[:, 3:4]
         return np.stack(((ndc[:, 0] + 1) / 2 * w, (1 - ndc[:, 1]) / 2 * h), 1)
 
-    def _upload(self, vertices, edges, triangles, shade):
+    def _upload(self, vertices, edges, triangles):
         """(lines, surface or None) to render, the mesh written into buffers kept for its size."""
         key = (len(vertices), len(edges), len(triangles))
         if key not in self._meshes:
             if len(self._meshes) > 32:  # meshes no longer drawn
                 self._release()
             positions = self._ctx.buffer(reserve=len(vertices) * 12)
-            shades = self._ctx.buffer(reserve=len(vertices) * 4)
-            layout = [(positions, "3f", "position"), (shades, "1f", "shade")]
+            layout = [(positions, "3f", "position")]
             sides = self._ctx.buffer(reserve=len(edges) * 8)
             faces = self._ctx.buffer(reserve=len(triangles) * 12) if len(triangles) else None
             lines = self._ctx.vertex_array(self._program, layout, index_buffer=sides)
             surface = self._ctx.vertex_array(self._program, layout, index_buffer=faces) if faces else None
-            self._meshes[key] = (lines, surface, positions, shades, sides, faces)
-        lines, surface, positions, shades, sides, faces = self._meshes[key]
+            self._meshes[key] = (lines, surface, positions, sides, faces)
+        lines, surface, positions, sides, faces = self._meshes[key]
         positions.write(np.asarray(vertices, "f4").tobytes())
-        shades.write((np.ones(len(vertices)) if shade is None else np.asarray(shade)).astype("f4").tobytes())
         sides.write(np.asarray(edges, "i4").tobytes())
         if faces is not None:
             faces.write(np.asarray(triangles, "i4").tobytes())
