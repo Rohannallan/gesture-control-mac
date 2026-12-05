@@ -110,6 +110,31 @@ class SpokenReply:
     label: str = "NONE"
 
 
+# What he calls each camera. Whisper writes Kreo as Creo or Krio too. "the" is optional.
+_CAMERA_NAMES = {"kreo": ("kreo", "creo", "krio", "kreo webcam", "kreo camera", "creo camera", "webcam",
+                          "external camera", "usb camera"),
+                 "mac": ("mac camera", "mac s camera", "macbook camera", "built in camera", "laptop camera", "mac",
+                         "mac s own camera", "mac own camera")}
+# "who do you see through the webcam", "what can you see from the mac camera", "look through the kreo".
+_THROUGH = re.compile(r"^(?P<ask>.+?) (?:through|from|with|on|using|via|in front of|in) (?:the )?(?P<name>"
+                      + "|".join(sorted({re.escape(name) for names in _CAMERA_NAMES.values() for name in names},
+                                        key=len, reverse=True))
+                      + r")(?: (?:and )?(?:tell me )?(?:who is there|who s there|who you see))?$")
+_LOOKS = {"look", "have a look", "take a look", "who is there", "who s there", "who is", "who s"}
+
+
+def camera_look(phrase):
+    """(WHO or SEE, the camera) for a question about what one named camera sees, or None."""
+    match = _THROUGH.match(phrase)
+    if match is None:
+        return None
+    ask = match["ask"].removeprefix("look ").strip() if match["ask"].startswith("look ") else match["ask"]
+    command = Command.WHO if match["ask"] in _LOOKS or ask in _LOOKS else _known_command(ask)
+    if command not in (Command.WHO, Command.SEE):
+        return None
+    return command, next(choice for choice, names in _CAMERA_NAMES.items() if match["name"] in names)
+
+
 def _phrases():
     phrases = {}
     for target in ("gesture control", "the gesture control", "gesture layer"):
@@ -209,11 +234,7 @@ def _phrases():
         phrases[phrase] = Command.THEME_OFF
     for phrase in ("bye bye", "goodbye", "good bye", "good by", "by by", "bye by", "bye", "go to sleep"):
         phrases[phrase] = Command.SLEEP
-    # Whisper writes Kreo as Creo or Krio too. "the" is optional (_known_command).
-    names = {Command.CAMERA_KREO: ("kreo", "creo", "krio", "kreo webcam", "kreo camera", "creo camera", "webcam",
-                                   "external camera", "usb camera"),
-             Command.CAMERA_MAC: ("mac camera", "mac s camera", "macbook camera", "built in camera",
-                                  "laptop camera", "mac", "mac s own camera", "mac own camera")}
+    names = {Command.CAMERA_KREO: _CAMERA_NAMES["kreo"], Command.CAMERA_MAC: _CAMERA_NAMES["mac"]}
     for command, cameras in names.items():
         for name in cameras:
             for form in ("use {}", "switch to {}", "change to {}", "move to {}", "go to {}", "use {} for gesture control",
@@ -860,11 +881,11 @@ class RubyListener:
         self._renderer.shutdown(wait=False, cancel_futures=True)
         self.theme.close(datetime.now().astimezone())
 
-    def wait_for_start(self, recordings_dir=None, *, announce=False, person=None, owner=""):
+    def wait_for_start(self, recordings_dir=None, *, announce=False, person=None, owner="", look=None):
         """Wait with the camera closed. True starts GestureLayer directly in two-hand mode.
 
         `person` is who the wake look saw (face_id.Person), or None when Ruby could not look.
-        `owner` is whose theme it is.
+        `owner` is whose theme it is. `look(camera)` gives the words for a look through that camera.
         """
         while not self._ready.wait(0.1):
             pass
@@ -898,6 +919,11 @@ class RubyListener:
             if command == Command.SLEEP:
                 self.dismiss()
                 raise RubyAsleep()
+            if command is Command.WHO and request and request.argument and look is not None:
+                # A camera named: she opens it for one look, as at wake-up, and closes it again.
+                words = look(request.argument)
+                self.action_result(request.turn, "applied", words, self.gesture_status())
+                continue
             if command in _CAMERA_ONLY:
                 if request:
                     self.action_result(request.turn, "blocked", _NEEDS_CAMERA, self.gesture_status())
@@ -1432,6 +1458,8 @@ class RubyListener:
                 return None
             if (name := face_name(phrase)) is not None:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
+            if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
+                return CommandRequest(asked[0], self._turn, argument=asked[1])
             command = exact or (_known_command(phrase) if _known_command(phrase) is Command.STOP else None)
             if command is None and lesson is not None and not quoted:
                 command = lesson.aliases.get(phrase)

@@ -31,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from time import monotonic
 from datetime import datetime
 from pathlib import Path
@@ -59,7 +60,7 @@ from gesture_control.face_signs import describe as describe_face
 from gesture_control.health_profile import KeychainHealth, OnFile, open_form
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
-from gesture_control.body import LatestModel
+from gesture_control.body import LatestModel, OneReading
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.hud import Hud, HudFacts, placed, reading, side_by_side
@@ -447,6 +448,16 @@ def wake_look(camera=DEFAULT_CAMERA, owner=""):
     return person, None
 
 
+def idle_look(camera, owner=""):
+    """Ruby's answer, with nothing running, to "who do you see through the webcam": a wake look
+    through that camera, opened and closed again."""
+    person, warning = wake_look(camera, owner)
+    if person is None:
+        return warning or who_reply(None)
+    words = f"Through {spoken(camera)}, {who_reply(person)}"
+    return f"{words} {warning}" if warning else words
+
+
 def run_ruby(args, base_name):
     previous_handlers = {sig: signal.signal(sig, _stop) for sig in STOP_SIGNALS}
     try:
@@ -463,7 +474,8 @@ def run_ruby(args, base_name):
             if warning:
                 ruby.speak(warning)
             while True:
-                two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce, person=person, owner=owner)
+                two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce, person=person, owner=owner,
+                                               look=lambda camera: idle_look(camera, owner))
                 announce = False
                 if not isinstance(two_hand, bool):
                     two_hand = False
@@ -616,6 +628,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     person = None  # who is in view, from face identity; None when it is off
     asked_who = None  # (request, when) while "who do you see" waits for a fresh look
     asked_what = None  # (request, command, when, the look before) while "what am I holding" waits for a fresh look
+    # (request, WHO or SEE, [(camera, its look, offered frames by step)]) while "who do you see
+    # through the webcam" waits: one look per camera, each with its own tracker.
+    asked_look = None
 
     def current_state():
         nonlocal revision, control_state
@@ -700,7 +715,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def shortcuts():
         """Apply pending controls and return True if Ruby asked to stop the session."""
-        nonlocal tracked_stop, asked_who, asked_what
+        nonlocal tracked_stop, asked_who, asked_what, asked_look
         if hotkey is not None and vertical not in CURSOR_STILL:
             for _ in range(hotkey.pressed()):
                 toggle("control")
@@ -765,12 +780,27 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             elif command is Command.LAB_OFF:
                 outcome, text = "already_set", "The lab isn't open, sir."
             elif command is Command.WHO:
+                target = request.argument if request else None
                 if face_identity is None or face_identity.error is not None or person is None:
                     outcome, text = "applied", who_reply(None if face_identity is None else person)
-                else:  # answered from a fresh look in step(), not from the remembered name
+                elif target is None and watcher is None:  # answered from a fresh look in step()
                     face_identity.ask()
                     asked_who = (request, time.perf_counter())
                     continue
+                else:  # a camera named, or both cameras on: a look through each, answered in step()
+                    outcome, text, looks = start_looks(command, target)
+                    if looks:
+                        asked_look = (request, command, looks)
+                        continue
+            elif command is Command.SEE and request and request.argument \
+                    and request.argument != looking_through():
+                if objects_tracker is None or objects_tracker.error is not None:
+                    outcome, text = "blocked", "I can't look at things right now: the object model isn't running."
+                else:
+                    outcome, text, looks = start_looks(command, request.argument)
+                    if looks:
+                        asked_look = (request, command, looks)
+                        continue
             elif command in (Command.HOLDING, Command.SEE):
                 if objects_tracker is None or objects_tracker.error is not None:
                     outcome, text = "blocked", "I can't look at things right now: the object model isn't running."
@@ -945,6 +975,42 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             watcher.close()
             watcher, watch_raw, watch_result = None, None, None
 
+    def is_open(choice):
+        return choice == camera_choice or (watcher is not None and choice == watcher.choice)
+
+    def start_looks(command, target):
+        """(outcome, words, looks) for "who" or "what do you see" through `target`, or through each
+        camera in combined mode. An open camera's look is offered its frames by step(); a closed
+        one is opened by the look itself, for a moment, as the wake look does."""
+        asked = [target] if target else [camera_choice, watcher.choice]
+        there = present()
+        for choice in asked:
+            if choice not in there:
+                return "blocked", missing_words(choice, there), None
+        looks = []
+        for choice in asked:
+            opened = is_open(choice)
+            if command is Command.WHO:
+                looks.append((choice, face_identity.one_look(None if opened else choice), opened))
+            else:
+                looks.append((choice, OneReading(ObjectDetector(OBJECT_MODEL_PATH), camera=None if opened else choice),
+                              opened))
+        return "applied", "", looks
+
+    def look_words(command, choice, one, seen):
+        """One camera's answer. `seen`: that camera's record this frame, or None for a closed one."""
+        through = f"Through {spoken(choice)}, "
+        if one.error is not None:
+            return f"I couldn't look through {spoken(choice)}, sir. {str(one.error).splitlines()[0]}"
+        if command is Command.WHO:
+            answer = one.person
+            if answer.state == "no_face" and seen is not None and body_in_view(seen):
+                answer = Person(PERSON_ID, "body_only")
+            return through + who_reply(answer)
+        if one.result is None:
+            return f"I couldn't get a clear picture through {spoken(choice)}, sir."
+        return through + seen_reply(surroundings(types.SimpleNamespace(objects=one.result, hands=())))
+
     def set_both(on):
         """Ruby's "use both cameras" and "use one camera", and the b key. (outcome, what Ruby says)."""
         if on == (watcher is not None):
@@ -1048,7 +1114,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
         nonlocal visible_hands, camera_active, person, asked_who, asked_what
-        nonlocal watch_raw, watch_result, watched_seq, watch_recorder
+        nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -1128,6 +1194,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         # record, or in combined mode the watching camera's newest one. `fresh` says it is new, so
         # what keeps state advances once per watching frame, at the rate it was tuned at.
         seen_raw, seen_result, seen_frame, fresh, split = raw, result, frame, True, None
+        control_frame = frame
         if watcher is not None and watcher.error is not None:
             print(f"Watching stopped: {watcher.error!r}", flush=True)
             failed = watcher.choice
@@ -1147,6 +1214,32 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if watch_raw is not None:
                 seen_raw, seen_result, seen_frame = watch_raw, watch_result, reading_.frame
                 frame, split = side_by_side(frame, reading_.small)
+        if asked_look is not None:
+            request, command, looks = asked_look
+            moment = to_seconds(last_ns)
+            records = {camera_choice: raw}
+            if watcher is not None and watch_raw is not None:
+                records[watcher.choice] = watch_raw
+            words = []
+            for choice, one, offered in looks:
+                if offered and not is_open(choice):
+                    words.append(f"I stopped looking through {spoken(choice)}, sir: the cameras changed.")
+                    continue
+                if offered and choice == camera_choice:
+                    one.offer(control_frame, moment)
+                elif offered and fresh and watcher is not None and choice == watcher.choice:
+                    one.offer(seen_frame, moment)
+                if one.done:
+                    words.append(look_words(command, choice, one, records.get(choice)))
+            if len(words) == len(looks):
+                asked_look = None
+                text = " ".join(words)
+                print(text, flush=True)
+                if ruby is not None:
+                    if request is not None:
+                        ruby.reply_action(request, "applied", text, current_state())
+                    else:
+                        ruby.reply(text)
         if asked_what is not None:
             request, command, asked_at, before = asked_what
             waited = time.perf_counter() - asked_at

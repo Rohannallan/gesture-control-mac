@@ -143,8 +143,14 @@ Each phase gets its own commit and tests.
      processed 59.2 frames a second alone and 55.9 with the Mac's camera watching; the hand model
      took 5.3 ms (p95 8.6) alone and 6.8 ms (p95 12.0) with both. Not yet measured: heat over a
      long session.
-   - Not built: looking through a named camera ("who do you see through the webcam?"). In
-     combined mode Ruby's face checks are the watching camera's.
+   - Looking through a named camera (built 6 December 2026, at the owner's request): "who do you
+     see through the webcam?", "what do you see from the Mac camera?". A camera that is open is
+     looked at in its own pictures; a closed one is opened for one look, as at wake-up, and
+     closed again; with nothing running Ruby does the same. "Who do you see?" in combined mode
+     answers for each camera. Each look has its own tracker: two cameras naming two people are
+     two people (tested). Live, through the closed Kreo: named in 2.0 s; the object look 1.9 s.
+   - The owner, 6 December 2026: pinch and scroll are fine with both cameras on, and better on
+     the Kreo.
 
    Measured: cursor frames and hand-model time with both running (a simulated second stream kept
    the cursor at 30 frames a second at about 0.9 of one core), and heat on the fanless Air over a

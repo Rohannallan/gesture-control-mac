@@ -30,6 +30,10 @@ CAMERA_POLL_S = 2.0
 # WATCH_MODEL_SIZE: their models shrink every picture to a few hundred pixels anyway, and the
 # shrinking costs less on the full frame than converting it for each model.
 WATCH_MODE = (1920, 1080, 30)
+# "What do you see through the webcam?" with that camera closed: it is opened, read for this long
+# so its exposure settles (the Mac's camera sends its first picture 0.9 s after opening, the Kreo
+# 0.2 s), and the last picture is looked at.
+LOOK_SETTLE_S = 1.5
 WATCH_MODEL_SIZE = (960, 540)
 # The camera delivers a frame every 33 ms. If none arrives for CAMERA_STALL_S the wait is
 # treated as a frame with no hand, and again every CAMERA_STALL_S after that, so a held drag

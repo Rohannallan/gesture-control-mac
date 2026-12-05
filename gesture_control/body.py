@@ -1,4 +1,5 @@
-"""Slower models beside the control loop, never in it: the pose model, and the object detector.
+"""Slower models beside the control loop, never in it: the pose model, and the object detector;
+and one-off readings of a model on one camera (OneReading).
 
 Each runs on its own thread, on the newest frame it is offered, at most once per interval. The
 camera loop offers a frame and reads the latest result; neither call waits. A slow or failed
@@ -8,7 +9,8 @@ model does not move the cursor and does not stop the hands.
 import threading
 import time
 
-from gesture_control.config import BODY_INTERVAL_S
+from gesture_control.capture import CameraUnavailable, open_camera
+from gesture_control.config import BODY_INTERVAL_S, LOOK_SETTLE_S
 
 
 class LatestModel:
@@ -60,3 +62,78 @@ class LatestModel:
                 self._result = (None, None)
                 return
             self._result = (observation, (time.perf_counter() - started) * 1000)
+
+
+class OneReading:
+    """One reading of a model on one camera, beside the loop: "what do you see through the webcam?".
+
+    The loop offers frames of a camera already open, and the first is read; or, given `camera`, a
+    closed camera is opened, read for LOOK_SETTLE_S so its exposure settles, and closed again.
+    `result` is the model's observation once `done`; `error` says why there is none.
+    """
+
+    def __init__(self, landmarker, *, camera=None, inline=False):
+        self.result = self.error = None
+        self.done = False
+        self._landmarker, self._inline = landmarker, inline
+        self._cond = threading.Condition()
+        self._job = None
+        self._taken = False
+        if camera is not None:
+            if inline:
+                self._open(camera)
+            else:
+                threading.Thread(target=self._open, args=(camera,), name="one-reading", daemon=True).start()
+        elif not inline:
+            threading.Thread(target=self._loop, name="one-reading", daemon=True).start()
+
+    def offer(self, frame, now):
+        """A frame of the open camera, taken at `now` seconds. Only the first is read."""
+        with self._cond:
+            if self._taken:
+                return
+            self._taken = True
+            if not self._inline:
+                self._job = (frame.copy(), now)
+                self._cond.notify()
+                return
+        self._read(frame, now)
+
+    def _loop(self):
+        with self._cond:
+            self._cond.wait_for(lambda: self._job is not None)
+            frame, now = self._job
+        self._read(frame, now)
+
+    def _open(self, camera):
+        try:
+            cap = open_camera(camera)
+        except CameraUnavailable as error:
+            self.error = error
+            self._finish()
+            return
+        frame = None
+        try:
+            opened = time.monotonic()
+            while time.monotonic() - opened < LOOK_SETTLE_S:
+                ok, picture = cap.read()
+                if ok:
+                    frame = picture
+        finally:
+            cap.release()
+        if frame is None:
+            self.error = CameraUnavailable("No picture arrived.")
+            self._finish()
+            return
+        self._read(frame, time.perf_counter())
+
+    def _read(self, frame, now):
+        try:
+            self.result = self._landmarker.detect(frame, now)
+        except Exception as error:  # a model failure is this answer's, said; it never stops the session
+            self.error = error
+        self._finish()
+
+    def _finish(self):
+        self._landmarker.close()
+        self.done = True

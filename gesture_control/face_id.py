@@ -26,7 +26,7 @@ from gesture_control.config import (
     ENROL_INTERVAL_S, ENROL_LOOKS, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
     DEFAULT_CAMERA, IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S, WAKE_LOOK_S,
 )
-from gesture_control.capture import open_camera
+from gesture_control.capture import CameraUnavailable, open_camera
 
 KEYCHAIN_SERVICE = "GestureLayer Faces"
 _INDEX = "_index"  # the Keychain account that lists the enrolled names
@@ -103,18 +103,24 @@ def identify(frames, enrolled, read):
     """
     tracker = IdentityTracker()
     for now, frame in frames:
-        print_, faces = read(frame)
-        tracker.face(now, faces > 0)
-        if tracker.person.state == "no_face":
-            continue
-        tracker.started(now)
-        tracker.checked(*(_matched(print_, enrolled) if print_ is not None else (None, None)))
-        if tracker.person.state == "named":
+        if _check(tracker, now, frame, enrolled, read):
             return tracker.person
     return tracker.person
 
 
-def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=None, camera=DEFAULT_CAMERA):
+def _check(tracker, now, frame, enrolled, read):
+    """One check of `frame` for identify and OneLook. True once a name is confirmed."""
+    print_, faces = read(frame)
+    tracker.face(now, faces > 0)
+    if tracker.person.state == "no_face":
+        return False
+    tracker.started(now)
+    tracker.checked(*(_matched(print_, enrolled) if print_ is not None else (None, None)))
+    return tracker.person.state == "named"
+
+
+def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=None, camera=DEFAULT_CAMERA,
+         read=None):
     """Open the camera, see who is there, and close it again. At most `timeout` once it is open.
 
     `body(frame)`, when given, reads the last frame for a body if no face was seen: it returns
@@ -122,6 +128,7 @@ def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=Non
     body_only: someone is there, and nobody is named from it.
     `camera` is which of CAMERAS to look through. Raises CameraUnavailable when it cannot be opened.
     """
+    read = read or faceprint  # `read`: a stand-in for faceprint, as OneLook passes its own
     cap = open_camera(camera)
     last = []
     try:
@@ -134,7 +141,7 @@ def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=Non
                     last[:] = [frame]
                     yield now, frame
 
-        person = identify(frames(), enrolled, lambda frame: faceprint(frame, detector_path, recognizer_path))
+        person = identify(frames(), enrolled, lambda frame: read(frame, detector_path, recognizer_path))
     finally:
         cap.release()
     if person.state == "no_face" and body is not None and last:
@@ -142,6 +149,76 @@ def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=Non
         if seen:
             return Person(PERSON_ID, "body_only", posture=posture)
     return person
+
+
+class OneLook:
+    """One look through one camera, for "who do you see through the webcam?", beside the loop.
+
+    Either the camera loop offers the frames of a camera already open, or, given `camera`, the
+    look opens that closed camera itself and closes it again, as the wake look does. Each look has
+    its own tracker: one camera's checks never count towards another's (AGENTS.md, two cameras).
+    `person` is None until the look is done; `error` is the CameraUnavailable that stopped it.
+    """
+
+    def __init__(self, enrolled, read, timeout=WAKE_LOOK_S, *, camera=None, inline=False):
+        self.person = None
+        self.error = None
+        self._enrolled, self._read, self._timeout, self._inline = enrolled, read, timeout, inline
+        self._tracker = IdentityTracker()
+        self._until = None
+        self._cond = threading.Condition()
+        self._job = None
+        if camera is not None:
+            if inline:
+                self._open(camera)
+            else:
+                threading.Thread(target=self._open, args=(camera,), name="one-look", daemon=True).start()
+        elif not inline:
+            threading.Thread(target=self._loop, name="one-look", daemon=True).start()
+
+    @property
+    def done(self):
+        return self.person is not None
+
+    def offer(self, frame, now):
+        """A frame of the open camera, at session time `now`. Copied only when the last is checked."""
+        with self._cond:
+            if self.person is not None:
+                return
+            if self._until is None:
+                self._until = now + self._timeout
+            if now >= self._until:
+                self.person = self._tracker.person  # time is up: what is known, never a guess
+                self._cond.notify()
+                return
+            if self._inline:
+                if _check(self._tracker, now, frame, self._enrolled, self._read):
+                    self.person = self._tracker.person
+            elif self._job is None:
+                self._job = (now, frame.copy())
+                self._cond.notify()
+
+    def _loop(self):
+        while True:
+            with self._cond:
+                self._cond.wait_for(lambda: self._job is not None or self.person is not None)
+                if self.person is not None:
+                    return
+                (now, frame), self._job = self._job, None
+            named = _check(self._tracker, now, frame, self._enrolled, self._read)
+            with self._cond:
+                if named and self.person is None:
+                    self.person = self._tracker.person
+
+    def _open(self, camera):
+        try:
+            person = look(self._enrolled, None, None, self._timeout, camera=camera,
+                          read=lambda frame, *models: self._read(frame))
+        except CameraUnavailable as error:
+            self.error = error
+            person = NOBODY
+        with self._cond:
+            self.person = person
 
 
 class IdentityTracker:
@@ -313,6 +390,12 @@ class LatestIdentity:
                 return False
             self._enrolment = _Enrolment(name, now, [])
             return True
+
+    def one_look(self, camera=None):
+        """A OneLook with these faceprints and this face model: offered frames, or `camera` opened."""
+        with self._cond:
+            enrolled = dict(self._enrolled)
+        return OneLook(enrolled, lambda frame: self._read(frame, *self._paths), camera=camera, inline=self._inline)
 
     def names(self):
         """Everyone enrolled."""

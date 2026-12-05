@@ -119,6 +119,9 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
   body, face and surroundings at 1080p, and the medical layer reads it. The preview shows both
   pictures side by side. Asking Ruby to give the other camera gesture control swaps their jobs.
   It costs the cursor about 1.5 ms a frame (measured on the Kreo at 60 frames a second).
+- **Looking through one camera.** "Ruby, who do you see through the webcam?" or "what do you see
+  from the Mac camera?". A camera not in use is opened for a moment and closed again, even with
+  nothing running. With both cameras on, "who do you see?" answers for each camera.
 - **Your face on each camera.** Ruby notes which camera each "remember my face" was learnt
   through. If yours was never learnt through the camera in use, she says so and asks you to face
   it and say "remember my face".

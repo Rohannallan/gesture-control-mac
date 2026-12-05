@@ -207,6 +207,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             self.name = device.localizedName()
             run.opened.append(choice)
 
+        def read(self, timeout=1.0):  # a camera opened for one look (face_id.look) reads its own pictures
+            return True, image.copy()
+
         def release(self):
             pass
 
