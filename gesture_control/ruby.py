@@ -110,7 +110,7 @@ def _phrases():
                    "activate the medical layer", "open the medical layer"):
         phrases[phrase] = Command.MEDICAL
     for target in ("the lab", "the labs", "lab", "labs"):
-        for verb in ("start", "open", "launch"):
+        for verb in ("start", "open", "open up", "launch"):
             phrases[f"{verb} {target}"] = Command.LAB
         for verb in ("stop", "close", "kill", "exit", "shut down"):
             phrases[f"{verb} {target}"] = Command.LAB_OFF
@@ -424,6 +424,10 @@ def correct_hearing(text):
     text = re.sub(rf"\bturned on\b(?= {_TARGET})", "turn on", text)
     text = re.sub(r"\bkilled\b(?= (?:the )?gesture (?:control|layer)\b)", "kill", text)
     text = re.sub(r"\b(?:to|too) hands? mode\b", "two hand mode", text)
+    # "lab" comes out as "lap", "laps" or "lamb" (owner, 5 December 2026); only after a verb that
+    # opens or closes it, so "a lamb" in conversation is left alone.
+    text = re.sub(r"\b(open|open up|close|start|launch|stop|exit|kill|shut down)( the)? (?:lap|laps|lamb|lamps)\b",
+                  r"\1\2 lab", text)
     return re.sub(rf"\b(?:that|this) (?={_CONTROL}\b)", "the ", text)
 
 
@@ -470,7 +474,7 @@ def _request(text):
     wording = correct_hearing(text)
     if wording.startswith(("hey ruby", "okay ruby")):
         wording = wording.split(" ", 1)[1]
-    wording = wording.removesuffix(" please")
+    wording = re.sub(r"(?: please| now| sir)+$", "", wording)  # "open the lab now, sir"
     addressed = wording == "ruby" or wording.startswith("ruby ") or wording.endswith(" ruby")
     phrase = "" if wording == "ruby" else wording.removeprefix("ruby ").removesuffix(" ruby")
     if phrase != "please do":

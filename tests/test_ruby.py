@@ -110,6 +110,12 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, open the labs", Command.LAB),
             ("Ruby, stop the lab", Command.LAB_OFF),
             ("Ruby, close the labs", Command.LAB_OFF),
+            # Heard on 5 December 2026: endings and mishearings that sent "open the lab" to the model.
+            ("Ruby, open the lab now", Command.LAB),
+            ("Ruby, open the lab, sir", Command.LAB),
+            ("Ruby, open up the lab", Command.LAB),
+            ("Ruby, open the lap", Command.LAB),
+            ("Ruby, close the laps", Command.LAB_OFF),
             ("Ruby, kill the medical layer", Command.MEDICAL_OFF),
             ("Ruby, close the medical layer", Command.MEDICAL_OFF),
             ("Ruby, stop medical layer", Command.MEDICAL_OFF),
