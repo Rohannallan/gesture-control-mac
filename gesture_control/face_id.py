@@ -242,8 +242,9 @@ class _Enrolment:
 class LatestIdentity:
     """Face identity beside the camera loop. `offer` and `person` never wait for a check."""
 
-    def __init__(self, store, detector_path, recognizer_path, *, read=faceprint, inline=False):
+    def __init__(self, store, detector_path, recognizer_path, *, read=faceprint, inline=False, on_learnt=None):
         self.error = None
+        self._on_learnt = on_learnt  # called with a name once a look of it is saved
         self._store = store
         self._paths = (detector_path, recognizer_path)
         self._read = read
@@ -399,6 +400,8 @@ class LatestIdentity:
                     looks = len(self._enrolled[name]) // ENROL_PRINTS
                     self._events.append(f"I've added another look of you, {name}. I know {looks} looks of you now.")
                 self._tracker.forget()  # check again at once, against the new faceprints
+            if self._on_learnt is not None:
+                self._on_learnt(name)
 
 
 def encode_prints(prints):

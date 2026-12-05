@@ -1,7 +1,9 @@
-"""Which camera has gesture control, as the owner chose it, and Ruby's words for the cameras.
+"""Which camera has gesture control, as the owner chose it, which cameras each face was learnt
+through, and Ruby's words for the cameras.
 
 The choice is remembered between runs, so GestureLayer starts on the camera it was left on.
-capture.py opens cameras; this module only keeps the choice and says it.
+capture.py opens cameras; this module only keeps the choice and says it. The faces record holds
+names and camera names only; the faceprints stay in the Keychain (face_id.py).
 """
 
 import json
@@ -12,35 +14,72 @@ from pathlib import Path
 from gesture_control.config import CAMERAS, DEFAULT_CAMERA
 
 CHOICE_PATH = Path.home() / "Library" / "Application Support" / "GestureLayer" / "camera.json"
+FACES_PATH = Path.home() / "Library" / "Application Support" / "GestureLayer" / "face_cameras.json"
 
 
-def remembered(path=None):
-    """The camera gesture control was last given. DEFAULT_CAMERA when nothing usable is saved."""
-    path = CHOICE_PATH if path is None else path
+def _load(path):
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return DEFAULT_CAMERA
-    control = saved.get("control") if isinstance(saved, dict) else None
-    return control if control in CAMERAS else DEFAULT_CAMERA
+        return {}
+    return saved if isinstance(saved, dict) else {}
 
 
-def remember(choice, path=None):
-    """Keep `choice` for the next run. A failure to save is said, and changes nothing now."""
-    path = CHOICE_PATH if path is None else path
+def _save(data, path, what):
+    """Write `data` as JSON in one step. A failure is said, and changes nothing now."""
     temporary = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf-8") as output:
             temporary = Path(output.name)
-            json.dump({"control": choice}, output)
+            json.dump(data, output, indent=2, sort_keys=True)
             output.write("\n")
         os.replace(temporary, path)
     except OSError as error:
-        print(f"The camera choice was not saved: {error}", flush=True)
+        print(f"The {what} was not saved: {error}", flush=True)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def remembered(path=None):
+    """The camera gesture control was last given. DEFAULT_CAMERA when nothing usable is saved."""
+    control = _load(CHOICE_PATH if path is None else path).get("control")
+    return control if control in CAMERAS else DEFAULT_CAMERA
+
+
+def remember(choice, path=None):
+    """Keep `choice` for the next run. A failure to save is said, and changes nothing now."""
+    _save({"control": choice}, CHOICE_PATH if path is None else path, "camera choice")
+
+
+def faces_learnt(name, path=None):
+    """The cameras `name`'s face was learnt through. Faces learnt before the record began (6 December
+    2026) were all learnt through the Mac's camera, the only one there was."""
+    cameras = _load(FACES_PATH if path is None else path).get(name)
+    return {camera for camera in cameras if camera in CAMERAS} if isinstance(cameras, list) else {DEFAULT_CAMERA}
+
+
+def learnt_on(name, camera, path=None):
+    """Note that a look of `name` was learnt through `camera`."""
+    path = FACES_PATH if path is None else path
+    record = _load(path)
+    record[name] = sorted(faces_learnt(name, path) | {camera})
+    _save(record, path, "faces record")
+
+
+def forget_faces(name, path=None):
+    """Forget which cameras `name`'s face was learnt through, as their faceprints are deleted."""
+    path = FACES_PATH if path is None else path
+    record = _load(path)
+    if record.pop(name, None) is not None:
+        _save(record, path, "faces record")
+
+
+def unlearnt_words(camera):
+    """What Ruby says when the owner's face was never learnt through the camera in use."""
+    return (f"I haven't learnt your face through {spoken(camera)} yet, sir, so I may not recognise you. "
+            "Face it and say remember my face.")
 
 
 def spoken(choice):

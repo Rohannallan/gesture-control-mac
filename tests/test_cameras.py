@@ -1,15 +1,22 @@
-"""Which camera has gesture control: chosen, remembered, switched safely, and said by Ruby (C1)."""
+"""Which camera has gesture control: chosen, remembered, switched safely, and said by Ruby (C1);
+what Ruby knows and says about the cameras (C2)."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from v0_harness import CLICK, DEVICES, OPEN, STALL, hand, run_v0, script
+from test_face_id import ROHAN, _identity
 from test_vertical import _session
 
-from gesture_control import cameras, capture
-from gesture_control.ruby import Command, _known_command, idle_camera
+from gesture_control import app, cameras, capture
+from gesture_control.face_id import Person
+from gesture_control.openai_ruby import model_messages
+from gesture_control.ruby import Command, CommandRequest, RubyListener, _known_command, describe_status, idle_camera
 
 
 def _held_drag_then(key_or_action, cameras_connected):
@@ -145,6 +152,102 @@ class RubyWords(unittest.TestCase):
                 self.assertEqual(idle_camera(Command.CAMERA_KREO, {"mac": "MacBook Air Camera"}),
                                  "The Kreo webcam isn't connected, sir. Connected: the Mac's camera.")
                 self.assertEqual(cameras.remembered(path), "mac")  # a missing camera is never chosen
+
+
+
+def _owner_session(camera, sends, frames=450):
+    """A medical session with Rohan enrolled, as the owner, on `camera`. Returns (run, replies, learnt)."""
+    identity, face, _ = _identity({"Rohan": np.stack([ROHAN] * 3)})
+    face.face = ROHAN
+    learnt = []
+    with tempfile.TemporaryDirectory() as bridge, \
+            mock.patch.object(app, "learnt_on", lambda name, choice: learnt.append((name, choice))):
+        commands = Path(bridge) / "commands"
+        commands.touch()
+        contacts = Path(bridge) / "contacts.json"
+        contacts.write_text(json.dumps({"name": "Rohan", "contacts": []}), encoding="utf-8")
+
+        def send(request):
+            def append():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(request.encode() + "\n")
+            return append
+
+        run = run_v0(script((frames, hand(**OPEN))), {frame: send(request) for frame, request in sends.items()},
+                     argv=["--vertical", "medical", "--camera", camera, "--ruby-session", bridge],
+                     contacts=contacts, faces=identity, cameras=["mac", "kreo"])
+        replies = Path(bridge, "replies")
+        return run, replies.read_text(encoding="utf-8") if replies.exists() else "", learnt
+
+
+class FacesPerCamera(unittest.TestCase):
+    """Ruby says when the owner's face was never learnt through the camera in use (C2)."""
+
+    def test_the_record_of_cameras_each_face_was_learnt_through(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "face_cameras.json"
+            self.assertEqual(cameras.faces_learnt("Rohan", path), {"mac"})  # before the record began
+            cameras.learnt_on("Rohan", "kreo", path)
+            self.assertEqual(cameras.faces_learnt("Rohan", path), {"mac", "kreo"})
+            cameras.forget_faces("Rohan", path)
+            self.assertEqual(cameras.faces_learnt("Rohan", path), {"mac"})
+            cameras.learnt_on("Asha", "kreo", path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"Asha": ["kreo", "mac"]})
+
+    def test_a_session_on_a_camera_his_face_was_never_learnt_through_says_so(self):
+        run, replies, _ = _owner_session("kreo", {}, frames=5)
+        self.assertIn(cameras.unlearnt_words("kreo"), replies)
+        run, replies, _ = _owner_session("mac", {}, frames=5)
+        self.assertNotIn("I haven't learnt your face", replies)
+
+    def test_remembering_his_face_notes_the_camera_it_was_learnt_through(self):
+        run, replies, learnt = _owner_session("kreo", {3: CommandRequest(Command.ENROL, 1, None, "Rohan")})
+        self.assertIn("I've added another look of you, Rohan.", replies)
+        self.assertEqual(learnt, [("Rohan", "kreo")])
+
+    def test_the_wake_look_says_so_when_it_cannot_name_him_through_that_camera(self):
+        unknown = Person("person-1", "unknown")
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(cameras, "FACES_PATH", Path(folder) / "face_cameras.json"), \
+                mock.patch.object(app, "FACE_DETECTOR_PATH", Path(__file__)), \
+                mock.patch.object(app, "FACE_RECOGNIZER_PATH", Path(__file__)), \
+                mock.patch.object(app, "KeychainFaces", lambda: mock.Mock(load=lambda: {"Rohan": ROHAN})), \
+                mock.patch.object(app, "look", lambda *args, **kwargs: unknown):
+            self.assertEqual(app.wake_look("kreo", "Rohan"), (unknown, cameras.unlearnt_words("kreo")))
+            self.assertEqual(app.wake_look("mac", "Rohan"), (unknown, None))  # learnt there: just unknown
+            cameras.learnt_on("Rohan", "kreo")
+            self.assertEqual(app.wake_look("kreo", "Rohan"), (unknown, None))
+
+
+class CameraFacts(unittest.TestCase):
+    """Ruby answers about the cameras from the real camera list, never guessed (C2)."""
+
+    def test_with_nothing_running_her_status_has_the_cameras(self):
+        with mock.patch("gesture_control.ruby.cameras_present", lambda: {"mac", "kreo"}), \
+                mock.patch("gesture_control.ruby.remembered", lambda: "kreo"):
+            status = RubyListener().gesture_status()
+        self.assertEqual(status["cameras"], {"gesture_control": "kreo", "connected": ["kreo", "mac"]})
+        self.assertEqual(describe_status(status),
+                         "Gesture control is not running. Gesture control will use the Kreo webcam when it starts, "
+                         "sir. Connected: the Mac's camera and the Kreo webcam.")
+
+    def test_a_running_session_reports_its_camera(self):
+        published = []
+        with mock.patch.object(app, "publish_gesture_status", lambda folder, payload: published.append(payload)):
+            _session(["--unified"], {}, frames=script((20, hand(**OPEN))), cameras=["mac", "kreo"])
+        self.assertEqual(published[-1]["cameras"],
+                         {"gesture_control": "mac", "frames_per_second": 30.0, "connected": ["kreo", "mac"]})
+        self.assertTrue(describe_status(published[-1]).endswith(
+            "Gesture control is using the Mac's camera at 30.0 frames a second, sir. "
+            "Connected: the Mac's camera and the Kreo webcam."))
+
+    def test_her_model_sees_the_camera_names_and_nothing_else_new(self):
+        facts = {"gesture_control": "mac", "frames_per_second": 30.0, "connected": ["kreo", "mac"]}
+        system = model_messages("which camera", status={"gesture_layer": "running", "cameras": facts,
+                                                        "frame": [1, 2, 3]})[0]["content"]
+        self.assertIn('"cameras": {"connected": ["kreo", "mac"], "frames_per_second": 30.0, '
+                      '"gesture_control": "mac"}', system)
+        self.assertNotIn("frame\"", system)
 
 
 if __name__ == "__main__":

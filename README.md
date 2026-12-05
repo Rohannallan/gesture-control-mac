@@ -114,6 +114,9 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
   connected is said, never replaced by another: a missing camera stops the program at start,
   and Ruby says so at wake-up. Plugging a camera in or out mid-session is said aloud; if the
   camera in use is unplugged, gesture control moves to the other one and Ruby says so.
+- **Your face on each camera.** Ruby notes which camera each "remember my face" was learnt
+  through. If yours was never learnt through the camera in use, she says so and asks you to face
+  it and say "remember my face".
 
 ### macOS permissions
 

@@ -38,7 +38,10 @@ from pathlib import Path
 import cv2
 
 from gesture_control import identity
-from gesture_control.cameras import missing_words, other, remember, remembered, spoken, which_words
+from gesture_control.cameras import (
+    faces_learnt, forget_faces, learnt_on, missing_words, other, remember, remembered, spoken, unlearnt_words,
+    which_words,
+)
 from gesture_control.capture import (
     CameraUnavailable, CameraWatch, LatestFrame, describe, light, open_camera, present,
 )
@@ -98,7 +101,7 @@ TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
-                   incident=None, person=None, layers=None):
+                   incident=None, person=None, layers=None, cameras=None):
     status = {
         "session_id": session_id,
         "revision": revision,
@@ -118,6 +121,8 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
         status["person"] = person_words(person)
     if layers is not None:  # what the HUD shows, so Ruby can say it and offer more
         status["display"] = {"layers": sorted(layers.shown()), "preset": layers.preset_name}
+    if cameras is not None:  # which camera has gesture control, and which are connected: facts, for Ruby
+        status["cameras"] = cameras
     return status
 
 
@@ -415,7 +420,7 @@ def wake_body(frame):
     return named not in (None, OUT_OF_VIEW), (named if named not in (None, OUT_OF_VIEW) else None)
 
 
-def wake_look(camera=DEFAULT_CAMERA):
+def wake_look(camera=DEFAULT_CAMERA, owner=""):
     """(who is at the Mac as Ruby wakes or None, what Ruby says about the camera or None).
 
     The camera is open for at most WAKE_LOOK_S. When it cannot be opened Ruby says so aloud.
@@ -424,14 +429,17 @@ def wake_look(camera=DEFAULT_CAMERA):
         print("Ruby did not look: no face models in models/. See README.md (Setup).", flush=True)
         return None, None
     started = time.perf_counter()
+    enrolled = KeychainFaces().load()
     try:
-        person = look(KeychainFaces().load(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
+        person = look(enrolled, FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
                       body=wake_body if POSE_MODEL_PATH.exists() else None, camera=camera)
     except (CameraUnavailable, cv2.error) as error:
         print(f"Ruby could not look: {error}", flush=True)
         return None, f"I couldn't look through {CAMERAS[camera][1]}, sir. {error}".split("\n")[0]
     print(f"Ruby looked through {CAMERAS[camera][1]} for {time.perf_counter() - started:.1f} s and sees: "
           f"{person_words(person)}. The camera is off again.", flush=True)
+    if person.state != "named" and owner in enrolled and camera not in faces_learnt(owner):
+        return person, unlearnt_words(camera)
     return person, None
 
 
@@ -444,10 +452,10 @@ def run_ruby(args, base_name):
             # Her hearing loads while she looks, so the look costs no extra wait.
             if args.camera:
                 remember(args.camera)
-            person, warning = wake_look(remembered()) if announce else (None, None)
+            owner = load_contacts(CONTACTS_PATH)[0]
+            person, warning = wake_look(remembered(), owner) if announce else (None, None)
             if warning:
                 ruby.speak(warning)
-            owner = load_contacts(CONTACTS_PATH)[0]
             while True:
                 two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce, person=person, owner=owner)
                 announce = False
@@ -534,7 +542,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         print(f"The surroundings are off: no model file at {OBJECT_MODEL_PATH}. See README.md (Setup).")
     face_identity = None
     if FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists():
-        face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
+        # Each look is noted against the camera it was learnt through, so Ruby can say when a face
+        # was never learnt through the camera in use.
+        face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
+                                       on_learnt=lambda name: learnt_on(name, camera_choice))
     else:
         print("Face recognition is off: no face models in models/. See README.md (Setup).")
     # Body profiles are for enrolled people only, so they need face recognition (medical B6).
@@ -603,7 +614,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             revision += 1
             control_state = flags
         return gesture_status(pipeline, visible_hands, camera_active, vertical, ruby.folder.name,
-                              revision, events_allowed, scene().summary(), person, layers)
+                              revision, events_allowed, scene().summary(), person, layers,
+                              {"gesture_control": camera_choice, "frames_per_second": cap.fps,
+                               "connected": sorted(watch.present)})
 
     def scene():
         """The medical scene for this vertical: the lab's, or production's."""
@@ -774,6 +787,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     outcome, text = "blocked", "I don't recognise anyone right now, so I don't know whose face to forget."
                 else:
                     face_identity.forget(name)
+                    forget_faces(name)
                     if profiles is not None:
                         profiles.forget(name)
                     KeychainHealth().forget(name)
@@ -877,6 +891,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if ruby is not None:
             ruby.reply(text)
 
+    def face_check():
+        """Say so when the owner's face was never learnt through the camera that has gesture control."""
+        owner = load_contacts(CONTACTS_PATH)[0]
+        if face_identity is not None and owner and face_identity.knows(owner) \
+                and camera_choice not in faces_learnt(owner):
+            announce(unlearnt_words(camera_choice))
+
     def switch_camera(choice):
         """Give gesture control to another camera: (outcome, what Ruby says).
 
@@ -910,6 +931,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         old_cap.release()
         remember(choice)
         print(f"Camera: {cap.name} ({choice}), at {cap.fps} frames a second.", flush=True)
+        face_check()
         return "applied", f"Gesture control is on {spoken(choice)} now, sir."
 
     def cameras_changed():
@@ -1266,6 +1288,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 from gesture_control.desktop_transform import DesktopTransforms
 
                 transforms = DesktopTransforms(edits)
+        face_check()
         worker.start()
         if ruby is not None and two_hand:
             ruby.reply("You have access to both hands now, sir.")

@@ -134,6 +134,14 @@ class _Awake:
         self.on = on
 
 
+def _with_hook(faces):
+    """The app builds LatestIdentity with an on_learnt hook: give it to the stand-in, as the real one keeps it."""
+    def build(*args, on_learnt=None, **kwargs):
+        faces._on_learnt = on_learnt
+        return faces
+    return build
+
+
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
            shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None,
            faces=None, hud=False, cameras=None):
@@ -341,11 +349,12 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "KeepAwake", _Awake),
             (g, "FACE_DETECTOR_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-detector")),
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
-            (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),
+            (g, "LatestIdentity", _with_hook(faces) if faces else g.LatestIdentity),
             (capture, "_permitted", lambda: True),
             (capture, "connected", lambda: [DEVICES[name] for name in cameras]),
             (capture, "Camera", FakeCapture),
             (camera_choice, "CHOICE_PATH", Path(choice_dir.name) / "camera.json"),
+            (camera_choice, "FACES_PATH", Path(choice_dir.name) / "face_cameras.json"),
             (g.cv2, "imshow", lambda name, image: setattr(run, "shown", image)),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),

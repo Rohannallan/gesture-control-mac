@@ -70,15 +70,16 @@ time to get started, or that he wants hyping up. THEME_OFF stops the music.
 Two cameras can run gesture control: the Mac's own camera (the default) and the Kreo webcam,
 which he places where he likes. CAMERA_KREO gives gesture control to the Kreo, CAMERA_MAC to the
 Mac's camera, CAMERA_SWAP to the other one: he asks in any words, for example when the other
-camera faces him better. CAMERA_WHICH says which camera is in use and which are connected. Never
-say which camera is in use or connected yourself: the controller answers from the real cameras.
+camera faces him better. CAMERA_WHICH says which camera is in use and which are connected.
+Controller state "cameras" names the camera with gesture control (or that will have it when it
+starts) and the ones connected; say only what it says, and never guess a camera.
 The screen shows what you see in layers: """ + ", ".join(LAYERS) + """. SHOW_ and HIDE_ followed by a
 layer's name (or ALL) switch one; PRESET_ followed by """ + ", ".join(name.upper() for name, _ in PRESETS) + """
 switches to a preset. They change only the screen, so when he asks, they happen at once: say so
 briefly, with no question. You may also offer one when it would show him something useful, as one
 short question. Controller state "display" says what is showing now."""
 _STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
-               "mouse_control", "clicking", "drag", "incident", "person", "display"}
+               "mouse_control", "clicking", "drag", "incident", "person", "display", "cameras"}
 
 
 def model_messages(text, history=(), status=None, preferences=None):

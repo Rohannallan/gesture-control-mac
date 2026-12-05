@@ -734,7 +734,11 @@ def describe_status(status):
     """Say only what the running session reported. Missing data stays missing."""
     if not status or status.get("gesture_layer") == "unknown":
         return "I can't verify GestureLayer's current status yet."
+    cameras = status.get("cameras")
     if status.get("gesture_layer") == "stopped":
+        if cameras:
+            return "Gesture control is not running. " + which_words(
+                cameras["gesture_control"], cameras["connected"], running=False)
         return "Gesture control is not running."
     hands = status.get("hands_detected")
     mode = {"two_hand": "both hands", "single_hand": "one hand"}.get(status.get("interaction_mode"), "unknown")
@@ -746,8 +750,12 @@ def describe_status(status):
         "combined": "Gesture control and the medical layer are running.",
         "lab": "The lab is running. Its alerts are simulated.",
     }.get(status.get("vertical"), "Gesture control is running.")
-    return (f"{lead} The camera is {camera}. "
-            f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
+    speech = (f"{lead} The camera is {camera}. "
+              f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
+    if cameras:
+        speech += " " + which_words(cameras["gesture_control"], cameras["connected"],
+                                    cameras.get("frames_per_second"))
+    return speech
 
 
 def idle_camera(command, present=None):
@@ -951,8 +959,9 @@ class RubyListener:
 
     def gesture_status(self):
         path = self.status_path
-        if path is None:
-            return {"gesture_layer": "stopped", "camera": "off"}
+        if path is None:  # the camera facts too, so "which camera" is answered from them
+            return {"gesture_layer": "stopped", "camera": "off",
+                    "cameras": {"gesture_control": remembered(), "connected": sorted(cameras_present())}}
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             age = time.monotonic() - loaded["updated_at"]

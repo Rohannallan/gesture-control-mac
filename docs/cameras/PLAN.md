@@ -16,7 +16,8 @@ Owner's decisions, 6 December 2026:
 - The Kreo's resolution and wide angle are to be used much more, and depth from measured
   distance is wanted later (C5).
 
-C1 is built (see "Order of work").
+C1 and C2 are built (see "Order of work"). The owner found the Kreo at 60 frames a second
+"surprisingly very smooth" for clicking and gestures (6 December 2026).
 
 ## What each camera is (measured 6 December 2026)
 
@@ -111,15 +112,21 @@ Each phase gets its own commit and tests.
    - unplug and plug-in warnings.
 
    Tests: the switch releases a held drag; the choice is remembered; the unplug warning.
-2. **C2 Ruby's access (job 4):**
-   - camera facts in her status;
+2. **C2 Ruby's access (job 4). Built 6 December 2026:**
+   - camera facts in her status, running or not, and in what her model is told (camera names
+     and a frame rate only);
    - "which camera", "is the webcam connected";
-   - looking through a named camera.
+   - which cameras each enrolled face was learnt through
+     (`~/Library/Application Support/GestureLayer/face_cameras.json`, names only; faces learnt
+     before it began count as the Mac's camera). She says so at wake-up, at the start of a
+     session and after a switch when the owner's face was never learnt through the camera in use.
 
    Tests: her answers come from the real camera list, never guessed.
+   Moved to C3: looking through a named camera, which needs both cameras open at once.
 3. **C3 Combined mode:**
    - the watch camera at 1080p feeds the body, face, identity and surroundings trackers;
    - the control camera feeds the hands;
+   - looking through a named camera ("who do you see through the webcam?");
    - the AGENTS.md rule above.
 
    Measured: cursor frames and hand-model time with both running (a simulated second stream kept
