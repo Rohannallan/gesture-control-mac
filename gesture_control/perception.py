@@ -32,6 +32,37 @@ HAND_CONNECTIONS = [
 FACE_KEY_POINTS = (1, 10, 152, 234, 454)
 NOSE, FOREHEAD, CHIN, FACE_LEFT, FACE_RIGHT = range(5)
 
+# The face in detail (medical F1), for the medical layer only: the outlines of the face, lips,
+# eyes, brows and irises (about 150 of the model's 478 points), in FACE_MESH_POINTS order. The
+# cursor and control never read them (tests/test_head.py).
+_FACE_GROUPS = tuple(getattr(vision.FaceLandmarksConnections, name) for name in (
+    "FACE_LANDMARKS_FACE_OVAL", "FACE_LANDMARKS_LIPS", "FACE_LANDMARKS_LEFT_EYE", "FACE_LANDMARKS_RIGHT_EYE",
+    "FACE_LANDMARKS_LEFT_EYEBROW", "FACE_LANDMARKS_RIGHT_EYEBROW", "FACE_LANDMARKS_LEFT_IRIS",
+    "FACE_LANDMARKS_RIGHT_IRIS"))
+FACE_MESH_POINTS = tuple(sorted({end for group in _FACE_GROUPS for c in group for end in (c.start, c.end)}))
+_AT = {index: position for position, index in enumerate(FACE_MESH_POINTS)}
+FACE_OUTLINES = tuple((_AT[c.start], _AT[c.end]) for group in _FACE_GROUPS for c in group)
+# Positions in face_mesh of the points the face measurements use, by MediaPipe's mesh numbers.
+# MediaPipe's "left" is the person's own left.
+MESH = {name: _AT[index] for name, index in {
+    "left_eye_outer": 263, "left_eye_inner": 362, "left_eye_top": 386, "left_eye_bottom": 374,
+    "right_eye_outer": 33, "right_eye_inner": 133, "right_eye_top": 159, "right_eye_bottom": 145,
+    "mouth_left": 291, "mouth_right": 61, "lip_top": 13, "lip_bottom": 14,
+}.items()}
+# The face model's 52 expression scores, in this order in HeadObservation.blendshapes.
+BLENDSHAPES = (
+    "_neutral", "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight",
+    "cheekPuff", "cheekSquintLeft", "cheekSquintRight", "eyeBlinkLeft", "eyeBlinkRight", "eyeLookDownLeft",
+    "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight", "eyeLookOutLeft", "eyeLookOutRight",
+    "eyeLookUpLeft", "eyeLookUpRight", "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight",
+    "jawForward", "jawLeft", "jawOpen", "jawRight", "mouthClose", "mouthDimpleLeft", "mouthDimpleRight",
+    "mouthFrownLeft", "mouthFrownRight", "mouthFunnel", "mouthLeft", "mouthLowerDownLeft",
+    "mouthLowerDownRight", "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight",
+    "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper", "mouthSmileLeft",
+    "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight",
+    "noseSneerLeft", "noseSneerRight",
+)
+
 # MediaPipe pose indices kept for the lab. The eyes are not among them.
 # Left and right are the person's, on the same mirrored picture the hands use.
 # All 33 points of the pose model, by its index (medical B1, owner 5 December 2026).
@@ -111,7 +142,8 @@ class HandLandmarker:
 class FaceLandmarker:
     """MediaPipe Face Landmarker for one face: where the head is and how it is turned.
 
-    Expression output (blendshapes) is switched off. Nothing here reads the eyes.
+    Also, for the medical layer only (scope, 4 December 2026), the face's outlines and its 52
+    expression scores. The cursor and control read neither.
     """
 
     def __init__(self, model_path):
@@ -119,7 +151,7 @@ class FaceLandmarker:
             base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
             num_faces=1,
-            output_face_blendshapes=False,
+            output_face_blendshapes=True,
             output_facial_transformation_matrixes=True,
         ))
         self._last_ms = 0
@@ -133,8 +165,14 @@ class FaceLandmarker:
             return HeadObservation(to_ns(stamp), None, None, False)
         face = result.face_landmarks[0]
         matrix = result.facial_transformation_matrixes[0]
+        scores = None
+        if result.face_blendshapes:
+            named = {category.category_name: float(category.score) for category in result.face_blendshapes[0]}
+            scores = tuple(round(named[name], 4) if name in named else None for name in BLENDSHAPES)
+        mesh = tuple(Landmark(round(face[i].x, 4), round(face[i].y, 4), round(face[i].z, 4)) for i in FACE_MESH_POINTS) \
+            if len(face) > FACE_MESH_POINTS[-1] else None
         return HeadObservation(to_ns(stamp), _landmarks(face[i] for i in FACE_KEY_POINTS),
-                               tuple(float(v) for row in matrix for v in row), True)
+                               tuple(float(v) for row in matrix for v in row), True, mesh, scores)
 
     def close(self):
         self._landmarker.close()

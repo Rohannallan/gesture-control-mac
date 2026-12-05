@@ -5,6 +5,7 @@ scene (assist.py). The scene decides; this module only feeds it. Nothing here po
 """
 
 from gesture_control.drop import DropWatcher
+from gesture_control.face_signs import face_signs
 from gesture_control.hand_signs import SignWatcher
 from gesture_control.observations import ObservationTracker, measure
 from gesture_control.perception import CHIN, FOREHEAD
@@ -19,12 +20,14 @@ class MedicalWatch:
         self.signs = SignWatcher()
         self.drop = DropWatcher()
         self.posture = PostureWatcher()  # named, shown; no rule acts on it yet
+        self.face = None  # the newest FaceSigns, shown; no rule acts on them yet
 
     def reset(self):
         self.observations.reset()
         self.signs.reset()
         self.drop.reset()
         self.posture.reset()
+        self.face = None
 
     def frame(self, scene, now, raw, derived, *, armed, person=None):
         """Feed one frame to `scene` (a SandboxAssist). Returns what Ruby says.
@@ -41,6 +44,7 @@ class MedicalWatch:
         face_visible = raw.head is not None and raw.head.valid
         dropped = self.drop.update(now, raw, face_visible)
         self.posture.update(now, raw.body is not None, derived.body)
+        self.face = face_signs(raw.head, raw.camera.width, raw.camera.height)
         lines = list(scene.step(now, armed=armed, present=observations.in_view, collapse=collapse,
                                 shaking=observations.observed("hands_fast"), arms=observations.observed("arms_up"),
                                 lean=observations.observed("shoulders_tilted"), drop=dropped))

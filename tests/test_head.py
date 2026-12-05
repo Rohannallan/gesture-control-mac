@@ -163,10 +163,13 @@ class FaceModel(unittest.TestCase):
         self.options = create.call_args.args[0]
         return landmarker
 
-    def test_one_face_with_its_matrix_and_no_expressions(self):
+    def test_one_face_with_its_matrix_and_its_expression_scores(self):
+        # Expression scores were off through V2. The medical scope (4 December 2026) brings eyes
+        # and face geometry into the medical layer; the control path still never reads them
+        # (test_the_cursor_and_control_never_read_expressions_or_eyes).
         self.make()
         self.assertEqual((self.options.num_faces, self.options.output_facial_transformation_matrixes,
-                          self.options.output_face_blendshapes), (1, True, False))
+                          self.options.output_face_blendshapes), (1, True, True))
         self.assertEqual(self.options.running_mode, vision.RunningMode.VIDEO)
 
     def test_a_face_comes_back_as_five_points_and_a_matrix(self):
@@ -179,10 +182,8 @@ class FaceModel(unittest.TestCase):
         head = self.make(found=False).detect(np.zeros((48, 64, 3), np.uint8), 12.5)
         self.assertEqual((head.valid, head.face_landmarks, head.transform_4x4), (False, None, None))
 
-    def test_nothing_about_expressions_or_eyes_is_read(self):
-        source = (Path(ROOT) / "gesture_control" / "perception.py").read_text()
-        self.assertNotIn("result.face_blendshapes", source)
-        for name in ("derive", "intent", "head"):
+    def test_the_cursor_and_control_never_read_expressions_or_eyes(self):
+        for name in ("derive", "intent", "head", "pipeline", "interaction", "gestures", "output"):
             text = (Path(ROOT) / "gesture_control" / f"{name}.py").read_text().lower()
             for forbidden in ("blendshape", "gaze", "iris", "blink"):
                 self.assertNotIn(forbidden, text, name)

@@ -68,6 +68,11 @@ class HeadObservation:
     face_landmarks: Optional[tuple[Landmark, ...]]
     transform_4x4: Optional[tuple[float, ...]]  # row by row
     valid: bool
+    # Medical layer only (F1): the face's outlines in perception.FACE_MESH_POINTS order, rounded
+    # to 1/10000 of the frame, and the 52 expression scores in perception.BLENDSHAPES order.
+    # None in recordings made before them.
+    face_mesh: Optional[tuple[Landmark, ...]] = None
+    blendshapes: Optional[tuple[Optional[float], ...]] = None
 
 
 @dataclass(frozen=True)

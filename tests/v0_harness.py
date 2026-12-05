@@ -71,6 +71,7 @@ class Run:
     error: object = None  # the exception that ended the run, if one did
     overlays: list = field(default_factory=list)  # per frame: (status lines, banner) given to the preview
     preview: object = None  # the last preview image, as drawn
+    shown: object = None  # the last image handed to the window
     senders: list = field(default_factory=list)  # the production senders the app made; nothing leaves the Mac
 
     def of(self, *kinds):
@@ -116,7 +117,7 @@ class _Awake:
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
            shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None,
-           faces=None):
+           faces=None, hud=False):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -126,6 +127,8 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     keys:   {frame_index: "m"}; the key is delivered after that frame is processed, as in
             the live loop. A "q" is pressed after the last frame unless one is scripted.
             A callable is called in place of a key press (to raise, or to send a signal).
+    hud:    draw the HUD, as the app does. Without it the debug view is drawn, whose status lines
+            and banner the tests read from `overlays`.
     head:   a stand-in for LatestHead (called with the face model). Without one, head
             tracking is off, as it is when the face model file is missing.
     shortcut: frame indices during which the global shortcut is pressed (once each). It is
@@ -306,6 +309,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "GlobalHotkey", FakeHotkey),
             (g, "LatestPreview", LockstepPreview if stuck_preview_s is None else g.LatestPreview),
             (g, "draw_overlay", overlay),
+            (g, "Hud", g.Hud if hud else lambda: None),
             (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
             (g, "FACE_MODEL_PATH", Path(__file__) if head else Path("/nonexistent/no-face-model")),
@@ -320,7 +324,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
             (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),
             (g.cv2, "VideoCapture", FakeCapture),
-            (g.cv2, "imshow", lambda *a: None),
+            (g.cv2, "imshow", lambda name, image: setattr(run, "shown", image)),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),
             (vision.HandLandmarker, "create_from_options", staticmethod(lambda options: FakeLandmarker())),

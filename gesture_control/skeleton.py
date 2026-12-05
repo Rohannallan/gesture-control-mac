@@ -11,7 +11,7 @@ import numpy as np
 from gesture_control.config import SURE_VISIBILITY
 
 from gesture_control.perception import (
-    CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, POSE_CONNECTIONS, WRIST,
+    CHIN, FACE_LEFT, FACE_OUTLINES, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, POSE_CONNECTIONS, WRIST,
 )
 
 # Apparent hand size is wrist-to-middle-knuckle, divided by the frame height.
@@ -186,7 +186,7 @@ def draw_exoskeleton(frame, hands, head, body=None, derived=None, posture=None, 
     """Draw named joints over a camera frame. `head` and `body` are observations, or None.
 
     `detailed` (the x key) draws the body's outline, the whole body coloured by how sure each point is, the face's
-    five tracked points, joint angles and the head's height, and whose each hand is; `derived` is the
+    outlines (eyes, brows, lips, irises), joint angles and the head's height, and whose each hand is; `derived` is the
     frame's DerivedSignalFrame, for those measurements; `posture` the named posture, or None.
     """
     if detailed:
@@ -241,8 +241,12 @@ def _draw_detailed(frame, hands, head, body, derived):
 
     measured = getattr(derived, "body", None)
     sides = {hand.track_id: hand.body_side for hand in getattr(derived, "hands", ())}
-    if head is not None and head.valid and head.face_landmarks and len(head.face_landmarks) > FACE_RIGHT:
-        face = [place(point) for point in head.face_landmarks]
+    if head is not None and head.valid and head.face_mesh:
+        mesh = [place(point) for point in head.face_mesh]
+        for start, end in FACE_OUTLINES:
+            cv2.line(frame, mesh[start], mesh[end], _FACE, 1)
+    elif head is not None and head.valid and head.face_landmarks and len(head.face_landmarks) > FACE_RIGHT:
+        face = [place(point) for point in head.face_landmarks]  # a recording from before the outlines
         cv2.line(frame, face[FOREHEAD], face[CHIN], _FACE, 1)
         cv2.line(frame, face[FACE_LEFT], face[FACE_RIGHT], _FACE, 1)
         for index, _ in _FACE_NAMES:
