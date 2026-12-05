@@ -2,7 +2,7 @@
 
 Thin lines, wide-spaced capitals, labels on leader lines, a profile card beside the face
 (owner, 5 December 2026; references in the `UI ` folder). Each layer is switched on and off on
-command: l opens the layer menu, Tab cycles the presets, and (later) Ruby. The title, Ruby's
+command: l opens the layer menu, Tab cycles the presets, and Ruby (layers.py). The title, Ruby's
 strip, whether the mouse is controlled and an urgent card are not layers: they always show.
 
 This module only draws. What it shows is what the pipeline measured and what face_id decided;
@@ -10,7 +10,6 @@ a missing value is not drawn, never made up. It runs on the preview (main) threa
 delays the cursor.
 """
 
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +19,7 @@ import cv2
 import numpy as np
 
 from gesture_control.diagnostics import mode as hand_mode
+from gesture_control.layers import LAYERS
 from gesture_control.perception import (
     FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST,
 )
@@ -45,57 +45,9 @@ ORANGE = (40, 110, 255)  # the medical layer and the lab
 RED = (60, 50, 235)
 _MEDICAL = ("medical", "lab")
 
-# --- layers ----------------------------------------------------------------------------
-LAYERS = ("hands", "face", "profile")
-MENU_KEYS = {"h": "hands", "f": "face", "p": "profile"}
-PRESETS = (
-    ("standard", frozenset(LAYERS)),
-    ("minimal", frozenset({"hands"})),
-    ("clear", frozenset()),
-)
+MENU_KEYS = {"h": "hands", "f": "face", "p": "profile"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
-
-
-class Layers:
-    """Which layers are showing. Keys switch them on the preview thread; Ruby, from hers."""
-
-    def __init__(self, on=PRESETS[0][1]):
-        self._lock = threading.Lock()
-        self._on = set(on)
-        self._preset = 0
-
-    def shown(self):
-        with self._lock:
-            return frozenset(self._on)
-
-    def toggle(self, name):
-        with self._lock:
-            self._on ^= {name}
-            return name in self._on
-
-    def set(self, name, on):
-        with self._lock:
-            (self._on.add if on else self._on.discard)(name)
-
-    def preset(self, name):
-        with self._lock:
-            self._preset = next(i for i, (preset, _) in enumerate(PRESETS) if preset == name)
-            self._on = set(PRESETS[self._preset][1])
-
-    def cycle(self):
-        """Move to the next preset; returns its name."""
-        with self._lock:
-            self._preset = (self._preset + 1) % len(PRESETS)
-            name, on = PRESETS[self._preset]
-            self._on = set(on)
-            return name
-
-    @property
-    def preset_name(self):
-        with self._lock:
-            name, on = PRESETS[self._preset]
-            return name if self._on == on else "custom"
 
 
 # --- what is shown ---------------------------------------------------------------------

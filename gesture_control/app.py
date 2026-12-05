@@ -53,7 +53,8 @@ from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
-from gesture_control.hud import Hud, HudFacts, Layers
+from gesture_control.hud import Hud, HudFacts
+from gesture_control.layers import Layers, describe as describe_layers
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release
 from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
@@ -91,7 +92,7 @@ TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
-                   incident=None, person=None):
+                   incident=None, person=None, layers=None):
     status = {
         "session_id": session_id,
         "revision": revision,
@@ -109,6 +110,8 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
         status["incident"] = incident
     if person is not None:
         status["person"] = person_words(person)
+    if layers is not None:  # what the HUD shows, so Ruby can say it and offer more
+        status["display"] = {"layers": sorted(layers.shown()), "preset": layers.preset_name}
     return status
 
 
@@ -555,6 +558,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     in_use = threading.Lock()
     stop = threading.Event()
     preview = LatestPreview()
+    layers = Layers()  # which HUD layers show: the l menu and Tab on the preview thread, Ruby's commands here
     failure = []  # the exception that ended the processing thread, if one did
     tracked_stop = None
     revision = 0
@@ -572,7 +576,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             revision += 1
             control_state = flags
         return gesture_status(pipeline, visible_hands, camera_active, vertical, ruby.folder.name,
-                              revision, events_allowed, scene().summary(), person)
+                              revision, events_allowed, scene().summary(), person, layers)
 
     def scene():
         """The medical scene for this vertical: the lab's, or production's."""
@@ -667,6 +671,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if ending:
                 tracked_stop = request if request and request.expected is not None else None
                 return True
+            if command is Command.LAYER:  # only the drawing changes, so it is done at once
+                if request is not None and request.argument:
+                    changed = layers.apply(request.argument)
+                    ruby.reply_action(request, "applied" if changed else "already_set",
+                                      describe_layers(request.argument) if changed else "It's already like that, sir.",
+                                      current_state())
+                continue
             if command is Command.URGENT:  # Ruby has spoken its card; a watching session opens an incident
                 if vertical in WATCHING and request is not None and request.argument:
                     if recorder:
@@ -1098,7 +1109,6 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if ruby is not None and two_hand:
             ruby.reply("You have access to both hands now, sir.")
         detailed = False  # the x key: the detailed exoskeleton (medical B4)
-        layers = Layers()  # which HUD layers show: the l menu, Tab, and Ruby switch them
         hud = Hud(layers)  # the h key switches to the debug view (hud = None)
         while True:
             shown = preview.take(PREVIEW_IDLE_S)

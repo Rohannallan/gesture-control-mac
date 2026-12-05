@@ -25,6 +25,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from gesture_control.layers import LAYERS, PRESETS, model_labels
+
 MODEL = "gpt-6.2-sol"
 URL = "https://api.openai.com/v1/responses"
 KEYCHAIN_SERVICE = "GestureLayer Ruby OpenAI"
@@ -40,7 +42,7 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
                "call him sir, and never invent system state or say a change has already happened.")
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
-          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "NONE")
+          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", *model_labels(), "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -61,9 +63,14 @@ beside gesture control when that is running.
 STATUS reads him the current state. REPORT reads him the analysis of his latest session.
 SLEEP ends the conversation and sends you back to listening for your name.
 THEME plays his theme song at once, when he asks for it in any words: that he is here, that it is
-time to get started, or that he wants hyping up. THEME_OFF stops the music."""
+time to get started, or that he wants hyping up. THEME_OFF stops the music.
+The screen shows what you see in layers: """ + ", ".join(LAYERS) + """. SHOW_ and HIDE_ followed by a
+layer's name (or ALL) switch one; PRESET_ followed by """ + ", ".join(name.upper() for name, _ in PRESETS) + """
+switches to a preset. They change only the screen, so when he asks, they happen at once: say so
+briefly, with no question. You may also offer one when it would show him something useful, as one
+short question. Controller state "display" says what is showing now."""
 _STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
-               "mouse_control", "clicking", "drag", "incident", "person"}
+               "mouse_control", "clicking", "drag", "incident", "person", "display"}
 
 
 def model_messages(text, history=(), status=None, preferences=None):

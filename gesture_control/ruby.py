@@ -17,6 +17,7 @@ from pathlib import Path
 
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
+from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
@@ -57,6 +58,7 @@ class Command(Enum):
     SLEEP = "bye bye"
     THEME = "play my theme"  # the owner's theme song (theme.py); played here, in Ruby's process
     THEME_OFF = "stop the music"
+    LAYER = "change what the screen shows"  # a HUD layer or preset (layers.py); the request is the argument
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,7 @@ class CommandRequest:
     command: Command
     turn: int
     expected: tuple | None = None
-    argument: str | None = None  # a name to remember a face by
+    argument: str | None = None  # a name to remember a face by, an urgent card, or a layer request
 
     def encode(self):
         return json.dumps({"command": self.command.name, "id": self.turn, "expected": self.expected,
@@ -83,6 +85,7 @@ class PendingAction:
     command: Command
     expected: tuple
     expires: float
+    argument: str | None = None
 
 
 @dataclass(frozen=True)
@@ -264,7 +267,7 @@ _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
-_CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO}
+_CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
 # "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
 _FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "
@@ -1065,7 +1068,8 @@ class RubyListener:
                     now = time.monotonic()
                     self._conversation_until = now + _CONVERSATION_S
                     if reply.proposal and len(spoken) == len(chunks) and not cancel.is_set():
-                        self._pending = PendingAction(*reply.proposal, self._conversation_until)
+                        command, expected, *argument = reply.proposal
+                        self._pending = PendingAction(command, expected, self._conversation_until, *argument)
                 _mark_timing(reply.turn, "audio_stop")
 
     def _load_preferences(self):
@@ -1284,6 +1288,14 @@ class RubyListener:
             self._queue_speech(SpokenReply(CARDS[report.card].spoken, self._turn, True, label="URGENT"))
             return CommandRequest(Command.URGENT, self._turn,
                                   argument=f"{report.card}:{'other' if report.about_other else 'self'}")
+        # A layer changes only the screen: done at once, in a session without her name (owner, 5 December 2026).
+        layer = layer_request(phrase) if phrase and known is None and not quoted else None
+        if (layer is not None and (directed or parser.session)
+                and not (_NEGATION.search(phrase) or _MENTION.search(phrase))):
+            parser._awake_until = 0.0
+            self._cancel_turn()
+            self._turn_text = text
+            return CommandRequest(Command.LAYER, self._turn, argument=layer)
         exact = known if session_command else (parser.accept(result, now) if directed and not quoted else None)
         parser._awake_until = 0.0
         if not phrase or not (directed or now < self._conversation_until):
@@ -1305,7 +1317,7 @@ class RubyListener:
         if phrase in _CONFIRM_WORDS:
             if pending is not None and now < pending.expires:
                 if pending.expected == controller_stamp(self.gesture_status()):
-                    return CommandRequest(pending.command, self._turn, pending.expected)
+                    return CommandRequest(pending.command, self._turn, pending.expected, pending.argument)
                 self._queue_speech(SpokenReply("GestureLayer changed. Please ask again.", self._turn, True))
             else:
                 _ignored("no offer is waiting for a yes" if pending is None else "the offer expired")
@@ -1414,6 +1426,22 @@ class RubyListener:
                 if not rest:
                     return
                 speech = rest
+            layer = label_request(answer["label"])
+            if layer is not None:
+                stamp = controller_stamp(status)
+                if speech.rstrip().endswith("?"):  # her offer: one yes shows it
+                    if stamp is not None and stamp != ("idle",):
+                        proposal = (Command.LAYER, stamp, layer)
+                elif not directed:
+                    speech = "Say my name and tell me what to show."
+                elif stamp is None or stamp == ("idle",):
+                    speech = _NEEDS_CAMERA
+                else:  # asked for: the controller's receipt says it is done
+                    self._commands.append(CommandRequest(Command.LAYER, turn, argument=layer))
+                    self._condition.notify_all()
+                    return
+                self._queue_speech(SpokenReply(speech, turn, directed or proposal is not None, proposal, label))
+                return
             action = _MODEL_CONTROL.get(answer["label"])
             if answer["label"] == "STATUS":
                 self.speak_status(turn, phrase)

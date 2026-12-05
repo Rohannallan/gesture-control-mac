@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 
 from gesture_control.face_id import Person
-from gesture_control.hud import HEIGHT, LAYERS, MENU_S, PRESETS, TAB, Hud, HudFacts, Layers
+from gesture_control.hud import HEIGHT, MENU_S, TAB, Hud, HudFacts
+from gesture_control.layers import LAYERS, PRESETS, Layers
 from gesture_control.signals import Landmark
 from v0_harness import OPEN, hand, run_v0, script
 
