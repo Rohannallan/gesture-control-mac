@@ -10,10 +10,12 @@ A request travels as a short argument: "show:face", "hide:hands", "preset:minima
 
 import threading
 
-LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance", "particles", "ascii",
-          "mannequin")
+LAYERS = ("hands", "face", "profile", "health", "body", "network", "telemetry", "chrome", "surveillance", "particles",
+          "ascii", "mannequin")
+# "health": the shared parts of a health profile on the emergency card, during an incident only. Off in
+# the demo-style presets, for demos and recordings; the alert to contacts is complete either way.
 PRESETS = (
-    ("standard", frozenset({"hands", "face", "profile"})),
+    ("standard", frozenset({"hands", "face", "profile", "health"})),
     ("minimal", frozenset({"hands"})),
     ("demo", frozenset({"hands", "face", "profile", "body", "network", "chrome"})),
     ("scan", frozenset({"face", "profile", "body", "telemetry", "chrome", "surveillance"})),
@@ -29,6 +31,8 @@ NAMES = {
     "hands": ("hands", "hand", "hand mesh", "hand tracking", "hand wireframe", "hand layer"),
     "face": ("face", "face mesh", "face points", "face dots", "face tracking", "face layer"),
     "profile": ("profile", "profile card", "name card", "id card", "names", "identification", "profile layer"),
+    "health": ("health details", "health", "health info", "health information", "medical details",
+               "health profile on screen", "health layer"),
     "body": ("body", "skeleton", "body skeleton", "exoskeleton", "body tracking", "pose", "body layer"),
     "network": ("network", "network lines", "connections", "links", "nodes", "network layer"),
     "telemetry": ("telemetry", "numbers", "stats", "statistics", "readings", "metrics", "telemetry layer"),
@@ -99,7 +103,7 @@ def label_request(label):
 
 def title(name):
     """A layer's name as said and shown."""
-    return "measured body" if name == "mannequin" else name
+    return {"mannequin": "measured body", "health": "health details"}.get(name, name)
 
 
 def describe(argument):

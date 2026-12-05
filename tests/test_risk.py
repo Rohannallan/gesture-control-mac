@@ -83,6 +83,19 @@ class Incident(unittest.TestCase):
             self.assertIn("Tell the call taker about their allergies: Penicillin.", box.steps)
             self.assertEqual(box.steps[:len(CARDS["chest"].steps)], list(CARDS["chest"].steps))
 
+    def test_the_card_says_where_the_incident_stands_and_whose_profile_it_has(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, _, _ = _scene(folder, _profile("1950-01-01", ["heart"], allergies="Penicillin"))
+            self.assertIsNone(box.screen(0))
+            box.see(Person("person_0", "named", "Rohan", 0.8))
+            box.report("chest", False, 0)
+            whose, title, status, shared = box.screen(4)
+            self.assertEqual((whose, title), ("Amma", "URGENT REPORT"))
+            self.assertIn(f"Alert in {int(SOONER[2]) - 4} s.", status)
+            self.assertIn("Allergies: Penicillin", shared)
+            box.answer("confirm", 5)
+            self.assertEqual(box.screen(6)[1:3], ("ALERT SENT", "Alert sent. Delivery not confirmed."))
+
     def test_nobody_unnamed_or_reported_about_gets_a_profile(self):
         for person, other in ((None, False), (Person("person_0", "uncertain"), False),
                               (Person("person_0", "body_only"), False), (Person("person_0", "named", "Rohan", 0.8), True)):

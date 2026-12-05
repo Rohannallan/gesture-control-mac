@@ -18,6 +18,7 @@ import json
 import shlex
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date
@@ -102,6 +103,36 @@ class HealthProfile:
         return found
 
 
+class OnFile:
+    """Whether each person has a health profile, for the profile card, read beside the camera loop.
+
+    `get` answers from what was last read and asks the Keychain again, on its own thread, once the
+    answer is older than RECHECK_S, so a profile saved in the form shows within that time."""
+
+    RECHECK_S = 30.0
+
+    def __init__(self, store=None):
+        self._store = store or KeychainHealth()
+        self._known = {}  # name -> (on file, when read)
+        self._asking = set()
+        self._lock = threading.Lock()
+
+    def get(self, name, now):
+        """True, False, or None before the first answer."""
+        with self._lock:
+            known = self._known.get(name)
+            if (known is None or now - known[1] >= self.RECHECK_S) and name not in self._asking:
+                self._asking.add(name)
+                threading.Thread(target=self._ask, args=(name, now), daemon=True).start()
+            return known[0] if known else None
+
+    def _ask(self, name, now):
+        found = self._store.has(name)
+        with self._lock:
+            self._known[name] = (found, now)
+            self._asking.discard(name)
+
+
 class KeychainHealth:
     """Health profiles in the login Keychain: each person's JSON in items of _CHUNK characters,
     "Name#1", "Name#2"..., with the count in the item named after them."""
@@ -120,6 +151,10 @@ class KeychainHealth:
             return None
         known = {item.name for item in fields(HealthProfile)}
         return HealthProfile(**{key: value for key, value in data.items() if key in known})
+
+    def has(self, name):
+        """Whether a profile is kept for `name`, without reading it."""
+        return keychain_read(self._service, name) is not None
 
     def save(self, profile):
         if not profile.consented_on:

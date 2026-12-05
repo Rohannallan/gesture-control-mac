@@ -50,7 +50,7 @@ from gesture_control.derive import body_signals
 from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
 from gesture_control.face_signs import describe as describe_face
-from gesture_control.health_profile import KeychainHealth, open_form
+from gesture_control.health_profile import KeychainHealth, OnFile, open_form
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
@@ -537,6 +537,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     places = NearbyPlaces()
     # Production and the lab each keep their own scene. The lab's sender cannot reach the network.
     health = KeychainHealth().load
+    on_file = OnFile()  # for the profile card
     live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False, health=health)
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True,
                                health=health)
@@ -1069,6 +1070,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         mesh = tuple((point.x, point.y) for point in seen.face_mesh) if seen and seen.face_mesh else None
         body = _fresh_body(raw)
         named = person.name if person is not None and person.state == "named" else None
+        clock = to_seconds(last_ns or 0)  # the incident's clock: camera time
         return HudFacts(
             vertical.value, metrics.processed_fps,
             "off" if ruby is None else "unavailable" if ruby.error else "listening",
@@ -1094,7 +1096,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 ("RUBY", ruby is not None and not ruby.error), ("MEDICAL", vertical in WATCHING),
             ), body.outline if body is not None else None,
             tuple((field, value[0]) for field, value in profiles.profile(named).items())
-            if "mannequin" in layers.shown() and profiles is not None and named else None)
+            if "mannequin" in layers.shown() and profiles is not None and named else None,
+            on_file.get(named, clock) if named else None, vertical in WATCHING,
+            scene().screen(clock) if vertical in WATCHING else None)
 
     def _fresh_body(raw):
         """The body reading for the HUD; None when there is none or it is over half a second old."""

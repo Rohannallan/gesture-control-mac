@@ -168,6 +168,12 @@ _PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help
                 "sending": "sending the alert", "opened": "alert sent; delivery not confirmed"}
 
 
+# The incident on the profile card (hud.py): a title, and the status when no countdown applies.
+_SCREEN = {"checkin": ("CHECKING IN", ""), "urgent": ("URGENT REPORT", ""),
+           "help": ("GETTING HELP", "Getting help."), "sending": ("SENDING ALERT", "Sending the alert to contacts."),
+           "opened": ("ALERT SENT", "Alert sent. Delivery not confirmed.")}
+
+
 def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):
     """The reason for the note, in ordinary words. No measurements.
 
@@ -321,6 +327,23 @@ class SandboxAssist:
         if self._timings != USUAL:
             incident["waits"] = "shorter: higher risk"
         return incident
+
+    def screen(self, now):
+        """The open incident for the profile card: (whose profile or None, title, status, shared lines).
+
+        None when nothing is open. The status says where the alert stands, never that help is coming."""
+        if self.phase == "idle":
+            return None
+        title, status = _SCREEN[self.phase]
+        if self._sending_follow_up:
+            status = "Telling contacts they are okay."
+        elif self.phase in ("checkin", "urgent") and self._asked_at is not None:
+            waited = now - self._asked_at
+            left = max(0, round(self._timings[2] - waited))
+            status = (f"Asked {round(waited)} s ago. Alert in {left} s." if self.phase == "checkin"
+                      else f"Say send the alert, or I'm okay. Alert in {left} s.")
+        whose = self._profile.name if self._profile is not None else None
+        return whose, title, status, tuple(self._shared())
 
     @property
     def steps(self):

@@ -85,6 +85,26 @@ class Drawing(unittest.TestCase):
             self.assertEqual(shown.shape, (HEIGHT, 960, 3))
             np.testing.assert_array_equal(frame, before)
 
+    def test_an_open_incident_shows_its_card_with_every_layer_off(self):
+        person = Person("p", "named", "Rohan", 0.7)
+        calm = Hud(Layers(()), Clock()).render(_frame(), [], None, _facts(face=FACE, person=person))
+        alert = Hud(Layers(()), Clock()).render(_frame(), [], None, _facts(
+            face=FACE, person=person, incident=("Rohan", "CHECKING IN", "Asked 3 s ago. Alert in 27 s.", ())))
+        self.assertFalse(np.array_equal(calm, alert))
+
+    def test_health_lines_only_with_health_details_on_and_only_on_their_own_card(self):
+        person = Person("p", "named", "Rohan", 0.7)
+
+        def card(layers, whose):
+            incident = (whose, "CHECKING IN", "Asked 3 s ago. Alert in 27 s.", ("Age: 72", "Allergies: Penicillin"))
+            return Hud(Layers(layers), Clock()).render(_frame(), [], None, _facts(face=FACE, person=person,
+                                                                                incident=incident))
+
+        hidden = card({"profile"}, "Rohan")
+        self.assertFalse(np.array_equal(hidden, card({"profile", "health"}, "Rohan")))
+        np.testing.assert_array_equal(hidden[ABOVE_LAYER_LINE],  # not this person's profile
+                                      card({"profile", "health"}, "Amma")[ABOVE_LAYER_LINE])
+
     def test_a_layer_switched_off_draws_nothing_of_its_own(self):
         facts = _facts(face=FACE, face_mesh=FACE)
         without = Hud(Layers(()), Clock()).render(_frame(), [], None, facts)

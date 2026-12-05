@@ -176,6 +176,12 @@ greater risk than a younger person." Built:
   thinner, insulin, allergies, a child); the alert carries the shared parts. Only ever more
   careful. Nobody unnamed, and nobody reported about, gets a profile.
 - Ruby's conversation model is told the shared parts only while an incident is open.
+- The profile card (owner, 5 December 2026): every day it shows who, how sure (face or body),
+  posture, "Health profile: on file / none" and "Watch: on", never the profile itself. During an
+  incident it turns orange, shows where it stands ("Asked 12 s ago. Alert in 18 s."), even with
+  every layer off, and shows the shared parts on that person's own card only. The "health details"
+  layer (m in the layer menu, or "Ruby, hide health details") hides them; it is off in the demo,
+  scan, hologram and model presets. The alert to contacts is complete either way.
 - Awaiting a doctor's review: the shorter waits, which conditions match which signs, the steps.
   The pose holds (how long a sign must last) are unchanged: shortening them needs recordings.
 

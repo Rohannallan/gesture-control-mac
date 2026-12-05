@@ -49,7 +49,7 @@ _MEDICAL = ("medical", "lab")
 
 MENU_KEYS = {"h": "hands", "f": "face", "p": "profile", "b": "body", "n": "network", "t": "telemetry",
              "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii",
-             "6": "mannequin"}  # inside the layer menu
+             "6": "mannequin", "m": "health"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
 
@@ -76,6 +76,9 @@ class HudFacts:
     systems: tuple = ()  # (name, running) for the models and services, for the network layer
     outline: Optional[tuple] = None  # the edge of the person's silhouette, (x, y) fractions, from the pose model
     mannequin: Optional[tuple] = None  # (field, value) of the named person's measured body profile
+    health_on_file: Optional[bool] = None  # whether the named person has a health profile; None when unknown
+    watch: bool = False  # the medical layer is watching
+    incident: Optional[tuple] = None  # (whose profile or None, title, status, shared lines) while one is open
 
 
 def reading(value, pattern):
@@ -134,7 +137,8 @@ class Hud:
             self._surveil(canvas)
         else:
             self._grade(canvas)
-        face_crop = _crop_face(canvas, facts.face) if "profile" in shown else None
+        card = "profile" in shown or facts.incident is not None  # an open incident's card is always shown
+        face_crop = _crop_face(canvas, facts.face) if card else None
         if "ascii" in shown or "particles" in shown:
             self._body_as_data(canvas, facts, shown, ink, now)
 
@@ -150,8 +154,8 @@ class Hud:
             sides = dict(facts.handedness)
             for landmarks, state, owns in hands:
                 _hand(canvas, landmarks, state, owns, sides.get(state.track_id), accent, ink)
-        if "profile" in shown:
-            _profile(canvas, facts, face_crop, accent)
+        if card:
+            _profile(canvas, facts, face_crop, accent, "health" in shown)
         if "telemetry" in shown:
             _telemetry(canvas, facts.telemetry)
         if "mannequin" in shown:
@@ -433,8 +437,14 @@ _HEADLINE = {
 }
 
 
-def _profile(canvas, facts, face_crop, accent):
-    """The Watch Dogs 1 card: name, one headline, a few dim rows. Only what face_id decided."""
+def _profile(canvas, facts, face_crop, accent, health):
+    """The Watch Dogs 1 card: name, one headline, a few dim rows. Only what face_id decided.
+
+    Every day: who, how sure, posture, whether a health profile is on file, whether Ruby is
+    watching; never the profile itself. While an incident is open the card turns orange, says
+    where the incident stands, and, with `health` on, shows the parts of the profile the person
+    agreed to share in alerts, and only on that person's own card (owner, 5 December 2026).
+    """
     person = facts.person
     if person is None or facts.face is None:
         return
@@ -451,11 +461,19 @@ def _profile(canvas, facts, face_crop, accent):
 
     rows = []
     if person.score is not None:
-        rows.append(f"Match: {person.score:.2f}")
+        rows.append(f"Match {person.score:.2f} · {'Body' if person.by_body else 'Face'}")
     if facts.posture:
         rows.append(f"Posture: {facts.posture}")
-    if facts.yaw is not None and facts.pitch is not None:
-        rows.append(f"Head: yaw {facts.yaw:+.0f}°, pitch {facts.pitch:+.0f}°")
+    if facts.incident is not None:
+        whose, title, status, shared = facts.incident
+        name, headline, accent = f"{name} — {title}", status, ORANGE
+        if health and named and whose == person.name:
+            rows += list(shared)
+    else:
+        if named and facts.health_on_file is not None:
+            rows.append(f"Health profile: {'on file' if facts.health_on_file else 'none'}")
+        if facts.watch:
+            rows.append("Watch: on")
     head_w = _width(headline, SANS, 17, 600) + 28
     width = max(head_w, max((_width(row, SANS, 13, 400) for row in rows), default=0) + 20, 170)
     thumb = 70
@@ -470,7 +488,7 @@ def _profile(canvas, facts, face_crop, accent):
     if face_crop is not None:
         canvas[y:y + thumb, left:left + thumb] = cv2.resize(face_crop, (thumb, thumb))
         cv2.rectangle(canvas, (left, y), (left + thumb, y + thumb), WHITE, 1)
-    _box(canvas, x, y, _width(name, SANS, 13, 600) + 20, 22, INK)
+    _box(canvas, x, y, _width(name, SANS, 13, 600) + 20, 22, ORANGE if facts.incident is not None else INK)
     text(canvas, name, (x + 10, y + 16), WHITE, 13, 600)
     y += 24
     cv2.rectangle(canvas, (x, y), (x + head_w, y + 28), WHITE, -1)

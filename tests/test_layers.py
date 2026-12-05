@@ -7,7 +7,7 @@ from threading import Event
 from unittest import mock
 
 from gesture_control.app import gesture_status
-from gesture_control.layers import LAYERS, Layers, describe, label_request, layer_request, model_labels
+from gesture_control.layers import LAYERS, PRESETS, Layers, describe, label_request, layer_request, model_labels
 from gesture_control.openai_ruby import LABELS
 from gesture_control.ruby import _NEEDS_CAMERA, Command, CommandInterpreter, CommandRequest, RubyListener
 from v0_harness import OPEN, hand, run_v0, script
@@ -74,7 +74,15 @@ class Words(unittest.TestCase):
         layers.apply("hide:face")
         status = gesture_status(mock.Mock(two_hand=False, control=False, clicking=True, drag=False), 0, True,
                                 mock.Mock(value="control"), "s1", 1, True, layers=layers)
-        self.assertEqual(status["display"], {"layers": ["hands", "profile"], "preset": "custom"})
+        # "health" joined the standard preset with the health profile card (owner, 5 December 2026).
+        self.assertEqual(status["display"], {"layers": ["hands", "health", "profile"], "preset": "custom"})
+
+    def test_health_details_can_be_hidden_by_name_and_are_off_in_the_demo_presets(self):
+        self.assertEqual(layer_request("hide health details"), "hide:health")
+        self.assertEqual(layer_request("hide medical details"), "hide:health")
+        presets = dict(PRESETS)
+        self.assertIn("health", presets["standard"])
+        self.assertTrue(all("health" not in presets[name] for name in ("demo", "scan", "hologram", "model")))
 
 
 class RubyRoutes(unittest.TestCase):
