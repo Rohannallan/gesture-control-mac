@@ -146,6 +146,23 @@ detailed view; no rule acts on them yet, and the lab report is unchanged. The ow
 profile learned from the set: 3183 readings, shoulders 0.32 m, upper arm 0.23, forearm 0.20,
 torso 0.47.
 
+**B7: who is in the frame, with the body (owner, 5 December 2026).** "I want Ruby to actually
+start recognising whoever is in the frame in real time." Built ahead of M5/M6, within the
+identity rules: nobody is named from a body.
+- Keeping a name while the face is hidden (`continuity.py`). The body seen with the face (the
+  pose nose within half a shoulder-width of the face nose) is followed until both shoulders are
+  out of view for more than 2.5 s; while it holds, the confirmed name stays, marked "face hidden,
+  followed by body". Before, a name went 1 s after the face. Replayed on the owner's takes, the
+  name was kept while the face was hidden: P04 head on desk 7.7 of 7.8 s (3.4 before), P08
+  standing 15.6 of 15.6 (1.0), P09 bent to the floor 32.4 of 35.9 (2.0), P12 27.7 of 27.7 (3.0);
+  P11, walking away, let it go 2.5 s after the shoulders left. The RW01 takes predate the nose
+  point and cannot be replayed for this: they are re-recorded with the catalogue. The incident,
+  the medical layer and the body profile keep the person while the name holds.
+- The wake look and "who do you see": with no face but a body, "someone whose face I can't see"
+  and the posture, instead of nobody. The theme still needs the owner's face.
+- Not yet: naming someone from the body alone (needs a second person's takes), and more than one
+  person (M6).
+
 **C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
 measure how large the person is in the picture and say which features work from there; use a
 higher-resolution camera by cutting out the person for the face and hand models; enrol faces

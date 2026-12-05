@@ -172,6 +172,14 @@ PROFILE_MAX_COUNT = 20000
 # measurements, in shoulder-widths where they can be; the two in frame units depend on where
 # the camera sits (phase C). A posture is named once it has held POSTURE_HOLD_S.
 POSTURE_HOLD_S = 1.0
+# Keeping a name while the face is hidden (body continuity). The body seen with the face is
+# followed until both shoulders have been out of view for more than CONTINUITY_GAP_S. In the
+# owner's takes the pose model lost the shoulders for at most 0.1 s while sitting, up to 2.07 s
+# while falling forward or bending to the floor (RW01, P09, P12); leaving the desk, 21.6 s.
+CONTINUITY_GAP_S = 2.5
+# The body is the face's when the pose model's nose is within this many shoulder-widths of the
+# face model's nose.
+CONTINUITY_NOSE_WIDTHS = 0.5
 # Up from the chair: hips seen, shoulders narrower than this many frame heights (sitting, 5% of
 # readings, 0.32; standing and bent, medians 0.21) and their middle above this height in the
 # frame (sitting 0.66 to 0.85; standing 0.55, bent 0.19, standing in P12 0.34).

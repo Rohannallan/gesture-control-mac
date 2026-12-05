@@ -40,8 +40,11 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
+from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
-from gesture_control.face_id import KeychainFaces, LatestIdentity, look
+from gesture_control.derive import body_signals
+from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
+from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestBody
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
@@ -106,6 +109,7 @@ _PERSON_WORDS = {
     "checking": "checking who this is",
     "unknown": "someone I don't know",
     "uncertain": "a face I can't read clearly",
+    "body_only": "someone whose face I can't see",
 }
 
 
@@ -135,18 +139,25 @@ _BLIND_END = "The camera stopped, so the medical layer has stopped. I'm not watc
 
 def person_words(person):
     """Who is in view, in words. A name only when it is confirmed."""
-    return person.name if person.state == "named" else _PERSON_WORDS[person.state]
+    if person.state == "named":
+        return f"{person.name} (face hidden, followed by body)" if person.by_body else person.name
+    if person.state == "body_only" and person.posture:
+        return f"{_PERSON_WORDS['body_only']} ({person.posture})"
+    return _PERSON_WORDS[person.state]
 
 
 def who_reply(person):
     if person is None:
         return "Face recognition is off, sir: its model files are missing. See README.md (Setup)."
     if person.state == "named":
+        if person.by_body:
+            return f"I can see {person.name}, though not their face: I've kept track of them by their body."
         return f"I can see {person.name}."
     return {"no_face": "I can't see anyone right now.",
             "checking": "I can see a face. I'm still checking who it is.",
             "unknown": "I can see someone I don't know.",
-            "uncertain": "I can see a face, but not clearly enough to know who it is."}[person.state]
+            "uncertain": "I can see a face, but not clearly enough to know who it is.",
+            "body_only": "I can see someone, but not their face, so I can't tell who it is."}[person.state]
 
 
 def publish_gesture_status(folder, payload):
@@ -371,6 +382,19 @@ def _ruby_off():
     return 0
 
 
+def wake_body(frame):
+    """(a body in view, its posture or None) in one frame: for a wake look that saw no face."""
+    landmarker = PoseLandmarker(POSE_MODEL_PATH)
+    try:
+        seen = landmarker.detect(frame, 0.0)
+    finally:
+        landmarker.close()
+    height, width = frame.shape[:2]
+    derived = body_signals(seen, None, seen.source_timestamp_ns, width, height) if seen.valid else None
+    named = classify(True, derived)
+    return named not in (None, OUT_OF_VIEW), (named if named not in (None, OUT_OF_VIEW) else None)
+
+
 def wake_look():
     """Who is at the Mac as Ruby wakes, or None. The camera is open for at most WAKE_LOOK_S."""
     if not (FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists()):
@@ -378,7 +402,8 @@ def wake_look():
         return None
     started = time.perf_counter()
     try:
-        person = look(KeychainFaces().load(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
+        person = look(KeychainFaces().load(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
+                      body=wake_body if POSE_MODEL_PATH.exists() else None)
     except (CameraUnavailable, cv2.error) as error:
         print(f"Ruby could not look: {error}", flush=True)
         return None
@@ -487,6 +512,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     output = QuartzMouseOutput()
     identities = identity.HandIdentities()
     narration = LabNarration()
+    continuity = BodyContinuity()  # keeps a confirmed name while the face is hidden (medical B7)
     agent = SenderAgent()
     places = NearbyPlaces()
     # Production and the lab each keep their own scene. The lab's sender cannot reach the network.
@@ -841,12 +867,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         send(result.commands, transform_token)
         if face_identity is not None:
             # Without the face tracker, every check decides for itself whether a face is there.
-            face_identity.offer(frame, to_seconds(last_ns), raw.head.valid if raw.head is not None else head is None)
+            holds = continuity.update(to_seconds(last_ns), raw)
+            face_identity.offer(frame, to_seconds(last_ns), raw.head.valid if raw.head is not None else head is None,
+                                body_holds=holds)
             person = face_identity.person()
             if asked_who is not None:
                 answer = face_identity.take_answer()
                 if answer is None and time.perf_counter() - asked_who[1] >= IDENTITY_ASK_WAIT_S:
                     answer = person  # the checks did not settle in time: say what is known
+                if answer is not None and answer.state == "no_face" and body_in_view(raw):
+                    answer = Person(PERSON_ID, "body_only", posture=medical.posture.posture)
                 if answer is not None and ruby is not None:
                     request, asked_who = asked_who[0], None
                     if request is not None:

@@ -40,7 +40,8 @@ class Person:
 
     state: no_face (nobody in view), checking (a face, not yet decided), named (an enrolled
     person, confirmed), unknown (a face that matches nobody enrolled), uncertain (a face is
-    tracked but no clear face could be read).
+    tracked but no clear face could be read), body_only (a body in view, no face: nobody is
+    named from a body).
     score: the last check's cosine similarity to the best enrolled faceprint; None without one.
     """
 
@@ -48,6 +49,8 @@ class Person:
     state: str
     name: str | None = None
     score: float | None = None
+    by_body: bool = False  # named, with the face hidden: kept by following the body (continuity.py)
+    posture: str | None = None  # body_only: the posture seen (posture.py), when one could be named
 
     @property
     def enrolled(self):
@@ -111,12 +114,16 @@ def identify(frames, enrolled, read):
     return tracker.person
 
 
-def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S):
+def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=None):
     """Open the camera, see who is there, and close it again. At most `timeout` once it is open.
 
+    `body(frame)`, when given, reads the last frame for a body if no face was seen: it returns
+    (True, posture or None) for a body in view, (False, None) for none. Then the answer is
+    body_only: someone is there, and nobody is named from it.
     Raises CameraUnavailable when the camera cannot be opened.
     """
     cap = open_camera()
+    last = []
     try:
         opened = time.monotonic()
 
@@ -124,11 +131,17 @@ def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S):
             while (now := time.monotonic()) - opened < timeout:
                 ok, frame = cap.read()
                 if ok:
+                    last[:] = [frame]
                     yield now, frame
 
-        return identify(frames(), enrolled, lambda frame: faceprint(frame, detector_path, recognizer_path))
+        person = identify(frames(), enrolled, lambda frame: faceprint(frame, detector_path, recognizer_path))
     finally:
         cap.release()
+    if person.state == "no_face" and body is not None and last:
+        seen, posture = body(last[0])
+        if seen:
+            return Person(PERSON_ID, "body_only", posture=posture)
+    return person
 
 
 class IdentityTracker:
@@ -160,15 +173,22 @@ class IdentityTracker:
         if self._asked:
             self._asked, self._answer = False, self.person
 
-    def face(self, now, visible):
-        """Face continuity from the face tracker. A name is let go after IDENTITY_LOST_S unseen."""
+    def face(self, now, visible, body_holds=False):
+        """Face continuity from the face tracker. A name is let go after IDENTITY_LOST_S unseen,
+        unless `body_holds`: the body seen with the face is still in view (continuity.py)."""
         if visible:
             self._seen_at = now
             if self.person.state == "no_face":
                 self.person = Person(PERSON_ID, "checking")
                 self._last_check, self._streak = None, (None, 0)
+            elif self.person.by_body:
+                self.person = replace(self.person, by_body=False)
         elif self.person.state != "no_face" and (self._seen_at is None or now - self._seen_at >= IDENTITY_LOST_S):
-            self.forget()
+            if self.person.state == "named" and body_holds:
+                if not self.person.by_body:
+                    self.person = replace(self.person, by_body=True)
+            else:
+                self.forget()
 
     def forget(self):
         self.person = NOBODY
@@ -240,12 +260,16 @@ class LatestIdentity:
             self._thread = threading.Thread(target=self._loop, name="face-identity", daemon=True)
             self._thread.start()
 
-    def offer(self, frame, now, face_visible):
-        """Hand over a frame at session time `now`. Copies it only when a check is due."""
+    def offer(self, frame, now, face_visible, body_holds=False):
+        """Hand over a frame at session time `now`. Copies it only when a check is due.
+
+        `body_holds`: the body seen with the face is still in view, so a confirmed name is kept
+        while the face is hidden.
+        """
         with self._cond:
             if self.error is not None:
                 return
-            self._tracker.face(now, face_visible)
+            self._tracker.face(now, face_visible, body_holds)
             enrolment = self._enrolment
             if enrolment is not None:
                 if now - enrolment.started >= ENROL_TIMEOUT_S:
