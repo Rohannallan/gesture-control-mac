@@ -111,7 +111,8 @@ class Boundary(unittest.TestCase):
 
     def test_only_the_capture_module_opens_a_camera(self):
         sources = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]
-        users = [path.name for path in sources if "VideoCapture" in path.read_text()]
+        users = [path.name for path in sources
+                 if "VideoCapture" in path.read_text() or "AVCaptureSession" in path.read_text()]
         self.assertEqual(users, ["capture.py"])
 
 

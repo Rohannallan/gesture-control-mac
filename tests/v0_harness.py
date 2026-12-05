@@ -24,14 +24,24 @@ from gesture_control import app as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
-from gesture_control import config, mapping, perception, recording  # noqa: E402
+from gesture_control import capture, config, mapping, perception, recording  # noqa: E402
 from gesture_control.assist import _QuietPlaces  # noqa: E402
 from gesture_control.sender import SimulatedSender  # noqa: E402
 from gesture_control.signals import to_seconds  # noqa: E402
 
-FRAME_W, FRAME_H = config.CAMERA_WIDTH, config.CAMERA_HEIGHT
+FRAME_W, FRAME_H = config.CAMERAS[config.DEFAULT_CAMERA][2][:2]
 DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depend on the machine
 FPS = 30.0
+
+
+class _BuiltInCamera:
+    """The Mac's own camera, as capture.connected lists it."""
+
+    def localizedName(self):
+        return "MacBook Air Camera"
+
+    def deviceType(self):
+        return capture.AV.AVCaptureDeviceTypeBuiltInWideAngleCamera
 DT = 1 / FPS
 RECORDINGS = Path(__file__).parent / "fixtures" / "recordings"
 
@@ -170,17 +180,10 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             return image.copy(), clock[0], cursor[0]
 
     class FakeCapture:
-        def __init__(self, *args):
-            pass
+        fps = FPS
 
-        def set(self, *args):
-            return True
-
-        def isOpened(self):
-            return True
-
-        def get(self, prop):
-            return FPS
+        def __init__(self, choice, device, *mode):
+            self.name = device.localizedName()
 
         def release(self):
             pass
@@ -323,7 +326,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "FACE_DETECTOR_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-detector")),
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
             (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),
-            (g.cv2, "VideoCapture", FakeCapture),
+            (capture, "_permitted", lambda: True),
+            (capture, "connected", lambda: [_BuiltInCamera()]),
+            (capture, "Camera", FakeCapture),
             (g.cv2, "imshow", lambda name, image: setattr(run, "shown", image)),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),

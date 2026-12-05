@@ -6,7 +6,7 @@ so check the live page before buying. Each item says what starts it.
 
 | # | Item | Status | Starts when |
 |---|---|---|---|
-| 1 | [External webcam](#1-external-webcam) | Being ordered | The webcam arrives |
+| 1 | [External webcam](#1-external-webcam) | Kreo Owl connected 6 Dec; capture through AVFoundation, by name | 60-frame recordings |
 | 2 | [Two cameras at once](#2-two-cameras-at-once) | Planned | After 1, with an owner decision |
 | 3 | [Canon 200D as a camera](#3-canon-200d-as-a-camera) | Parked | The owner buys the parts |
 | 4 | [Ruby's mirror display](#4-rubys-mirror-display) | Scope drafted | The owner's decisions in its scope |
@@ -37,9 +37,16 @@ the Canon (less delay, one cable, runs all day).
   own thread) left the cursor at 30 frames a second. The total was about 0.9 of one core, with no
   heat warnings.
 
+**Arrived 6 December 2026: a Kreo Owl Camera (Sonix chip, USB 2.0 through the adapter).** Through
+AVFoundation it gives 59.8 frames a second at 640x480, 1280x720 and 1920x1080. OpenCV numbered it
+camera 0 and the Mac's camera 1 once it was plugged in, so the cursor and Ruby's wake look would
+silently have used it. Done: GestureLayer reads cameras through AVFoundation, by name (`--camera
+mac|kreo`); a missing camera stops the program and Ruby says it aloud. A full run on the Kreo
+processed 59.5 frames a second with nothing skipped (hand model 5.3 ms).
+
 **To do when it arrives, in this order:**
 
-1. **Choose cameras by name, not number.** The code opens `CAMERA_INDEX = 0` (`capture.py`), both for
+1. **Done (6 December 2026): choose cameras by name, not number.** The code opens `CAMERA_INDEX = 0` (`capture.py`), both for
    the cursor and for Ruby's wake look (`face_id.look`). The Mac already lists 0 = MacBook Air Camera
    and 1 = MacBook Air Desk View Camera, so a webcam can reorder them. Read the names from
    AVFoundation (pyobjc is installed). If the named camera is missing, say so; never fall back to

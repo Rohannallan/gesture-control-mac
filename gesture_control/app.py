@@ -40,7 +40,7 @@ import cv2
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
 from gesture_control.config import (
-    CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+    CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -207,9 +207,11 @@ _VERTICAL_REPLY = {
 _OPEN_INCIDENT = "An alert is open, sir. Tell me you're okay first, or say that you need help."
 
 
-def session_arguments(name, *, record, vertical, label=None, notes=None):
+def session_arguments(name, *, record, vertical, label=None, notes=None, camera=DEFAULT_CAMERA):
     """The GestureLayer process Ruby starts for one vertical."""
     arguments = ["--record" if record else "--analyze", name]
+    if camera != DEFAULT_CAMERA:
+        arguments.append(f"--camera={camera}")
     if label is not None:
         arguments.append(f"--label={label}")
     if notes is not None:
@@ -296,6 +298,8 @@ def main(argv=None):
     parser.add_argument("--vertical", choices=[item.value for item in Vertical], default=Vertical.CONTROL.value,
                         help="control, medical (camera on, cursor still), combined, or lab "
                              "(the medical sandbox: cursor still, alerts simulated)")
+    parser.add_argument("--camera", choices=list(CAMERAS), default=DEFAULT_CAMERA,
+                        help=f"which camera to use, by name (default: {DEFAULT_CAMERA}); never another one in its place")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
@@ -409,21 +413,24 @@ def wake_body(frame):
     return named not in (None, OUT_OF_VIEW), (named if named not in (None, OUT_OF_VIEW) else None)
 
 
-def wake_look():
-    """Who is at the Mac as Ruby wakes, or None. The camera is open for at most WAKE_LOOK_S."""
+def wake_look(camera=DEFAULT_CAMERA):
+    """(who is at the Mac as Ruby wakes or None, what Ruby says about the camera or None).
+
+    The camera is open for at most WAKE_LOOK_S. When it cannot be opened Ruby says so aloud.
+    """
     if not (FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists()):
         print("Ruby did not look: no face models in models/. See README.md (Setup).", flush=True)
-        return None
+        return None, None
     started = time.perf_counter()
     try:
         person = look(KeychainFaces().load(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
-                      body=wake_body if POSE_MODEL_PATH.exists() else None)
+                      body=wake_body if POSE_MODEL_PATH.exists() else None, camera=camera)
     except (CameraUnavailable, cv2.error) as error:
         print(f"Ruby could not look: {error}", flush=True)
-        return None
-    print(f"Ruby looked for {time.perf_counter() - started:.1f} s and sees: {person_words(person)}. "
-          "The camera is off again.", flush=True)
-    return person
+        return None, f"I couldn't look through {CAMERAS[camera][1]}, sir. {error}".split("\n")[0]
+    print(f"Ruby looked through {CAMERAS[camera][1]} for {time.perf_counter() - started:.1f} s and sees: "
+          f"{person_words(person)}. The camera is off again.", flush=True)
+    return person, None
 
 
 def run_ruby(args, base_name):
@@ -433,7 +440,9 @@ def run_ruby(args, base_name):
             number = 1
             announce = args.ruby_woken
             # Her hearing loads while she looks, so the look costs no extra wait.
-            person = wake_look() if announce else None
+            person, warning = wake_look(args.camera) if announce else (None, None)
+            if warning:
+                ruby.speak(warning)
             owner = load_contacts(CONTACTS_PATH)[0]
             while True:
                 two_hand = ruby.wait_for_start(RECORDINGS_DIR, announce=announce, person=person, owner=owner)
@@ -452,7 +461,7 @@ def run_ruby(args, base_name):
                     name = datetime.now().strftime("gesture-%Y%m%d-%H%M%S-%f")
                 record_path = RECORDINGS_DIR / name
                 arguments = session_arguments(name, record=bool(args.record), vertical=vertical,
-                                              label=args.label, notes=args.notes)
+                                              label=args.label, notes=args.notes, camera=args.camera)
                 try:
                     status = run_terminal_session(ruby, ROOT, record_path, arguments,
                                                   two_hand=two_hand, vertical=vertical)
@@ -489,9 +498,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
               "  then restart the terminal.")
 
     try:
-        cap = open_camera()
+        cap = open_camera(args.camera)
     except CameraUnavailable as error:
         raise SystemExit(str(error))
+    print(f"Camera: {cap.name} ({args.camera}), {CAMERAS[args.camera][2][0]}x{CAMERAS[args.camera][2][1]} "
+          f"at {cap.fps} frames a second.", flush=True)
 
     landmarker = HandLandmarker(MODEL_PATH)
     models = {"hand_landmarker": MODEL_PATH}

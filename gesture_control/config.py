@@ -6,8 +6,20 @@ only with a measured reason: record landmarks, replay them, then test live.
 """
 
 # --- Camera -----------------------------------------------------------------------------
-CAMERA_INDEX = 0
-CAMERA_WIDTH, CAMERA_HEIGHT = 640, 480
+# The cameras GestureLayer knows, by the word that chooses one (--camera): the start of the
+# name macOS gives it (None: the Mac's own camera, whatever its name), what Ruby calls it, and
+# (width, height, frames a second). Cameras are chosen by name, never by number: OpenCV
+# numbered the Kreo 0 once it was plugged in (6 December 2026). Both run at 640x480, the 4:3
+# size ACTIVE_REGION and every recording were tuned at; 16:9 would change how far the hand
+# travels to cross the screen. The Kreo gives 60 a second there (59.8 measured; 1080p too).
+CAMERAS = {
+    "mac": (None, "the Mac's camera", (640, 480, 30)),
+    "kreo": ("Kreo Owl", "the Kreo webcam", (640, 480, 60)),
+}
+DEFAULT_CAMERA = "mac"
+# Opening waits for the first picture, as OpenCV did, so the loop does not count the wait as
+# stalls: the Mac's camera took 0.9 s to send one, the Kreo 0.2 s. None by then: an error.
+CAMERA_FIRST_FRAME_S = 5.0
 # The camera delivers a frame every 33 ms. If none arrives for CAMERA_STALL_S the wait is
 # treated as a frame with no hand, and again every CAMERA_STALL_S after that, so a held drag
 # or scroll ends through its normal grace period and does not stay stuck. Long enough that a

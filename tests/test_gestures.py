@@ -43,10 +43,9 @@ class BaselineTuning(unittest.TestCase):
             "DOUBLE_PINCH_S": 0.5,
             "DOUBLE_PINCH_RADIUS": 0.12,
             "SCROLL_GAIN": 2280,
-            "CAMERA_WIDTH": 640,
-            "CAMERA_HEIGHT": 480,
         }
         self.assertEqual({k: getattr(config, k) for k in expected}, expected)
+        self.assertEqual(config.CAMERAS[config.DEFAULT_CAMERA][2][:2], (640, 480))
 
 
 class HandComingIntoView(unittest.TestCase):

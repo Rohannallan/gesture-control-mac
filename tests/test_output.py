@@ -1,6 +1,7 @@
 """The macOS boundary: how each input command becomes a Quartz event."""
 
 import types
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -124,7 +125,14 @@ class Boundary(unittest.TestCase):
         return {f.name: f.read_text().replace("QuartzMouseOutput", "") for f in files}
 
     def test_only_the_output_module_and_the_shortcut_listener_use_quartz(self):
-        self.assertEqual([name for name, text in self.sources().items() if "Quartz" in text], ["hotkey.py", "output.py"])
+        # capture.py reads camera pixels through CoreVideo, which PyObjC ships inside Quartz.
+        self.assertEqual([name for name, text in self.sources().items() if "Quartz" in text],
+                         ["capture.py", "hotkey.py", "output.py"])
+
+    def test_capture_uses_quartz_for_pixel_buffers_only(self):
+        used = set(re.findall(r"Quartz\.(\w+)", self.sources()["capture.py"]))
+        self.assertTrue(used)
+        self.assertEqual({name for name in used if not name.startswith(("CVPixelBuffer", "kCV"))}, set())
 
     def test_only_the_output_module_creates_or_posts_events(self):
         for name, text in self.sources().items():

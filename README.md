@@ -91,8 +91,19 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-`requirements.txt` pins the four packages used: MediaPipe (hand model), OpenCV (camera and
-preview), NumPy, and PyObjC's Quartz bindings (mouse and scroll events).
+`requirements.txt` pins the packages used, among them MediaPipe (hand model), OpenCV (images
+and the preview), NumPy, PyObjC's Quartz bindings (mouse and scroll events) and PyObjC's
+AVFoundation and libdispatch bindings (the camera, read through macOS's own camera framework).
+
+### Choosing the camera
+
+`--camera mac` (the default) uses the Mac's own camera; `--camera kreo` uses a Kreo Owl USB
+webcam. Cameras are chosen by name, never by number, and a camera that is not connected stops
+the program with a message naming the cameras there are; another one is never used in its
+place. Both run at 640x480, the size the cursor was tuned at: the Mac's camera at 30 frames a
+second, the Kreo at 60. The cameras are listed in `CAMERAS` in `gesture_control/config.py`.
+With Ruby, `--ruby --camera kreo` makes her wake-up look and her sessions use the Kreo; if it
+is missing she says so aloud.
 
 ### macOS permissions
 
@@ -173,7 +184,9 @@ Known limits:
   for its first half second.
 - **Hand leaving mid-drag.** After about a quarter of a second out of view the drag is dropped.
 - **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the camera runs
-  at 30 frames per second and a pinch must be seen on two frames.
+  at 30 frames per second and a pinch must be seen on two frames. On the Kreo at 60 frames a
+  second the two frames take half as long; the gestures have not been re-tuned on 60-frame
+  recordings yet.
 - **A drag held with a loose pinch can be let go and picked up again.**
 - **The preview window must stay open.** There is no background mode and no settings screen.
   Only the Control+Option+Command+M shortcut works without the preview focused.

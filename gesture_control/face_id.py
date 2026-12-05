@@ -24,7 +24,7 @@ import numpy as np
 
 from gesture_control.config import (
     ENROL_INTERVAL_S, ENROL_LOOKS, ENROL_PRINTS, ENROL_TIMEOUT_S, FACE_MATCH_COSINE, IDENTITY_ASK_TRIES, IDENTITY_CONFIRM,
-    IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S, WAKE_LOOK_S,
+    DEFAULT_CAMERA, IDENTITY_INTERVAL_S, IDENTITY_LOST_S, IDENTITY_RECHECK_S, WAKE_LOOK_S,
 )
 from gesture_control.capture import open_camera
 
@@ -114,15 +114,15 @@ def identify(frames, enrolled, read):
     return tracker.person
 
 
-def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=None):
+def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=None, camera=DEFAULT_CAMERA):
     """Open the camera, see who is there, and close it again. At most `timeout` once it is open.
 
     `body(frame)`, when given, reads the last frame for a body if no face was seen: it returns
     (True, posture or None) for a body in view, (False, None) for none. Then the answer is
     body_only: someone is there, and nobody is named from it.
-    Raises CameraUnavailable when the camera cannot be opened.
+    `camera` is which of CAMERAS to look through. Raises CameraUnavailable when it cannot be opened.
     """
-    cap = open_camera()
+    cap = open_camera(camera)
     last = []
     try:
         opened = time.monotonic()
