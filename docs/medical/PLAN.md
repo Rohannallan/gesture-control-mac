@@ -75,6 +75,38 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## B: detailed body tracking, before the scenario recordings (owner, 5 December 2026)
+
+The owner put this before recording the scenario catalogue: "a much more detailed posture
+recognition, body parts tracking and a detailed exoskeleton", to avoid mistakes and raise
+accuracy. Today: the lite pose model, 12 of 33 points, about 8 times a second, 2D only, three
+body measurements, no named posture, five face points drawn.
+
+Measured on the owner's Mac (5 December, 150 live frames, off the cursor thread): lite 4.6 ms,
+full 5.4 ms, heavy 11.8 ms per frame; each found the body in 148 of 150.
+
+- **B1 Perception.** The heavy pose model, all 33 points with each one's visibility, and the 3D
+  skeleton in metres (world landmarks), at about 15 per second. All raw, all recorded; older
+  recordings still load. Body tracking stays on its own thread: it never slows the cursor.
+- **B2 Measurements.** Each with a quality grade, missing when not seen: trunk angle and
+  forward/back lean, neck (head to shoulders), shoulder elevation, elbow and knee angles, body
+  centre, apparent height and their speed, left/right symmetry, hands near face or chest, and
+  each hand tied to the body's wrist (person attribution).
+- **B3 Postures.** Deterministic, with hysteresis and a written definition each: upright,
+  slouched, leaning forward, head on desk, reclined, leaning sideways, standing, bent down, low
+  or out of the chair, out of view. Postures are descriptions, never conclusions (§26).
+- **B4 Exoskeleton.** The full skeleton; face contours (brows, eyes outline, lips, jaw); joint
+  angles; each part coloured by how sure Ruby is (sure, unsure, not seen); the posture named;
+  a detail key to switch levels.
+- **B5 Proof.** A short posture set the owner records (each posture held, plus the moves
+  between them); a posture report like the lab report; the drop, lean and chin rules re-checked
+  on the new measurements. Then back to the scenario catalogue.
+
+**C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
+measure how large the person is in the picture and say which features work from there; use a
+higher-resolution camera by cutting out the person for the face and hand models; enrol faces
+with that camera; record the key scenarios where it will sit.
+
 ## The drop rule (owner, 5 December 2026)
 
 RW01 (falling forward onto folded arms) was invisible: the chin-down rule needs the face, and
