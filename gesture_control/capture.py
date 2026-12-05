@@ -172,9 +172,11 @@ class Camera:
         self._session.stopRunning()
 
 
-def open_camera(choice=DEFAULT_CAMERA):
-    """Open CAMERAS[choice] at its size and rate. Raises CameraUnavailable, naming the cameras there are."""
-    match, spoken, (width, height, fps) = CAMERAS[choice]
+def open_camera(choice=DEFAULT_CAMERA, size=None):
+    """Open CAMERAS[choice] at its size and rate, or at `size` (width, height, fps): the watching
+    camera's. Raises CameraUnavailable, naming the cameras there are."""
+    _, spoken, mode_wanted = CAMERAS[choice]
+    width, height, fps = size or mode_wanted
     if not _permitted():
         raise CameraUnavailable("GestureLayer may not use the camera. " + PERMISSION_HINT)
     devices = connected()

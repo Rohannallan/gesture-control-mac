@@ -23,6 +23,14 @@ CAMERA_FIRST_FRAME_S = 5.0
 # How often a session asks macOS which cameras are connected, to say when one is plugged in or
 # unplugged: 3 ms each time, on its own thread.
 CAMERA_POLL_S = 2.0
+# Combined mode (docs/cameras/PLAN.md, C3): the camera without gesture control watches, at
+# 1920x1080 for the face check and the surroundings, which gain from detail at a distance. 30
+# frames a second, the rate the medical layer was tuned and its lab scenarios recorded at, and
+# half the work of 60 beside the cursor. Hands, head and body are found in a copy shrunk to
+# WATCH_MODEL_SIZE: their models shrink every picture to a few hundred pixels anyway, and the
+# shrinking costs less on the full frame than converting it for each model.
+WATCH_MODE = (1920, 1080, 30)
+WATCH_MODEL_SIZE = (960, 540)
 # The camera delivers a frame every 33 ms. If none arrives for CAMERA_STALL_S the wait is
 # treated as a frame with no hand, and again every CAMERA_STALL_S after that, so a held drag
 # or scroll ends through its normal grace period and does not stay stuck. Long enough that a

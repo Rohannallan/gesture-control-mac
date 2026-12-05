@@ -1,7 +1,8 @@
 """Which camera has gesture control, as the owner chose it, which cameras each face was learnt
 through, and Ruby's words for the cameras.
 
-The choice is remembered between runs, so GestureLayer starts on the camera it was left on.
+The choice is remembered between runs, so GestureLayer starts on the camera it was left on, and
+with the other camera watching or not (combined mode, C3).
 capture.py opens cameras; this module only keeps the choice and says it. The faces record holds
 names and camera names only; the faceprints stay in the Keychain (face_id.py).
 """
@@ -48,9 +49,16 @@ def remembered(path=None):
     return control if control in CAMERAS else DEFAULT_CAMERA
 
 
-def remember(choice, path=None):
-    """Keep `choice` for the next run. A failure to save is said, and changes nothing now."""
-    _save({"control": choice}, CHOICE_PATH if path is None else path, "camera choice")
+def remembered_both(path=None):
+    """Whether the other camera was left watching (combined mode). False when nothing is saved."""
+    return _load(CHOICE_PATH if path is None else path).get("both") is True
+
+
+def remember(choice, path=None, both=None):
+    """Keep `choice`, and `both` unless it is None, for the next run. A failure to save is said,
+    and changes nothing now."""
+    path = CHOICE_PATH if path is None else path
+    _save({"control": choice, "both": remembered_both(path) if both is None else both}, path, "camera choice")
 
 
 def faces_learnt(name, path=None):
@@ -74,6 +82,14 @@ def forget_faces(name, path=None):
     record = _load(path)
     if record.pop(name, None) is not None:
         _save(record, path, "faces record")
+
+
+def both_words(control, on):
+    """What Ruby says when combined mode starts or stops."""
+    if on:
+        return (f"Both cameras are on, sir: {spoken(control)} has gesture control and "
+                f"{spoken(other(control))} is watching.")
+    return f"One camera now, sir: {spoken(control)}."
 
 
 def unlearnt_words(camera):
@@ -100,11 +116,15 @@ def listing(present):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def which_words(control, present, fps=None, running=True):
-    """Ruby's answer to "which camera": from the camera in use and the ones connected, nothing else."""
+def which_words(control, present, fps=None, running=True, watching=None):
+    """Ruby's answer to "which camera": from the cameras in use and the ones connected, nothing else.
+    `watching`: the camera watching beside it in combined mode, or None."""
     rate = f" at {fps} frames a second" if fps else ""
     lead = (f"Gesture control is using {spoken(control)}{rate}, sir."
             if running else f"Gesture control will use {spoken(control)} when it starts, sir.")
+    if watching is not None:
+        lead += f" {spoken(watching)[0].upper()}{spoken(watching)[1:]} " + (
+            "is watching." if running else "will watch.")
     return f"{lead} Connected: {listing(present)}."
 
 

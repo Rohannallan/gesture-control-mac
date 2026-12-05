@@ -45,7 +45,7 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
           "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "CAMERA_KREO", "CAMERA_MAC", "CAMERA_SWAP",
-          "CAMERA_WHICH", *model_labels(), "NONE")
+          "CAMERA_WHICH", "CAMERA_BOTH", "CAMERA_ONE", *model_labels(), "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -71,6 +71,8 @@ Two cameras can run gesture control: the Mac's own camera (the default) and the 
 which he places where he likes. CAMERA_KREO gives gesture control to the Kreo, CAMERA_MAC to the
 Mac's camera, CAMERA_SWAP to the other one: he asks in any words, for example when the other
 camera faces him better. CAMERA_WHICH says which camera is in use and which are connected.
+CAMERA_BOTH turns on both cameras: the one with gesture control keeps it, and the other watches
+his body, face and surroundings; CAMERA_ONE goes back to the camera with gesture control alone.
 Controller state "cameras" names the camera with gesture control (or that will have it when it
 starts) and the ones connected; say only what it says, and never guess a camera.
 The screen shows what you see in layers: """ + ", ".join(LAYERS) + """. SHOW_ and HIDE_ followed by a

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pathlib import Path
 
-from gesture_control.cameras import missing_words, other, remember, remembered, spoken, which_words
+from gesture_control.cameras import missing_words, other, remember, remembered, remembered_both, spoken, which_words
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.capture import present as cameras_present
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
@@ -70,6 +70,8 @@ class Command(Enum):
     CAMERA_MAC = "give the mac camera gesture control"
     CAMERA_SWAP = "swap the cameras"
     CAMERA_WHICH = "which camera are you using"
+    CAMERA_BOTH = "use both cameras"
+    CAMERA_ONE = "use one camera"
 
 
 @dataclass(frozen=True)
@@ -229,6 +231,15 @@ def _phrases():
                    "which cameras are connected", "what cameras are connected", "is the webcam connected",
                    "is the kreo connected", "which camera are you looking through"):
         phrases[phrase] = Command.CAMERA_WHICH
+    for phrase in ("use both cameras", "use both the cameras", "both cameras", "both cameras on",
+                   "turn on both cameras", "switch on both cameras", "start both cameras", "use the two cameras",
+                   "combined camera mode", "use the other camera to watch", "let the other camera watch",
+                   "watch with the other camera", "turn on the second camera"):
+        phrases[phrase] = Command.CAMERA_BOTH
+    for phrase in ("use one camera", "use only one camera", "one camera", "just one camera", "only one camera",
+                   "turn off the second camera", "stop the second camera", "stop watching with the other camera",
+                   "turn off the other camera", "stop using both cameras", "single camera"):
+        phrases[phrase] = Command.CAMERA_ONE
     return phrases
 
 
@@ -305,9 +316,12 @@ _MODEL_CONTROL = {
     "CAMERA_MAC": Command.CAMERA_MAC,
     "CAMERA_SWAP": Command.CAMERA_SWAP,
     "CAMERA_WHICH": Command.CAMERA_WHICH,
+    "CAMERA_BOTH": Command.CAMERA_BOTH,
+    "CAMERA_ONE": Command.CAMERA_ONE,
 }
 # Camera choices need no session: with nothing running Ruby keeps the choice for the next one.
-_CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP, Command.CAMERA_WHICH}
+_CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP, Command.CAMERA_WHICH,
+                   Command.CAMERA_BOTH, Command.CAMERA_ONE}
 # Ruby plays and stops the theme herself, at once, whatever is running. "I am here" said to
 # someone else must not start music, so the theme needs her name even inside a session.
 _THEME_ACTIONS = {Command.THEME, Command.THEME_OFF}
@@ -738,7 +752,7 @@ def describe_status(status):
     if status.get("gesture_layer") == "stopped":
         if cameras:
             return "Gesture control is not running. " + which_words(
-                cameras["gesture_control"], cameras["connected"], running=False)
+                cameras["gesture_control"], cameras["connected"], running=False, watching=cameras.get("watching"))
         return "Gesture control is not running."
     hands = status.get("hands_detected")
     mode = {"two_hand": "both hands", "single_hand": "one hand"}.get(status.get("interaction_mode"), "unknown")
@@ -754,16 +768,24 @@ def describe_status(status):
               f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
     if cameras:
         speech += " " + which_words(cameras["gesture_control"], cameras["connected"],
-                                    cameras.get("frames_per_second"))
+                                    cameras.get("frames_per_second"), watching=cameras.get("watching"))
     return speech
 
 
 def idle_camera(command, present=None):
     """Ruby's answer to a camera command with nothing running: the choice is kept for the next session."""
     present = cameras_present() if present is None else present
-    control = remembered()
+    control, both = remembered(), remembered_both()
     if command is Command.CAMERA_WHICH:
-        return which_words(control, present, running=False)
+        return which_words(control, present, running=False, watching=other(control) if both else None)
+    if command in (Command.CAMERA_BOTH, Command.CAMERA_ONE):
+        wanted = command is Command.CAMERA_BOTH
+        if wanted and other(control) not in present:
+            return missing_words(other(control), present)
+        remember(control, both=wanted)
+        return ("Done, sir. " + (f"Both cameras will be on when it starts: {spoken(control)} for gesture control "
+                                  f"and {spoken(other(control))} watching." if wanted
+                                  else f"Only {spoken(control)} will be on when it starts."))
     choice = {Command.CAMERA_KREO: "kreo", Command.CAMERA_MAC: "mac"}.get(command) or other(control)
     if choice not in present:
         return missing_words(choice, present)
@@ -961,7 +983,8 @@ class RubyListener:
         path = self.status_path
         if path is None:  # the camera facts too, so "which camera" is answered from them
             return {"gesture_layer": "stopped", "camera": "off",
-                    "cameras": {"gesture_control": remembered(), "connected": sorted(cameras_present())}}
+                    "cameras": {"gesture_control": remembered(), "connected": sorted(cameras_present()),
+                                "watching": other(remembered()) if remembered_both() else None}}
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             age = time.monotonic() - loaded["updated_at"]

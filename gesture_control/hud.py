@@ -11,7 +11,7 @@ delays the cursor.
 """
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -79,6 +79,35 @@ class HudFacts:
     health_on_file: Optional[bool] = None  # whether the named person has a health profile; None when unknown
     watch: bool = False  # the medical layer is watching
     incident: Optional[tuple] = None  # (whose profile or None, title, status, shared lines) while one is open
+
+
+def side_by_side(control, watching):
+    """Combined mode's picture: the control camera's on the left, the watching camera's on the
+    right at the same height. Two pictures side by side, never blended. (canvas, the left share of
+    its width)."""
+    height = control.shape[0]
+    right = cv2.resize(watching, (round(watching.shape[1] * height / watching.shape[0]), height),
+                       interpolation=cv2.INTER_AREA)
+    return np.hstack((control, right)), control.shape[1] / (control.shape[1] + right.shape[1])
+
+
+def placed(hands, facts, split):
+    """Hands from the control picture and HudFacts from the watching one, moved into their halves of
+    side_by_side's canvas. `split`: its left share; None leaves both as they are."""
+    if split is None:
+        return hands, facts
+
+    def right(x):
+        return split + x * (1 - split)
+
+    def points(pairs):
+        return None if pairs is None else tuple((right(x), y) for x, y in pairs)
+
+    hands = [(tuple(point._replace(x=point.x * split) for point in landmarks), state, owns)
+             for landmarks, state, owns in hands]
+    body = None if facts.body is None else tuple((name, right(x), y, sure) for name, x, y, sure in facts.body)
+    return hands, replace(facts, face=points(facts.face), face_mesh=points(facts.face_mesh), body=body,
+                          outline=points(facts.outline))
 
 
 def reading(value, pattern):

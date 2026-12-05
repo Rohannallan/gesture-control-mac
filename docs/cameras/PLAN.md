@@ -16,7 +16,7 @@ Owner's decisions, 6 December 2026:
 - The Kreo's resolution and wide angle are to be used much more, and depth from measured
   distance is wanted later (C5).
 
-C1 and C2 are built (see "Order of work"). The owner found the Kreo at 60 frames a second
+C1, C2 and C3 are built (see "Order of work"). The owner found the Kreo at 60 frames a second
 "surprisingly very smooth" for clicking and gestures (6 December 2026).
 
 ## What each camera is (measured 6 December 2026)
@@ -123,11 +123,28 @@ Each phase gets its own commit and tests.
 
    Tests: her answers come from the real camera list, never guessed.
    Moved to C3: looking through a named camera, which needs both cameras open at once.
-3. **C3 Combined mode:**
-   - the watch camera at 1080p feeds the body, face, identity and surroundings trackers;
-   - the control camera feeds the hands;
-   - looking through a named camera ("who do you see through the webcam?");
-   - the AGENTS.md rule above.
+3. **C3 Combined mode. Built 6 December 2026:**
+   - `--both-cameras` (remembered), the `b` key, and Ruby: "use both cameras", "use one camera".
+     The camera with gesture control keeps it; the other watches at 1920x1080 and 30 frames a
+     second (`WATCH_MODE`). "Give the Kreo gesture control" makes the cameras trade jobs.
+   - The watching camera (`watch_camera.py`) runs on its own thread with hand and face models of
+     its own; the body and surroundings models read its frames. Its readings become a record of
+     their own (its source, its timestamps, its hand tracks) with a pipeline that never sends
+     input. The body, the face check, the surroundings and the medical layer read that record,
+     once per watching frame; the cursor reads only the control camera. A pinch only the watching
+     camera sees never clicks (tested).
+   - The preview shows the two pictures side by side, each marked with its own camera's
+     readings. Recording saves the watching camera's measurements in `watch/` beside the
+     session's.
+   - Unplugging the watching camera goes back to one camera; unplugging the control camera hands
+     gesture control to the other, alone. A watching model that fails is said and stops
+     watching; the cursor carries on.
+   - Measured (15 s each, Kreo controlling at 60, the medical layer watching): the cursor
+     processed 59.2 frames a second alone and 55.9 with the Mac's camera watching; the hand model
+     took 5.3 ms (p95 8.6) alone and 6.8 ms (p95 12.0) with both. Not yet measured: heat over a
+     long session.
+   - Not built: looking through a named camera ("who do you see through the webcam?"). In
+     combined mode Ruby's face checks are the watching camera's.
 
    Measured: cursor frames and hand-model time with both running (a simulated second stream kept
    the cursor at 30 frames a second at about 0.9 of one core), and heat on the fanless Air over a

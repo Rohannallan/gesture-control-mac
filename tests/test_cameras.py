@@ -224,9 +224,10 @@ class CameraFacts(unittest.TestCase):
 
     def test_with_nothing_running_her_status_has_the_cameras(self):
         with mock.patch("gesture_control.ruby.cameras_present", lambda: {"mac", "kreo"}), \
-                mock.patch("gesture_control.ruby.remembered", lambda: "kreo"):
+                mock.patch("gesture_control.ruby.remembered", lambda: "kreo"), \
+                mock.patch("gesture_control.ruby.remembered_both", lambda: False):
             status = RubyListener().gesture_status()
-        self.assertEqual(status["cameras"], {"gesture_control": "kreo", "connected": ["kreo", "mac"]})
+        self.assertEqual(status["cameras"], {"gesture_control": "kreo", "connected": ["kreo", "mac"], "watching": None})
         self.assertEqual(describe_status(status),
                          "Gesture control is not running. Gesture control will use the Kreo webcam when it starts, "
                          "sir. Connected: the Mac's camera and the Kreo webcam.")
@@ -236,7 +237,8 @@ class CameraFacts(unittest.TestCase):
         with mock.patch.object(app, "publish_gesture_status", lambda folder, payload: published.append(payload)):
             _session(["--unified"], {}, frames=script((20, hand(**OPEN))), cameras=["mac", "kreo"])
         self.assertEqual(published[-1]["cameras"],
-                         {"gesture_control": "mac", "frames_per_second": 30.0, "connected": ["kreo", "mac"]})
+                         {"gesture_control": "mac", "frames_per_second": 30.0, "connected": ["kreo", "mac"],
+                          "watching": None})
         self.assertTrue(describe_status(published[-1]).endswith(
             "Gesture control is using the Mac's camera at 30.0 frames a second, sir. "
             "Connected: the Mac's camera and the Kreo webcam."))

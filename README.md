@@ -114,6 +114,11 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
   connected is said, never replaced by another: a missing camera stops the program at start,
   and Ruby says so at wake-up. Plugging a camera in or out mid-session is said aloud; if the
   camera in use is unplugged, gesture control moves to the other one and Ruby says so.
+- **Both cameras (combined mode).** `--both-cameras`, the `b` key, or "Ruby, use both cameras"
+  ("use one camera" to stop). The camera with gesture control keeps it; the other watches your
+  body, face and surroundings at 1080p, and the medical layer reads it. The preview shows both
+  pictures side by side. Asking Ruby to give the other camera gesture control swaps their jobs.
+  It costs the cursor about 1.5 ms a frame (measured on the Kreo at 60 frames a second).
 - **Your face on each camera.** Ruby notes which camera each "remember my face" was learnt
   through. If yours was never learnt through the camera in use, she says so and asks you to face
   it and say "remember my face".
