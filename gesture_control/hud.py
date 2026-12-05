@@ -127,8 +127,10 @@ class Hud:
         self._grade_mask = None
 
     def key(self, key):
-        """Handle a key press. True when the HUD used it (the layer menu, Tab)."""
+        """Handle a key press. True when the HUD used it (the layer menu, Tab). q always reaches the app."""
         now = self._clock()
+        if key == ord("q"):
+            return False
         if key == TAB:
             self.layers.cycle()
             return True
@@ -424,7 +426,10 @@ _advances = {}
 def _advance(char, font, size, weight):
     key = (char, id(font), size, weight)
     if key not in _advances:
-        _advances[key] = cv2.putText(_scratch, char, (0, 0), WHITE, font, size, weight)[0][0]
+        advance = cv2.putText(_scratch, char, (0, 0), WHITE, font, size, weight)[0][0]
+        # OpenCV gives a space, a colon or a full stop about 2 px at these sizes, narrower than
+        # the font draws them, so "Match: 0.71" ran together.
+        _advances[key] = max(advance, size * 0.3) if char in " :;.,'" else advance
     return _advances[key]
 
 

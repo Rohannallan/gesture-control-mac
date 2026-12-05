@@ -1,64 +1,112 @@
-"""The HUD draws only what was measured, and keeps an urgent card steady."""
+"""The HUD: layers on command, only what was measured, and the safety parts always shown."""
 
-import math
-import random
 import unittest
 from types import SimpleNamespace
 
 import numpy as np
 
-from gesture_control.hud import HEIGHT, Hud, HudFacts, finite
+from gesture_control.face_id import Person
+from gesture_control.hud import HEIGHT, LAYERS, MENU_S, PRESETS, TAB, Hud, HudFacts, Layers
 from gesture_control.signals import Landmark
 from v0_harness import OPEN, hand, run_v0, script
 
-INTENT = (("engage", 0.9), ("select", 0.5), ("click", 0.1), ("scroll", 0.0), ("drag", 0.0))
+FACE = ((0.5, 0.4), (0.5, 0.3), (0.5, 0.5), (0.45, 0.4), (0.55, 0.4))
 
 
 def _facts(**changes):
-    base = dict(vertical="control", camera_fps=30.0, processed_fps=29.0, infer_ms=None, latency_ms=None, tracks=0,
-                clicks=0, double_clicks=0, mode="no hand", index_ratio=None, middle_ratio=None, control=False,
-                clicking=True, drag=False, intent=INTENT)
+    base = dict(vertical="control", fps=29.0, ruby="listening")
     base.update(changes)
     return HudFacts(**base)
 
 
-def _clock(*times):
-    values = iter(times)
-    return lambda: next(values)
+ABOVE_LAYER_LINE = slice(0, HEIGHT - 60)  # the bottom line names the layers that are on
 
 
 def _frame():
     return np.random.default_rng(0).integers(0, 255, (480, 640, 3), dtype=np.uint8)
 
 
-class Hud_(unittest.TestCase):
-    def test_missing_values_draw_without_inventing_numbers(self):
-        frame = _frame()
-        before = frame.copy()
-        shown = Hud(clock=_clock(0.0, 0.5)).render(frame, [], None, _facts(camera_fps=math.nan))
-        self.assertEqual(shown.shape, (HEIGHT, 960, 3))
-        np.testing.assert_array_equal(frame, before)  # the camera frame itself is left alone
+def _hand_view():
+    points = tuple(Landmark(0.5 + 0.01 * i, 0.6 - 0.01 * i, 0.0) for i in range(21))
+    facts = SimpleNamespace(pinched=True, scrolling=False, settling=False, scroll_live=False)
+    return points, SimpleNamespace(track_id="hand_0", facts=facts, seen=True, holding=False, dragging=False), True
 
-    def test_a_hand_a_face_and_a_card_are_drawn(self):
-        points = tuple(Landmark(0.5 + 0.01 * i, 0.6 - 0.01 * i, 0.0) for i in range(21))
-        state = SimpleNamespace(track_id="hand_0", facts=SimpleNamespace(pinched=True, scrolling=False))
-        face = ((0.5, 0.4), (0.5, 0.3), (0.5, 0.5), (0.45, 0.4), (0.55, 0.4))
-        facts = _facts(face=face, person="someone I don't know", person_state="unknown", yaw=3.0,
-                       index_ratio=0.1, middle_ratio=0.8, mode="pinch", recording=("demo", 10, 1),
-                       context=("Ruby is listening.",))
-        shown = Hud(clock=_clock(0.0, 5.0)).render(_frame(), [(points, state, True)], ("MOUSE CONTROL ON", (0, 0, 0)), facts)
-        self.assertEqual(shown.shape, (HEIGHT, 960, 3))
 
-    def test_nothing_glitches_while_an_urgent_card_shows(self):
-        urgent = _facts(context=("URGENT: Chest pain", "  1. Sit down.", "  Source: card. Review"))
-        calm = _facts(context=("Ruby is listening.",))
-        for facts, same in ((urgent, True), (calm, False)):
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class LayerSwitching(unittest.TestCase):
+    def test_presets_cycle_and_a_changed_preset_reads_custom(self):
+        layers = Layers()
+        self.assertEqual(layers.shown(), PRESETS[0][1])
+        self.assertEqual(layers.cycle(), PRESETS[1][0])
+        self.assertEqual(layers.shown(), PRESETS[1][1])
+        layers.toggle("face")
+        self.assertEqual(layers.preset_name, "custom")
+        layers.preset("clear")
+        self.assertEqual(layers.shown(), frozenset())
+
+    def test_the_menu_opens_switches_a_layer_and_closes(self):
+        clock, layers = Clock(), Layers()
+        hud = Hud(layers, clock)
+        self.assertFalse(hud.key(ord("f")))  # without the menu, f is not the HUD's
+        self.assertTrue(hud.key(ord("l")))
+        self.assertTrue(hud.key(ord("f")))
+        self.assertNotIn("face", layers.shown())
+        clock.now += MENU_S + 0.1  # the menu has closed itself
+        self.assertFalse(hud.key(ord("p")))
+        self.assertIn("profile", layers.shown())
+
+    def test_q_always_reaches_the_app_and_tab_cycles(self):
+        layers = Layers()
+        hud = Hud(layers, Clock())
+        hud.key(ord("l"))
+        self.assertFalse(hud.key(ord("q")))
+        self.assertTrue(hud.key(TAB))
+        self.assertEqual(layers.preset_name, PRESETS[1][0])
+
+
+class Drawing(unittest.TestCase):
+    def test_every_layer_and_none_draw_and_leave_the_camera_frame_alone(self):
+        facts = _facts(face=FACE, face_mesh=FACE, person=Person("p", "named", "Rohan", 0.7), posture="sitting",
+                       yaw=3.0, pitch=-2.0, handedness=(("hand_0", "Right"),), recording=("demo", 10, 1),
+                       context=("Lab: watching",))
+        for on in (LAYERS, ()):
             frame = _frame()
-            # Past the intro and past the first glitch's latest start, so a glitch is due.
-            one = Hud(clock=_clock(0.0, 9.5), rng=random.Random(1)).render(frame, [], None, facts)
-            two = Hud(clock=_clock(0.0, 9.5), rng=random.Random(2)).render(frame, [], None, facts)
-            self.assertEqual(np.array_equal(one, two), same)
+            before = frame.copy()
+            shown = Hud(Layers(on), Clock()).render(frame, [_hand_view()], ("MOUSE CONTROL ON", None), facts)
+            self.assertEqual(shown.shape, (HEIGHT, 960, 3))
+            np.testing.assert_array_equal(frame, before)
 
+    def test_a_layer_switched_off_draws_nothing_of_its_own(self):
+        facts = _facts(face=FACE, face_mesh=FACE)
+        without = Hud(Layers(()), Clock()).render(_frame(), [], None, facts)
+        with_face = Hud(Layers({"face"}), Clock()).render(_frame(), [], None, facts)
+        self.assertFalse(np.array_equal(without, with_face))
+        unseen = Hud(Layers({"face"}), Clock()).render(_frame(), [], None, _facts())  # no face: nothing drawn
+        empty = Hud(Layers(()), Clock()).render(_frame(), [], None, _facts())
+        np.testing.assert_array_equal(unseen[ABOVE_LAYER_LINE], empty[ABOVE_LAYER_LINE])
+
+    def test_mouse_control_and_an_urgent_card_show_with_every_layer_off(self):
+        clear = Hud(Layers(()), Clock())
+        plain = clear.render(_frame(), [], None, _facts())
+        banner = clear.render(_frame(), [], ("MOUSE CONTROL ON", None), _facts())
+        card = clear.render(_frame(), [], None, _facts(context=("URGENT: Chest pain", "  1. Sit down.")))
+        self.assertFalse(np.array_equal(plain, banner))
+        self.assertFalse(np.array_equal(plain, card))
+
+    def test_no_card_without_face_recognition(self):
+        on = Hud(Layers({"profile"}), Clock()).render(_frame(), [], None, _facts(face=FACE))
+        off = Hud(Layers(()), Clock()).render(_frame(), [], None, _facts(face=FACE))
+        np.testing.assert_array_equal(on[ABOVE_LAYER_LINE], off[ABOVE_LAYER_LINE])
+
+
+class InTheApp(unittest.TestCase):
     def test_the_app_shows_the_hud_and_h_switches_to_the_debug_view(self):
         run = run_v0(script((6, hand(**OPEN))), hud=True)
         self.assertEqual(run.shown.shape[0], HEIGHT)
@@ -67,10 +115,10 @@ class Hud_(unittest.TestCase):
         self.assertTrue(switched.overlays)
         self.assertEqual(switched.shown.shape[0], 480)
 
-    def test_finite(self):
-        self.assertIsNone(finite(None))
-        self.assertIsNone(finite(math.nan))
-        self.assertEqual(finite(0.0), 0.0)
+    def test_m_still_switches_mouse_control_with_the_hud_showing(self):
+        run = run_v0(script((6, hand(**OPEN))), keys={1: "m"}, hud=True)
+        self.assertEqual(run.overlays, [])
+        self.assertTrue(run.events)  # the cursor moved once control came on
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ Keys (the preview window must be focused):
     r  reset metrics
     x  detailed exoskeleton: the whole body, how sure each point is, angles, whose hand (medical, lab)
     h  switch between the HUD and the debug view (every pipeline reading, as text)
+    l  the HUD's layer menu (then a letter switches a layer)     Tab  the next layer preset
     1-9  while recording: mark this moment (the list is printed when recording starts)
     q / Esc  quit and print the metrics summary
 """
@@ -39,7 +40,7 @@ import cv2
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S
-from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, mode as gesture_mode, status_lines
+from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
@@ -52,7 +53,7 @@ from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
-from gesture_control.hud import Hud, HudFacts, finite
+from gesture_control.hud import Hud, HudFacts, Layers
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release
 from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
@@ -1034,24 +1035,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         return frame, hands, lines, banner, result.lab, body, hud_facts(result, raw, recording, lines[debug_lines:])
 
     def hud_facts(result, raw, recording, context):
-        primary, intent, head_signals = result.primary, result.intent, result.derived.head
-        face = None
-        if raw.head is not None and raw.head.valid and raw.head.face_landmarks and len(raw.head.face_landmarks) >= 5:
-            face = tuple((point.x, point.y) for point in raw.head.face_landmarks[:5])
-        latency = metrics.latency_ms[-1] if pipeline.control and primary.seen and metrics.latency_ms else None
+        head_signals, seen = result.derived.head, raw.head if raw.head is not None and raw.head.valid else None
+        face = tuple((point.x, point.y) for point in seen.face_landmarks) if seen and seen.face_landmarks else None
+        mesh = tuple((point.x, point.y) for point in seen.face_mesh) if seen and seen.face_mesh else None
         return HudFacts(
-            vertical.value, metrics.camera_fps, metrics.processed_fps, metrics.infer_ms[-1] if metrics.infer_ms else None,
-            latency, len(raw.hands), metrics.clicks, metrics.double_clicks,
-            gesture_mode(primary.facts, primary.seen, primary.holding, primary.dragging),
-            finite(primary.facts.index_ratio), finite(primary.facts.middle_ratio),
-            pipeline.control, pipeline.clicking, pipeline.drag,
-            (("engage", intent.engagement_confidence), ("select", intent.target_selection_confidence),
-             ("click", intent.click_confidence), ("scroll", intent.scroll_confidence), ("drag", intent.drag_confidence)),
+            vertical.value, metrics.processed_fps,
+            "off" if ruby is None else "unavailable" if ruby.error else "listening",
+            tuple((hand.track_id, hand.handedness_label) for hand in raw.hands), face, mesh, person,
+            medical.posture.posture if vertical in WATCHING else None,
             head_signals.yaw_deg if head_signals else None, head_signals.pitch_deg if head_signals else None,
-            head_signals.roll_deg if head_signals else None, head_signals.relative_distance if head_signals else None,
-            face, person_words(person) if person is not None else None, person.state if person is not None else None,
-            person.score if person is not None else None,
-            medical.posture.posture if vertical in WATCHING else None, recording, tuple(context))
+            recording, tuple(context))
 
     def process():
         """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""
@@ -1105,7 +1098,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if ruby is not None and two_hand:
             ruby.reply("You have access to both hands now, sir.")
         detailed = False  # the x key: the detailed exoskeleton (medical B4)
-        hud = Hud()  # the h key switches to the debug view (hud = None)
+        layers = Layers()  # which HUD layers show: the l menu, Tab, and Ruby switch them
+        hud = Hud(layers)  # the h key switches to the debug view (hud = None)
         while True:
             shown = preview.take(PREVIEW_IDLE_S)
             if shown is None and preview.closed:
@@ -1119,19 +1113,21 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:
                     if body is not None and detailed:
                         draw_exoskeleton(frame, *body, detailed=True)
-                    frame = hud.render(frame, hands, banner, facts, body[2] if body is not None and not detailed else None)
+                    frame = hud.render(frame, hands, banner, facts)
                 if lab is not None:
                     frame = render_lab(frame, lab)
                 cv2.imshow("GestureLayer", frame)
 
             key = cv2.waitKey(1) & 0xFF
+            if key != 255 and hud is not None and hud.key(key):  # the layer menu and Tab: drawing only
+                continue
             if key in (ord("q"), 27):
                 break
             if key == ord("x"):  # only the drawing changes: nothing the pipeline does
                 detailed = not detailed
                 continue
             if key == ord("h"):  # the same: HUD or debug view
-                hud = None if hud is not None else Hud()
+                hud = None if hud is not None else Hud(layers)
                 continue
             if key != 255:
                 with in_use:

@@ -309,7 +309,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "GlobalHotkey", FakeHotkey),
             (g, "LatestPreview", LockstepPreview if stuck_preview_s is None else g.LatestPreview),
             (g, "draw_overlay", overlay),
-            (g, "Hud", g.Hud if hud else lambda: None),
+            (g, "Hud", g.Hud if hud else lambda layers: None),
             (g, "status_lines", status),
             (g, "MODEL_PATH", Path(__file__)),  # only checked for existence; inference is stubbed
             (g, "FACE_MODEL_PATH", Path(__file__) if head else Path("/nonexistent/no-face-model")),
