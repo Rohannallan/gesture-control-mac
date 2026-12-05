@@ -308,7 +308,8 @@ def main(argv=None):
     if session_name is not None and (Path(session_name).name != session_name or session_name == ".."):
         parser.error("use a session name without a folder path")
     record_path = RECORDINGS_DIR / session_name if session_name else None
-    if record_path and record_path.exists():
+    # With Ruby the name is where the numbering starts: rw01, rw01-2, rw01-3... (run_ruby).
+    if record_path and record_path.exists() and not args.ruby:
         raise SystemExit(f"{record_path} already exists. Pick another name or delete it first.")
 
     if not MODEL_PATH.exists():

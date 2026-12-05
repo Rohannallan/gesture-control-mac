@@ -560,6 +560,22 @@ class RubyLaunch(unittest.TestCase):
         self.assertNotEqual(*paths)
         voice.__exit__.assert_called_once()
 
+    def test_a_name_already_used_numbers_the_next_take_instead_of_refusing(self):  # owner, 5 December 2026
+        voice = mock.MagicMock()
+        voice.__enter__.return_value = voice
+        voice.wait_for_start.side_effect = [False, KeyboardInterrupt()]
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(app, "RubyListener", return_value=voice), \
+                mock.patch.object(app, "run_terminal_session", return_value=0) as terminal, \
+                mock.patch.object(app, "RECORDINGS_DIR", Path(folder)), \
+                mock.patch.object(app, "MODEL_PATH", Path(__file__)), \
+                mock.patch.object(app, "open_camera"):
+            (Path(folder) / "rw01").mkdir()
+            self.assertEqual(app.main(["--ruby", "--record", "rw01", "--label", "RW01"]), 0)
+        _ruby, _root, path, arguments = terminal.call_args.args
+        self.assertEqual(path.name, "rw01-2")
+        self.assertIn("--label=RW01", arguments)
+
     def test_ruby_launches_the_medical_layer_without_gesture_control(self):
         voice = mock.MagicMock()
         voice.__enter__.return_value = voice
