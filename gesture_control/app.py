@@ -63,7 +63,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker, hand_box
+from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker
 from gesture_control.surroundings import describe as describe_surroundings, holding_reply, seen_reply, surroundings
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
@@ -899,8 +899,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
         looking = objects_tracker is not None and (vertical is not Vertical.CONTROL or asked_what is not None)
-        if looking:  # after the hands, so the detector can look closer at each
-            objects_tracker.offer(frame, stamp, tuple(hand_box(hand.image_landmarks) for hand in detections))
+        if looking:  # the medical verticals, and gesture control while a question waits
+            objects_tracker.offer(frame, stamp)
         now = last_frame_t = time.perf_counter()
         metrics.infer_ms.append((now - t0) * 1000)
         metrics.frame(now, seq)
