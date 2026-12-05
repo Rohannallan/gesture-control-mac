@@ -210,6 +210,21 @@ OBJECT_MIN_SCORE = 0.3
 OBJECT_SURE_SCORE = 0.7
 # "What am I holding" waits at most this long for a look taken after the question.
 OBJECT_ASK_WAIT_S = 2.5
+# Held things (owner, 6 December 2026: "if I take something in hand or show something to Ruby").
+# A square around each hand, HELD_ZOOM times the hand's size and at least HELD_MIN_PX, is cut from
+# the camera's full picture (1920x1080 on the watching camera) and given to the image classifier
+# (1000 kinds), at most every HELD_INTERVAL_S per camera. First guesses, to be set from the owner's
+# held-things check (gesture_control/held_check.py): sure at HELD_SURE_SCORE, "might be" from
+# HELD_MAYBE_SCORE, nothing below.
+HELD_ZOOM = 2.0
+HELD_MIN_PX = 160
+HELD_INTERVAL_S = 0.5
+HELD_SURE_SCORE = 0.5
+HELD_MAYBE_SCORE = 0.2
+# The surroundings card shows a newly recognised held thing for THING_CARD_S; Ruby remembers what
+# the cameras saw for ROOM_MEMORY_S, for "where is my phone?".
+THING_CARD_S = 5.0
+ROOM_MEMORY_S = 1800.0
 # Breathing movement (medical F4). UNPROVEN: built on the owner's request and held back. Its
 # levels are first guesses, to be set from the proof takes (B01 to B05 in RECORD_COMMANDS.md);
 # until BREATHING_PROVEN is True it is shown in the lab marked unproven and nothing else reads it.

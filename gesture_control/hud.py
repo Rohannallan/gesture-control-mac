@@ -79,6 +79,7 @@ class HudFacts:
     health_on_file: Optional[bool] = None  # whether the named person has a health profile; None when unknown
     watch: bool = False  # the medical layer is watching
     incident: Optional[tuple] = None  # (whose profile or None, title, status, shared lines) while one is open
+    thing: Optional[tuple] = None  # (headline, rows, close-up picture, box or None) while the surroundings card shows
 
 
 def side_by_side(control, watching):
@@ -185,6 +186,8 @@ class Hud:
                 _hand(canvas, landmarks, state, owns, sides.get(state.track_id), accent, ink)
         if card:
             _profile(canvas, facts, face_crop, accent, "health" in shown)
+        if facts.thing is not None:  # a few seconds, then gone: not a layer
+            _thing(canvas, facts.thing, accent)
         if "telemetry" in shown:
             _telemetry(canvas, facts.telemetry)
         if "mannequin" in shown:
@@ -530,6 +533,37 @@ def _profile(canvas, facts, face_crop, accent, health):
         _box(canvas, x, y, _width(row, SANS, 13, 400) + 20, 20, INK, 0.7)
         text(canvas, row, (x + 10, y + 15), SOFT, 13, 400)
         y += 22
+
+
+def _thing(canvas, thing, accent):
+    """The surroundings card: what is in a hand, as the profile card shows a person. With a box (one
+    camera), a frame on the thing and a leader line to the card; otherwise the card alone."""
+    headline, rows, picture, box = thing
+    h, w = canvas.shape[:2]
+    thumb = picture.shape[0]
+    x0, y0 = 24, int(h * 0.36)
+    canvas[y0:y0 + thumb, x0:x0 + thumb] = picture
+    cv2.rectangle(canvas, (x0, y0), (x0 + thumb, y0 + thumb), WHITE, 1)
+    x = x0 + thumb + 6
+    _box(canvas, x, y0, _width("IDENTIFIED", SANS, 12, 600, 2) + 20, 22, INK)
+    text(canvas, "IDENTIFIED", (x + 10, y0 + 16), accent, 12, 600, tracking=2)
+    y = y0 + 24
+    head_w = _width(headline, SANS, 17, 600, 1) + 28
+    cv2.rectangle(canvas, (x, y), (x + head_w, y + 28), WHITE, -1)
+    cv2.rectangle(canvas, (x, y), (x + 4, y + 28), accent, -1)
+    text(canvas, headline, (x + 14, y + 20), INK, 17, 600, shadow=False, tracking=1)
+    y += 30
+    for row in rows:
+        _box(canvas, x, y, _width(row, SANS, 13, 400) + 20, 20, INK, 0.7)
+        text(canvas, row, (x + 10, y + 15), SOFT, 13, 400)
+        y += 22
+    if box is not None:
+        left, top, right, bottom = (int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h))
+        for corner_x, corner_y, dx, dy in ((left, top, 1, 1), (right, top, -1, 1), (left, bottom, 1, -1),
+                                            (right, bottom, -1, -1)):
+            cv2.line(canvas, (corner_x, corner_y), (corner_x + 18 * dx, corner_y), accent, 2, cv2.LINE_AA)
+            cv2.line(canvas, (corner_x, corner_y), (corner_x, corner_y + 18 * dy), accent, 2, cv2.LINE_AA)
+        cv2.line(canvas, (x0 + thumb // 2, y0 + thumb), (left, (top + bottom) // 2), DIM, 1, cv2.LINE_AA)
 
 
 def _crop_face(canvas, face):

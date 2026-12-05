@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from gesture_control.config import OBJECT_SURE_SCORE
 
 # The detector's names as Ruby says them.
-_SAID = {"cell phone": "phone", "tv": "TV", "dining table": "table", "potted plant": "plant",
+SAID = {"cell phone": "phone", "tv": "TV", "dining table": "table", "potted plant": "plant",
          "sports ball": "ball", "hair drier": "hair dryer"}
 
 
@@ -42,7 +42,7 @@ def surroundings(raw):
 
 
 def _a(name):
-    said = _SAID.get(name, name)
+    said = SAID.get(name, name)
     return f"an {said}" if said[0] in "aeiou" else f"a {said}" if said != "TV" else "a TV"
 
 

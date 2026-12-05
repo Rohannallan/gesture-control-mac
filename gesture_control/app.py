@@ -48,6 +48,7 @@ from gesture_control.capture import (
 )
 from gesture_control.config import (
     CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, HAND_GONE_S, WATCH_MODE, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+    HELD_INTERVAL_S, HELD_MAYBE_SCORE, HELD_SURE_SCORE, THING_CARD_S,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -70,7 +71,9 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker
+from gesture_control.held import HeldLook, best as best_held, held_reply, said as said_held
+from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker, ThingClassifier
+from gesture_control.room import Room
 from gesture_control.surroundings import describe as describe_surroundings, holding_reply, seen_reply, surroundings
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
@@ -95,6 +98,7 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker_heavy.task"
 OBJECT_MODEL_PATH = ROOT / "models" / "efficientdet_lite2.tflite"  # the most accurate of the three (B1)
+CLASSIFIER_PATH = ROOT / "models" / "efficientnet_lite2.tflite"  # what a hand holds (held.py)
 FACE_DETECTOR_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 FACE_RECOGNIZER_PATH = ROOT / "models" / "face_recognition_sface_2021dec.onnx"
 RECORDINGS_DIR = ROOT / "recordings"
@@ -103,7 +107,7 @@ TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
-                   incident=None, person=None, layers=None, cameras=None):
+                   incident=None, person=None, layers=None, cameras=None, surroundings_seen=None):
     status = {
         "session_id": session_id,
         "revision": revision,
@@ -125,6 +129,8 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
         status["display"] = {"layers": sorted(layers.shown()), "preset": layers.preset_name}
     if cameras is not None:  # which camera has gesture control, and which are connected: facts, for Ruby
         status["cameras"] = cameras
+    if surroundings_seen:  # what the cameras saw, in words: never a picture (owner, 6 December 2026)
+        status["surroundings"] = surroundings_seen
     return status
 
 
@@ -558,6 +564,19 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["object_detector"] = OBJECT_MODEL_PATH
     else:
         print(f"The surroundings are off: no model file at {OBJECT_MODEL_PATH}. See README.md (Setup).")
+    # In combined mode each camera has its own detector and close-ups: two angles on the room (room.py).
+    control_objects = LatestModel(ObjectDetector(OBJECT_MODEL_PATH), OBJECTS_INTERVAL_S, "objects-control") \
+        if OBJECT_MODEL_PATH.exists() else None
+    held_models = {}  # "control" and "watch": a close-up classifier each
+    if CLASSIFIER_PATH.exists():
+        for job in ("control", "watch"):
+            held_models[job] = LatestModel(HeldLook(ThingClassifier(CLASSIFIER_PATH)), HELD_INTERVAL_S, f"held-{job}")
+        models["image_classifier"] = CLASSIFIER_PATH
+    else:
+        print(f"Held things are off: no model file at {CLASSIFIER_PATH}. See README.md (Setup).")
+    room = Room()
+    thing_card = None  # (until, HudFacts.thing) while the surroundings card shows
+    carded = (None, float("-inf"))  # (the thing last shown by itself, when)
     face_identity = None
     if FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists():
         # Each look is noted against the camera it was learnt through, so Ruby can say when a face
@@ -643,7 +662,28 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                               revision, events_allowed, scene().summary(), person, layers,
                               {"gesture_control": camera_choice, "frames_per_second": cap.fps,
                                "connected": sorted(watch.present),
-                               "watching": watcher.choice if watcher is not None else None})
+                               "watching": watcher.choice if watcher is not None else None},
+                              room.words(to_seconds(last_ns or 0), spoken))
+
+    def asked_models(command):
+        """The models a "what am I holding" or "what do you see" waits on, by name, that are running."""
+        found = dict(held_models) if command is Command.HOLDING else {}
+        if command is Command.SEE or not found:
+            found |= {"objects": objects_tracker, "objects-control": control_objects}
+        return {name: model for name, model in found.items() if model is not None and model.error is None}
+
+    def show_thing(thing, camera, moment, *, single):
+        """Put a held thing on the surroundings card for THING_CARD_S (hud.py)."""
+        nonlocal thing_card
+        recent = [seen.name for seen in room.seen(moment) if moment - seen.when <= THING_CARD_S
+                  and not seen.in_hand and seen.sure]
+        sure = thing.score >= HELD_SURE_SCORE
+        rows = [f"{'Sure' if sure else 'Not sure'} {thing.score:.2f}", "In your hand", f"Through {spoken(camera)}"]
+        if recent:
+            rows.append("Also in view: " + ", ".join(recent[:4]))
+        word = said_held(thing.name).split(" ", 1)[1]
+        thing_card = (moment + THING_CARD_S, (word.upper() if sure else f"POSSIBLY {word.upper()}", tuple(rows),
+                                              thing.picture, thing.box if single else None))
 
     def scene():
         """The medical scene for this vertical: the lab's, or production's."""
@@ -802,10 +842,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         asked_look = (request, command, looks)
                         continue
             elif command in (Command.HOLDING, Command.SEE):
-                if objects_tracker is None or objects_tracker.error is not None:
-                    outcome, text = "blocked", "I can't look at things right now: the object model isn't running."
+                waiting = asked_models(command)
+                if not waiting:
+                    outcome, text = "blocked", "I can't look at things right now: the object models aren't running."
                 else:  # answered in step(), from a look taken after the question
-                    asked_what = (request, command, time.perf_counter(), objects_tracker.latest()[0])
+                    asked_what = (request, command, time.perf_counter(),
+                                  {name: model.latest()[0] for name, model in waiting.items()})
                     continue
             elif command is Command.ENROL:
                 name = (request.argument if request else None) or live_assist.owner
@@ -1113,7 +1155,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
-        nonlocal visible_hands, camera_active, person, asked_who, asked_what
+        nonlocal visible_hands, camera_active, person, asked_who, asked_what, thing_card, carded
         nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look
         if shortcuts():
             stopped_by_voice = True
@@ -1160,11 +1202,18 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             body_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
-        looking = objects_tracker is not None and (vertical is not Vertical.CONTROL or asked_what is not None)
+        # The room is watched in the medical verticals and with two cameras; in gesture control on one
+        # camera only while a question waits, so the cursor's camera carries no more than it must.
+        room_on = vertical is not Vertical.CONTROL or watcher is not None
+        looking = objects_tracker is not None and (room_on or asked_what is not None)
         if watcher is not None:
             watcher.looking = looking
-        elif looking:  # the medical verticals, and gesture control while a question waits
+            if looking and control_objects is not None:
+                control_objects.offer(frame, stamp)  # the second angle
+        elif looking:
             objects_tracker.offer(frame, stamp)
+        if detections and "control" in held_models and (room_on or asked_what is not None):
+            held_models["control"].offer(frame, stamp, tuple(hand.image_landmarks for hand in detections), camera_choice)
         now = last_frame_t = time.perf_counter()
         metrics.infer_ms.append((now - t0) * 1000)
         metrics.frame(now, seq)
@@ -1205,6 +1254,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             fresh = reading_ is not None and reading_.seq != watched_seq
             if fresh:
                 watched_seq = reading_.seq
+                if reading_.hands and "watch" in held_models:  # a close-up from the sharp 1080p picture
+                    held_models["watch"].offer(reading_.frame, reading_.stamp,
+                                               tuple(hand.image_landmarks for hand in reading_.hands), watcher.choice)
                 watch_raw = watching_record(reading_, objects_seen)
                 watch_result = watch_pipeline.step(watch_raw)  # measurements only: its commands are never sent
                 if recorder and watch_recorder is None:
@@ -1240,18 +1292,48 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         ruby.reply_action(request, "applied", text, current_state())
                     else:
                         ruby.reply(text)
+        moment = to_seconds(last_ns)
+        watching_choice = watcher.choice if watcher is not None else camera_choice
+        room.take_objects(watching_choice, objects_seen, seen_raw.hands, moment)
+        if watcher is not None and control_objects is not None and looking:
+            room.take_objects(camera_choice, control_objects.latest()[0], raw.hands, moment)
+        held_seen = [model.latest()[0] for model in held_models.values()]
+        held_seen = [seen for seen in held_seen if seen is not None
+                     and moment - to_seconds(seen.source_timestamp_ns) <= 2 * HELD_INTERVAL_S + 0.5]
+        for seen in held_seen:
+            room.take_held(seen, moment)
+        thing, thing_camera = best_held(held_seen)
+        if (room_on and thing is not None and thing.score >= HELD_SURE_SCORE
+                and (thing.name != carded[0] or moment - carded[1] > 30)):  # by itself, silently
+            carded = (thing.name, moment)
+            show_thing(thing, thing_camera, moment, single=watcher is None and thing_camera == camera_choice)
         if asked_what is not None:
             request, command, asked_at, before = asked_what
             waited = time.perf_counter() - asked_at
-            if (objects_seen is not None and objects_seen is not before) or waited >= OBJECT_ASK_WAIT_S:
+            now_seen = {name: model.latest()[0] for name, model in asked_models(command).items()}
+            if any(seen is not None and seen is not before.get(name) for name, seen in now_seen.items()) \
+                    or waited >= OBJECT_ASK_WAIT_S:
                 asked_what = None
-                found = surroundings(seen_raw) if objects_seen is not before else None
-                text = holding_reply(found, seen_raw.hands) if command is Command.HOLDING else seen_reply(found)
+                hands_seen = bool(raw.hands) or bool(seen_raw.hands)
+                if command is Command.HOLDING and held_models:
+                    text = held_reply(held_seen, hands_seen)
+                    if thing is not None and thing.score >= HELD_MAYBE_SCORE:
+                        show_thing(thing, thing_camera, moment, single=watcher is None and thing_camera == camera_choice)
+                else:
+                    found = surroundings(seen_raw) if objects_seen is not None else None
+                    text = holding_reply(found, seen_raw.hands) if command is Command.HOLDING else seen_reply(found)
+                    if command is Command.SEE and watcher is not None and found is not None:
+                        others = [seen.name for seen in room.seen(moment) if seen.camera == camera_choice
+                                  and moment - seen.when <= 5 and seen.name not in found.things]
+                        if others:
+                            text += f" Through {spoken(camera_choice)} I can also see " + ", ".join(others[:4]) + "."
                 if ruby is not None:
                     if request is not None:
                         ruby.reply_action(request, "applied", text, current_state())
                     else:
                         ruby.reply(text)
+        if thing_card is not None and moment >= thing_card[0]:
+            thing_card = None
         if face_identity is not None:
             # Without the face tracker, every check decides for itself whether a face is there.
             if fresh:
@@ -1470,7 +1552,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             tuple((field, value[0]) for field, value in profiles.profile(named).items())
             if "mannequin" in layers.shown() and profiles is not None and named else None,
             on_file.get(named, clock) if named else None, vertical in WATCHING,
-            scene().screen(clock) if vertical in WATCHING else None)
+            scene().screen(clock) if vertical in WATCHING else None,
+            thing_card[1] if thing_card is not None else None)
 
     def _fresh_body(raw):
         """The body reading for the HUD; None when there is none or it is over half a second old."""
@@ -1627,6 +1710,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             save_profiles()
         if face_identity is not None:
             face_identity.close()
+        for model in (control_objects, *held_models.values()):
+            if model is not None:
+                model.close()
         if objects_tracker:
             objects_tracker.close()
             if objects_tracker.error:

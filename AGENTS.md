@@ -137,7 +137,9 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   phase, what Ruby noticed and who was reached (owner, 4 December 2026), so she can explain it
   and stay with him. While an incident is open it also carries the parts of that person's health
   profile they agreed to share in alerts, and whether the waits are shorter (owner, 5 December
-  2026); never between incidents. No measurements, landmarks or frames. Gesture control, the medical layer,
+  2026); never between incidents. It also carries, in words, the things the cameras saw around
+  him: the kind, which camera, how long ago, whether in a hand (owner, 6 December 2026). Never a
+  picture, and never a person's name from it. No measurements, landmarks or frames. Gesture control, the medical layer,
   emergency alerts, the wake word and exact commands never wait for OpenAI, and keep working
   without a connection.
 

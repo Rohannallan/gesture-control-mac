@@ -155,11 +155,30 @@ Each phase gets its own commit and tests.
    Measured: cursor frames and hand-model time with both running (a simulated second stream kept
    the cursor at 30 frames a second at about 0.9 of one core), and heat on the fanless Air over a
    long session.
-4. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
+4. **C6 The room through both cameras (owner, 6 December 2026). Built:** "If I take something in
+   hand or show something to Ruby or ask something from the surroundings, Ruby should recognise it."
+   - Held things (`held.py`): a square around each hand, cut from each camera's full picture (the
+     watching camera's is 1920x1080), goes to MediaPipe's image classifier (EfficientNet-Lite2,
+     1000 kinds: mouse, remote control, mug, bottle, phone...). The object detector's 80 kinds
+     had missed his mouse and remote (docs/experiments/2026-12-05-closer-look-at-hands.md).
+   - Two angles: in combined mode each camera has its own object detector and close-ups.
+   - Memory (`room.py`): each kind, last seen where and when, for 30 minutes, in memory only. Ruby's
+     conversation model is told it in words (the owner's exception, AGENTS.md), so she can answer
+     "is there a cup on my desk?" and "where's my phone?".
+   - The surroundings card: a newly recognised held thing shows by itself for 5 s, silently, with
+     its close-up, how sure, which camera and what else is in view; with one camera, a frame on it.
+   - Runs in the medical verticals and in combined mode; in gesture control on one camera only for
+     a question, so the cursor's camera carries no more than it must.
+   - Unproven levels (HELD_SURE_SCORE 0.5, HELD_MAYBE_SCORE 0.2): `held_check.py` asks for an empty
+     hand, a mouse, a remote, a phone, a mug, a bottle and a book, counts right names per camera
+     and the highest wrong score, which sets them.
+   - Measured: Kreo controlling at 60 with the Mac's camera watching at 1080p: 58.5 cursor frames a
+     second in the lab; one camera in gesture control: 59.6.
+5. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
    the medical layer already measures (shoulder width in the person's body profile), and later
    from the two cameras together, once calibrated. Its own recorded experiment, read by nothing
    until it is shown to work.
-5. **C4 Evidence:**
+6. **C4 Evidence:**
    - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
    - side-view recordings for the medical layer;
    - your face enrolled through the Kreo.

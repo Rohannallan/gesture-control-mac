@@ -257,6 +257,24 @@ class ObjectDetector:
         self._detector.close()
 
 
+class ThingClassifier:
+    """MediaPipe Image Classifier (EfficientNet-Lite2, 1000 kinds): what one close-up shows."""
+
+    def __init__(self, model_path, results=3):
+        self._classifier = vision.ImageClassifier.create_from_options(vision.ImageClassifierOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)), max_results=results))
+
+    def classify(self, picture_bgr):
+        """((name, score), ...) for a BGR picture, most likely first."""
+        rgb = cv2.cvtColor(np.ascontiguousarray(picture_bgr), cv2.COLOR_BGR2RGB)
+        result = self._classifier.classify(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+        return tuple((category.category_name, round(float(category.score), 3))
+                     for category in result.classifications[0].categories)
+
+    def close(self):
+        self._classifier.close()
+
+
 def _outline(mask):
     """The edge of the largest region of the body mask, normalized to the frame; None when empty."""
     person = (mask.reshape(mask.shape[0], mask.shape[1]) >= MASK_PERSON).astype(np.uint8)
