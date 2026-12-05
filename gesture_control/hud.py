@@ -236,8 +236,10 @@ def _body(canvas, facts, ink):
     if not facts.body:
         return
     h, w = canvas.shape[:2]
-    placed = {name: (int(x * w), int(y * h)) for name, x, y, _ in facts.body}
-    sure = {name: certain for name, _, _, certain in facts.body}
+    # The face and the fingers have their own, finer layers: here only the frame of the body.
+    kept = [point for point in facts.body if not point[0].endswith(_DETAIL)]
+    placed = {name: (int(x * w), int(y * h)) for name, x, y, _ in kept}
+    sure = {name: certain for name, _, _, certain in kept}
     for a, b in POSE_CONNECTIONS:
         if a in placed and b in placed:
             line(canvas, placed[a], placed[b], ink if sure[a] and sure[b] else DIM)
@@ -248,6 +250,9 @@ def _body(canvas, facts, ink):
     chest = _between(placed, "left_shoulder", "right_shoulder")
     if chest is not None:
         callout(canvas, chest, ("BODY /", (facts.posture or "tracked").upper()), ink, -1)
+
+
+_DETAIL = ("eye", "eye_inner", "eye_outer", "ear", "nose", "mouth_left", "mouth_right", "pinky", "index", "thumb")
 
 
 def _between(placed, a, b):
@@ -466,7 +471,10 @@ def _feed(canvas, context):
 def _layer_line(canvas, shown, preset):
     h = canvas.shape[0]
     names = " · ".join(name.upper() for name in LAYERS if name in shown) or "NONE"
-    text(canvas, f"LAYERS {names}   ({preset.upper()})", (22, h - 35), DIM, 11, 500, tracking=1.5)
+    words = f"LAYERS {names}   ({preset.upper()})"
+    if _width(words, SANS, 11, 500, 1.5) > canvas.shape[1] // 2 - 150:  # clear of Ruby's strip
+        words = f"LAYERS {len(shown)} ON   ({preset.upper()})"
+    text(canvas, words, (22, h - 35), DIM, 11, 500, tracking=1.5)
     text(canvas, "L LAYERS   TAB PRESET   H DEBUG", (22, h - 18), DIM, 10, 500, tracking=1.5)
 
 
