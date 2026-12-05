@@ -473,12 +473,7 @@ def _profile(canvas, facts, face_crop, accent):
         headline = _HEADLINE.get(person.state, person.state)
     xs = [x * w for x, _ in facts.face]
     ys = [y * h for _, y in facts.face]
-    top = int(min(ys) - (max(ys) - min(ys)) * 0.7)
-    centre = int(sum(xs) / len(xs))
-    # The name above the head, with a small marker under it.
-    text(canvas, name, (centre, max(24, top - 14)), WHITE, 13, 500, cv2.PUT_TEXT_ALIGN_CENTER, tracking=1.5)
-    marker = np.array(((centre - 6, top - 6), (centre + 6, top - 6), (centre, top + 2)), np.int32)
-    cv2.fillConvexPoly(canvas, marker, WHITE, cv2.LINE_AA)
+    # The name is on the card only: once above the head as well was once too often (owner, 5 December 2026).
 
     rows = []
     if person.score is not None:
