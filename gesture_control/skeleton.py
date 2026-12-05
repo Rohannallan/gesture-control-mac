@@ -19,7 +19,6 @@ SIDE_MARGIN = 0.18  # a point this close to either edge is off to the side
 HEAD_FAR = 8.0
 HEAD_NEAR = 1.8
 HOLD_S = 0.4
-REPEAT_S = 8.0
 GAP_S = 2.5
 
 _TIPS = ((4, "thumb"), (8, "index"), (12, "middle"), (16, "ring"), (20, "little"))
@@ -42,7 +41,7 @@ class LabNarration:
         self._hold = {}
         self._framing = None
         self._framing_since = None
-        self._framing_spoken_at = None
+        self._framing_said = set()  # framing advice already given since the picture was last fine
         self._next = None
 
     def update(self, now, hands, derived, *, head_enabled, advise=True):
@@ -53,15 +52,17 @@ class LabNarration:
         hands = _real_hands(hands, derived)
         advice = (_framing(hands, derived, head_enabled=head_enabled, head_waiting="hand" in self._said)
                   if advise else None)
+        # Each piece of advice is said once until the picture is fine again: repeating it every few
+        # seconds while a face stays hidden is nagging (owner, 5 December 2026).
         if advice is not None:
             if advice != self._framing:
-                self._framing, self._framing_since, self._framing_spoken_at = advice, now, None
-            elif _held(now, self._framing_since) and self._due(now) and (
-                    self._framing_spoken_at is None or now - self._framing_spoken_at >= REPEAT_S):
-                self._framing_spoken_at = now
+                self._framing, self._framing_since = advice, now
+            elif advice not in self._framing_said and _held(now, self._framing_since) and self._due(now):
+                self._framing_said.add(advice)
                 return self._speak(advice, now)
             return None
-        self._framing = self._framing_since = self._framing_spoken_at = None
+        self._framing = self._framing_since = None
+        self._framing_said.clear()
         for key, sentence in _tour(hands, derived, head_enabled=head_enabled):
             if key in self._said:
                 continue
@@ -126,7 +127,9 @@ def _scales(hands, derived):
 
 
 def _framing(hands, derived, *, head_enabled, head_waiting):
-    if not hands and (derived.head is None or not head_enabled):
+    body = getattr(derived, "body", None)
+    seen_body = body is not None and body.shoulders_visible  # a face hidden in the arms is still in view
+    if not hands and (derived.head is None or not head_enabled) and not seen_body:
         return "Step into view of the camera."
     scales = _scales(hands, derived)
     if scales and max(scales) < HAND_FAR:

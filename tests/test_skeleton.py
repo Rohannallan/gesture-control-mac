@@ -69,6 +69,27 @@ class Narration(unittest.TestCase):
         self.assertEqual(guide.update(HOLD_S, hands, derived, head_enabled=False),
                          "Step into view of the camera.")
 
+    def test_shoulders_in_view_are_not_told_to_step_into_view(self):  # owner, 5 December 2026
+        guide = LabNarration()
+        hands, derived = _scene()
+        derived.body = SimpleNamespace(shoulders_visible=True, hips_visible=False, knees_visible=False)
+        guide.update(0.0, hands, derived, head_enabled=True)
+        self.assertNotEqual(guide.update(HOLD_S, hands, derived, head_enabled=True), "Step into view of the camera.")
+        derived.body = SimpleNamespace(shoulders_visible=False, hips_visible=False, knees_visible=False)
+        guide = LabNarration()
+        guide.update(0.0, hands, derived, head_enabled=True)
+        self.assertEqual(guide.update(HOLD_S, hands, derived, head_enabled=True), "Step into view of the camera.")
+
+    def test_advice_is_said_once_until_the_picture_is_fine_again(self):  # owner, 5 December 2026
+        guide, empty = LabNarration(), _scene()
+        good = _scene(_hand())
+        said = [guide.update(t / 10, *empty, head_enabled=False) for t in range(0, 600)]
+        self.assertEqual([line for line in said if line], ["Step into view of the camera."])
+        guide.update(60.0, *good, head_enabled=False)
+        guide.update(60.0 + HOLD_S, *good, head_enabled=False)
+        said = [guide.update(70 + t / 10, *empty, head_enabled=False) for t in range(0, 50)]
+        self.assertEqual([line for line in said if line], ["Step into view of the camera."])
+
     def test_a_small_hand_asks_you_to_move_closer_before_it_is_named(self):
         guide, scene = LabNarration(), _scene(_hand(scale=0.05))
         self.assertIsNone(guide.update(0.0, *scene, head_enabled=False))

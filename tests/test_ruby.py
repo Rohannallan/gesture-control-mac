@@ -534,6 +534,16 @@ class RubyLearning(unittest.TestCase):
         self.assertEqual(reply_parts("DO: NONE\nDrag holds a pinch."), ("Drag holds a pinch.", "NONE"))
         self.assertEqual(reply_parts("Drag holds a pinch.\nDO: DRAG_ON"), ("Drag holds a pinch.", "DRAG_ON"))
 
+class LabNotMedical(unittest.TestCase):
+    def test_a_request_that_names_the_lab_never_starts_the_medical_layer(self):  # owner, 5 December 2026
+        from gesture_control.ruby import _guard_label
+        self.assertEqual(_guard_label("oh look at the labs", "MEDICAL"), "LAB")
+        self.assertEqual(_guard_label("open the lab", "WATCH"), "LAB")
+        self.assertEqual(_guard_label("start the medical layer", "MEDICAL"), "MEDICAL")
+        self.assertEqual(_guard_label("open the medical lab", "MEDICAL"), "MEDICAL")
+        self.assertEqual(_guard_label("open the labs", "LAB"), "LAB")
+
+
 class RubyLaunch(unittest.TestCase):
     def test_ruby_starts_a_separate_terminal_with_automatic_analysis(self):
         voice = mock.MagicMock()

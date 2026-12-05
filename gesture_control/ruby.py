@@ -1475,12 +1475,22 @@ def _ignored(reason):
 
 
 def _guard_label(phrase, label):
-    """A quote, a negation, a mention, or an ordinary question cannot start an action."""
+    """A quote, a negation, a mention, or an ordinary question cannot start an action.
+
+    A request that names the lab never starts the medical layer: the model once heard "oh look at
+    the labs" and chose MEDICAL (owner, 5 December 2026). Only toward the lab, whose alerts are
+    simulated, never away from it.
+    """
     body = phrase.removeprefix("quoted ")
     if (phrase.startswith("quoted ") or _NEGATION.search(body) or _MENTION.search(body)
             or (_QUESTION.search(body) and body not in _STATUS_WORDS)):
         return "NONE"
+    if label in ("MEDICAL", "WATCH", "COMBINED") and _LAB_WORD.search(body) and "medical" not in body.split():
+        return "LAB"
     return label
+
+
+_LAB_WORD = re.compile(r"\blabs?\b")
 
 
 def _confident_request(result):
