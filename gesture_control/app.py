@@ -936,6 +936,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:
                     lines.append(f"Assist: {watching.phase}")
                 lines.append("Lab alerts are simulated. Nothing is sent.")
+                lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
                 if named is not None and profiles is not None:
                     lines.append(describe_profile(named, profiles.profile(named)))
             else:
@@ -950,7 +951,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append(f"  Source: {card.source} ({card.revised}). {REVIEW}")
             fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
             seen_body = raw.body if raw.body is not None and raw.body.valid else None
-            body = (raw.hands, fresh, seen_body, result.derived)
+            body = (raw.hands, fresh, seen_body, result.derived, medical.posture.posture)
         if vertical is not Vertical.CONTROL:
             lines.append(f"Vertical: {vertical.value}")
         if args.unified:

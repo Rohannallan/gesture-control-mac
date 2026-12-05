@@ -137,6 +137,15 @@ outlines, because I will be different than person B."
   against the person's own upright, each waits for recordings (person B's included) that show
   it works.
 
+**B3 as built (5 December 2026).** From the owner's posture takes P01 to P11, checked on P12:
+sitting, head low, leaning left, leaning right, up, out of view, each with one written rule
+(`gesture_control/posture.py`) and a 1 s hold. Slouched, reclined and low in the chair are not
+yet told from sitting, standing not from bent down, leaning forward not from head on the desk:
+`docs/experiments/2026-12-05-named-postures.md` says why. Postures are shown in the lab and the
+detailed view; no rule acts on them yet, and the lab report is unchanged. The owner's body
+profile learned from the set: 3183 readings, shoulders 0.32 m, upper arm 0.23, forearm 0.20,
+torso 0.47.
+
 **C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
 measure how large the person is in the picture and say which features work from there; use a
 higher-resolution camera by cutting out the person for the face and hand models; enrol faces

@@ -182,15 +182,18 @@ def _tour(hands, derived, *, head_enabled):
         yield "knees", "I can see your knees."
 
 
-def draw_exoskeleton(frame, hands, head, body=None, derived=None, *, detailed=False):
+def draw_exoskeleton(frame, hands, head, body=None, derived=None, posture=None, *, detailed=False):
     """Draw named joints over a camera frame. `head` and `body` are observations, or None.
 
     `detailed` (the x key) draws the body's outline, the whole body coloured by how sure each point is, the face's
     five tracked points, joint angles and the head's height, and whose each hand is; `derived` is the
-    frame's DerivedSignalFrame, for those measurements.
+    frame's DerivedSignalFrame, for those measurements; `posture` the named posture, or None.
     """
     if detailed:
         _draw_detailed(frame, hands, head, body, derived)
+        if posture is not None:
+            cv2.putText(frame, f"Posture: {posture}", (14, frame.shape[0] - 70), cv2.FONT_HERSHEY_SIMPLEX, 0.55,
+                        _SURE, 1)
         return
     height, width = frame.shape[:2]
 

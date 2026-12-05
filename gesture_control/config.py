@@ -167,6 +167,22 @@ SURE_VISIBILITY = 0.8
 PROFILE_READINGS = 900
 PROFILE_SAVE_S = 300.0
 PROFILE_MAX_COUNT = 20000
+# Named postures (medical B3), set from the owner's posture takes P01 to P11 on 5 December 2026
+# (MacBook camera, at the desk) and checked on P12, the sequence they were not set from. Picture
+# measurements, in shoulder-widths where they can be; the two in frame units depend on where
+# the camera sits (phase C). A posture is named once it has held POSTURE_HOLD_S.
+POSTURE_HOLD_S = 1.0
+# Up from the chair: hips seen, shoulders narrower than this many frame heights (sitting, 5% of
+# readings, 0.32; standing and bent, medians 0.21) and their middle above this height in the
+# frame (sitting 0.66 to 0.85; standing 0.55, bent 0.19, standing in P12 0.34).
+POSTURE_UP_SPAN = 0.33
+POSTURE_UP_SHOULDERS_Y = 0.60
+# Leaning sideways: the ears this many shoulder-widths to one side of the shoulders (sitting,
+# 90% within 0.12; leaning left median 0.21, right 0.24).
+POSTURE_SIDE_WIDTHS = 0.13
+# Head low: the ears less than this many shoulder-widths above the shoulders (sitting 0.48 or
+# more; leaning forward median 0.22, head on the desk 0.16).
+POSTURE_HEAD_LOW_WIDTHS = 0.32
 # The pose model runs on its own thread, never on the cursor path. The heavy model takes about
 # 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
 # about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.

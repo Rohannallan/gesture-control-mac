@@ -18,6 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
+from gesture_control.posture import PostureWatcher
 from gesture_control.recording import Frame, load
 from gesture_control.replay import pipeline_for
 from gesture_control.signals import to_seconds
@@ -97,7 +98,13 @@ def summary(rows):
                       for value in (getattr(body, name),) if value is not None)
         if seen:
             values[name] = (_at(seen, 0.5), _at(seen, 0.1), _at(seen, 0.9), len(seen))
-    share = {
+    watcher, named = PostureWatcher(), []
+    for when, _, body in rows:
+        posture = watcher.update(when, True, body)
+        if start <= when <= end:
+            named.append(posture)
+    share = {f"named {posture}": named.count(posture) / len(named) for posture in dict.fromkeys(named)} if named else {}
+    share |= {
         "face": sum(face for _, face, _ in held) / len(held),
         "shoulders": sum(bool(body and body.shoulders_visible) for _, _, body in held) / len(held),
         "hips": sum(bool(body and body.hips_visible) for _, _, body in held) / len(held),
