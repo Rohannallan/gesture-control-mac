@@ -37,7 +37,7 @@ from pathlib import Path
 import cv2
 
 from gesture_control import identity
-from gesture_control.capture import CameraUnavailable, LatestFrame, describe, open_camera
+from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, mode as gesture_mode, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -855,7 +855,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         metrics.frame(now, seq)
 
         source_ns, last_ns = to_ns(stamp), to_ns(now)
-        camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True)
+        brightness, contrast = light(frame)
+        camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True,
+                                 brightness=brightness, contrast=contrast)
         head_seen, head_ms = head.latest() if head else (None, None)
         body_seen = body_tracker.latest()[0] if body_tracker else None
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
@@ -972,6 +974,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append("Lab alerts are simulated. Nothing is sent.")
                 lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
                 lines.append(describe_face(medical.face))
+                lines.append(f"Light: brightness {raw.camera.brightness:.2f}, contrast {raw.camera.contrast:.2f}")
                 if named is not None and profiles is not None:
                     lines.append(describe_profile(named, profiles.profile(named)))
             else:

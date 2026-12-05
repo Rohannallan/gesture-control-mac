@@ -99,3 +99,16 @@ class NewestFrameWins(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Light(unittest.TestCase):  # medical F2
+    def test_a_dark_frame_a_bright_frame_and_a_half_and_half_frame(self):
+        import numpy as np
+        from gesture_control.capture import light
+        self.assertEqual(light(np.zeros((480, 640, 3), np.uint8)), (0.0, 0.0))
+        self.assertEqual(light(np.full((480, 640, 3), 255, np.uint8)), (1.0, 0.0))
+        half = np.zeros((480, 640, 3), np.uint8)
+        half[:, 320:] = 255
+        brightness, contrast = light(half)
+        self.assertAlmostEqual(brightness, 0.5, places=2)
+        self.assertAlmostEqual(contrast, 0.5, places=2)

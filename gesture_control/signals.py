@@ -46,6 +46,10 @@ class CameraFrameMeta:
     nominal_fps: Optional[float]
     source_name: str
     mirrored_for_display: bool
+    # How light the picture is (medical F2), from every 8th pixel each way: the mean and the
+    # standard deviation of its grey level, 0 to 1. None in recordings made before it.
+    brightness: Optional[float] = None
+    contrast: Optional[float] = None
 
 
 @dataclass(frozen=True)
