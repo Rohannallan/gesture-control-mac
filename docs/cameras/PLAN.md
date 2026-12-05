@@ -1,0 +1,127 @@
+# Two cameras: the Mac's camera and the Kreo webcam
+
+Owner's request, 6 December 2026:
+
+1. set up the Kreo properly, through AVFoundation, at 1080p and 60 frames a second;
+2. plan how both cameras are used, what that achieves and how;
+3. switch easily between the Kreo and the Mac's camera, back and forth, and a combined mode;
+4. give Ruby complete access to both cameras.
+
+Step 1 is done (commit a9c9f78). This plan covers 2 to 4. Nothing below it is built yet.
+
+## What each camera is (measured 6 December 2026)
+
+| | Mac's camera | Kreo Owl |
+|---|---|---|
+| Where | Fixed to the screen, facing you | Movable: on the screen, to the side, high in a corner |
+| Fastest | 30 frames a second at any size | 60 a second at 640x480, 1280x720 and 1920x1080 |
+| Through GestureLayer | 29.8 processed, 0 skipped | 59.5 processed, 0 skipped |
+| First picture after opening | 0.9 s | 0.2 s |
+| Focus, view | Fixed, Center Stage camera | Autofocus, about 78° (Kreo's figure; not measured) |
+| Link | Built in | USB 2.0 through the USB-A to USB-C adapter |
+
+## What two cameras unlock
+
+| Capability | How | What it needs first |
+|---|---|---|
+| **A faster cursor** | The Kreo in front at 60 a second: a new picture every 16 ms instead of 33 | Recordings at 60 to re-tune the two-frame pinch (`GESTURE_FRAMES`), which now confirms in 33 ms instead of 67 |
+| **Seeing what the front camera cannot** | The Kreo to the side or high in a corner watches the body. A fall forward onto the arms (RW01) hid the face from the front; from the side the head and back go down plainly. Slumping, leaning, bending down and getting up are also clearer from the side | Side-view recordings of RW01, a nap (D02) and bending down (D04), compared with the front-only takes |
+| **Recognising you from two angles** | Turned away from one camera, you may face the other. Each camera's face check runs on its own | Your face enrolled with the Kreo as well: say "Ruby, remember my face" while the Kreo is in use (a further look, up to six are kept) |
+| **One camera covering for the other** | A hand or a body that leaves one view may still be in the other | The split below, first |
+| **More detail where it matters** | 1080p at 60 for watching only: a face or body far from the desk, and the surroundings | 1080p is never used for the cursor: the hand model shrinks every picture anyway, and a 16:9 picture changes how far the hand travels to cross the screen |
+| **Finer movement measures** | At 60 a second the medical layer can see shaking up to 30 times a second, not 15 | Lab scenarios re-run at 60 |
+
+Not planned now: combining both pictures into 3D (calibration, synchronised frames). Each camera
+stays a separate view.
+
+## Modes (job 3)
+
+| Mode | Cursor and hands | Body, face, surroundings, Ruby's looks |
+|---|---|---|
+| `mac` (today's default) | Mac's camera, 640x480 at 30 | the same camera |
+| `kreo` | Kreo, 640x480 at 60 | the same camera |
+| `both` | one camera (the **control** camera), 640x480 | the other (the **watch** camera), at 1080p |
+
+In `both`, which camera does which is a setting. The proposed default is **control = Mac's camera,
+watch = Kreo**: the cursor stays on the camera it was tuned on, and the Kreo can be placed for the
+side view. Swapping them is one command.
+
+**How to switch:**
+
+- **Starting:** `--camera mac|kreo|both`. GestureLayer remembers the last choice in
+  `~/Library/Application Support/GestureLayer/camera.json`, so it starts the way it was left.
+- **By voice:** "Ruby, use the webcam", "use the Mac camera", "use both cameras", "swap the
+  cameras", "which camera are you using?". Ruby's phrases adapt to other wordings, as her other
+  commands do.
+- **Mid-session:** the camera is closed and the new one opened. The cursor treats the gap as a
+  camera stall, so a held drag or scroll ends through its usual grace period and nothing stays
+  pressed. Hand tracks start fresh on the new camera, because the same hand is somewhere else in a
+  different picture.
+- **A key in the preview window** (for example `v`) cycles mac → kreo → both.
+- **Unplugged mid-session:** in `kreo`, the cursor stalls, then the program stops after
+  `CAMERA_GIVE_UP_S` as today, and Ruby says the Kreo was disconnected. In `both`, the session
+  carries on with the remaining camera in the single mode, and Ruby says so. It never switches
+  quietly.
+
+## Ruby's access (job 4)
+
+- **She knows the cameras:** which are connected, which is in use for what, and at what rate. That
+  goes into her status, so "which camera are you using?" and "is the webcam connected?" are
+  answered from facts.
+- **She warns:**
+  - at wake-up when the chosen camera is missing (built in step 1);
+  - when a camera is plugged in or unplugged (macOS announces both);
+  - when she cannot recognise anyone through a camera whose face enrolment is missing ("I haven't
+    learnt your face through the webcam yet: say remember my face").
+- **She looks through either camera:**
+  - "Ruby, look through the webcam: who's there?"
+  - "what do you see from the Mac's camera?"
+  - In `both`, "who do you see" checks both cameras.
+- **Wake look:** through the chosen camera; in `both`, through both at once, so a face turned away
+  from one is seen by the other.
+- **Identity across two cameras (rules unchanged):**
+  - Each camera's check needs its own two agreeing looks.
+  - A name confirmed by one camera stands, even if the other sees no face.
+  - Two cameras naming two different people means two people, never a merge.
+  - Uncertain stays uncertain.
+- **Switching by voice** (job 3) is hers to do.
+
+## Rules to add to AGENTS.md (the owner's decision, 6 December 2026)
+
+Multi-camera was out of V2 scope. Proposed text:
+
+> Two cameras (owner, 6 December 2026): the Mac's camera and a USB webcam, chosen by name, never
+> by number. Each camera's measurements keep their own source and timestamps; the two views are
+> never fused into one picture or 3D. One camera moves the cursor at a time, at 640x480. Identity
+> is checked per camera, and only a confirmed face links the two views to one person. A camera
+> that goes missing is reported, never silently replaced.
+
+## Order of work
+
+Each phase gets its own commit and tests.
+
+1. **C1 Switching (job 3, single camera):**
+   - `--camera` remembered between runs;
+   - Ruby's switch commands and the window key;
+   - a safe mid-session switch;
+   - unplug and plug-in warnings.
+
+   Tests: the switch releases a held drag; the choice is remembered; the unplug warning.
+2. **C2 Ruby's access (job 4):**
+   - camera facts in her status;
+   - "which camera", "is the webcam connected";
+   - looking through a named camera.
+
+   Tests: her answers come from the real camera list, never guessed.
+3. **C3 Combined mode:**
+   - the watch camera at 1080p feeds the body, face, identity and surroundings trackers;
+   - the control camera feeds the hands;
+   - the AGENTS.md rule above.
+
+   Measured: cursor frames and hand-model time with both running (a simulated second stream kept
+   the cursor at 30 frames a second at about 0.9 of one core), and heat on the fanless Air over a
+   long session.
+4. **C4 Evidence:**
+   - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
+   - side-view recordings for the medical layer;
+   - your face enrolled through the Kreo.
