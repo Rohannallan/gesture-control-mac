@@ -80,11 +80,18 @@ class BodyJoint:
 
 @dataclass(frozen=True)
 class BodyObservation:
-    """Shoulders, arms, hips and legs. The eyes are not read."""
+    """The 33 points of the pose model: head, arms and hands, torso, legs and feet.
+
+    `joints` are normalized to the frame. `world_joints` are the same points in metres, a 3D
+    skeleton centred between the hips: depth the flat picture cannot show (leaning toward the
+    camera). Pose eye points are positions only: no gaze and no blink are read from them.
+    Recordings made before the 33 points and the 3D skeleton have 12 joints and no world joints.
+    """
 
     source_timestamp_ns: int
     joints: tuple[BodyJoint, ...]
     valid: bool
+    world_joints: Optional[tuple[BodyJoint, ...]] = None
 
 
 @dataclass(frozen=True)

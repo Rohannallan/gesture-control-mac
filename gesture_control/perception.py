@@ -33,14 +33,15 @@ NOSE, FOREHEAD, CHIN, FACE_LEFT, FACE_RIGHT = range(5)
 
 # MediaPipe pose indices kept for the lab. The eyes are not among them.
 # Left and right are the person's, on the same mirrored picture the hands use.
-POSE_JOINTS = (
-    (11, "left_shoulder"), (12, "right_shoulder"),
-    (13, "left_elbow"), (14, "right_elbow"),
-    (15, "left_wrist"), (16, "right_wrist"),
-    (23, "left_hip"), (24, "right_hip"),
-    (25, "left_knee"), (26, "right_knee"),
-    (27, "left_ankle"), (28, "right_ankle"),
-)
+# All 33 points of the pose model, by its index (medical B1, owner 5 December 2026).
+POSE_JOINTS = tuple(enumerate((
+    "nose", "left_eye_inner", "left_eye", "left_eye_outer", "right_eye_inner", "right_eye", "right_eye_outer",
+    "left_ear", "right_ear", "mouth_left", "mouth_right",
+    "left_shoulder", "right_shoulder", "left_elbow", "right_elbow", "left_wrist", "right_wrist",
+    "left_pinky", "right_pinky", "left_index", "right_index", "left_thumb", "right_thumb",
+    "left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle",
+    "left_heel", "right_heel", "left_foot_index", "right_foot_index",
+)))
 POSE_MIN_VISIBILITY = 0.5
 POSE_CONNECTIONS = (
     ("left_shoulder", "right_shoulder"),
@@ -50,6 +51,16 @@ POSE_CONNECTIONS = (
     ("left_hip", "right_hip"),
     ("left_hip", "left_knee"), ("left_knee", "left_ankle"),
     ("right_hip", "right_knee"), ("right_knee", "right_ankle"),
+    # The head, the hands and the feet as the pose model sees them.
+    ("left_eye_outer", "left_eye"), ("left_eye", "left_eye_inner"), ("left_eye_inner", "nose"),
+    ("nose", "right_eye_inner"), ("right_eye_inner", "right_eye"), ("right_eye", "right_eye_outer"),
+    ("left_eye_outer", "left_ear"), ("right_eye_outer", "right_ear"), ("mouth_left", "mouth_right"),
+    ("left_wrist", "left_pinky"), ("left_wrist", "left_index"), ("left_pinky", "left_index"),
+    ("left_wrist", "left_thumb"),
+    ("right_wrist", "right_pinky"), ("right_wrist", "right_index"), ("right_pinky", "right_index"),
+    ("right_wrist", "right_thumb"),
+    ("left_ankle", "left_heel"), ("left_heel", "left_foot_index"), ("left_ankle", "left_foot_index"),
+    ("right_ankle", "right_heel"), ("right_heel", "right_foot_index"), ("right_ankle", "right_foot_index"),
 )
 
 
@@ -129,9 +140,9 @@ def _landmarks(points):
 
 
 class PoseLandmarker:
-    """MediaPipe Pose Landmarker for one person: shoulders, arms, hips and legs.
+    """MediaPipe Pose Landmarker for one person: all 33 points, in the picture and in 3D.
 
-    It does not read the eyes. A joint below POSE_MIN_VISIBILITY is missing, not guessed.
+    A joint below POSE_MIN_VISIBILITY is missing, not guessed. Eye points are positions only.
     """
 
     def __init__(self, model_path):
@@ -154,10 +165,22 @@ class PoseLandmarker:
             return BodyObservation(to_ns(stamp), tuple(BodyJoint(name, None) for _, name in POSE_JOINTS), False)
         pose = result.pose_landmarks[0]
         joints = tuple(BodyJoint(name, _visible(pose[index])) for index, name in POSE_JOINTS)
-        return BodyObservation(to_ns(stamp), joints, any(joint.landmark is not None for joint in joints))
+        world = None
+        if result.pose_world_landmarks:
+            metres = result.pose_world_landmarks[0]
+            world = tuple(BodyJoint(name, _in_metres(metres[index], joint.landmark))
+                          for (index, name), joint in zip(POSE_JOINTS, joints))
+        return BodyObservation(to_ns(stamp), joints, any(joint.landmark is not None for joint in joints), world)
 
     def close(self):
         self._landmarker.close()
+
+
+def _in_metres(point, seen):
+    """A 3D point, kept exactly when its point in the picture was seen, with the same visibility."""
+    if seen is None:
+        return None
+    return Landmark(point.x, point.y, point.z, seen.visibility, seen.presence)
 
 
 def _visible(point):

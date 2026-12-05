@@ -152,8 +152,10 @@ RECORDER_FLUSH_EVERY = 30
 # The face model is given a frame at most this often. The head moves slowly, and the hand
 # model has first call on the processor. 0 means every frame.
 HEAD_INTERVAL_S = 0.06
-# The pose model is heavier than the face model and is not on the cursor path.
-BODY_INTERVAL_S = 0.12
+# The pose model runs on its own thread, never on the cursor path. The heavy model takes about
+# 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
+# about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.
+BODY_INTERVAL_S = 0.06
 # How far the head must turn from facing the camera before it counts as fully turned away.
 # facing_screen_confidence falls in a straight line from 1 (straight on) to 0 (at these
 # angles). Starting values: no head recording exists yet to tune them on.

@@ -69,7 +69,7 @@ from gesture_control.vertical import CURSOR_STILL, WATCHING, Vertical, parse_ver
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
-POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker.task"
+POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker_heavy.task"  # the most accurate of the three (B1)
 FACE_DETECTOR_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 FACE_RECOGNIZER_PATH = ROOT / "models" / "face_recognition_sface_2021dec.onnx"
 RECORDINGS_DIR = ROOT / "recordings"

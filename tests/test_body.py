@@ -57,3 +57,45 @@ class BodySignals(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThirtyThreePoints(unittest.TestCase):  # medical B1
+    def _detect(self, visibility):
+        import numpy as np
+        from types import SimpleNamespace
+        from unittest import mock
+        from gesture_control import perception
+
+        image = [SimpleNamespace(x=i / 100, y=0.5, z=0.0, visibility=visibility(i), presence=0.9) for i in range(33)]
+        metres = [SimpleNamespace(x=i / 10, y=-0.2, z=0.05, visibility=visibility(i), presence=0.9) for i in range(33)]
+        model = mock.Mock()
+        model.detect_for_video.return_value = SimpleNamespace(pose_landmarks=[image], pose_world_landmarks=[metres])
+        with mock.patch.object(perception.vision.PoseLandmarker, "create_from_options", return_value=model):
+            return perception.PoseLandmarker("model").detect(np.zeros((48, 64, 3), np.uint8), 1.0)
+
+    def test_all_33_points_in_the_picture_and_in_metres(self):
+        body = self._detect(lambda i: 0.99)
+        self.assertEqual(len(body.joints), 33)
+        self.assertEqual(body.joints[0].name, "nose")
+        self.assertEqual(body.joints[32].name, "right_foot_index")
+        self.assertEqual(len({joint.name for joint in body.joints}), 33)
+        nose = body.world_joints[0].landmark
+        self.assertEqual((nose.x, nose.y, nose.z), (0.0, -0.2, 0.05))
+        self.assertAlmostEqual(body.world_joints[12].landmark.x, 1.2)
+
+    def test_an_unseen_point_is_missing_in_both(self):
+        body = self._detect(lambda i: 0.1 if i == 12 else 0.99)
+        self.assertIsNone(body.joints[12].landmark)
+        self.assertIsNone(body.world_joints[12].landmark)
+        self.assertIsNotNone(body.world_joints[11].landmark)
+
+    def test_the_3d_skeleton_is_recorded_and_an_older_recording_has_none(self):
+        from gesture_control.signals import encode
+        body = self._detect(lambda i: 0.99)
+        self.assertEqual(decode(BodyObservation, encode(body)), body)
+        old = encode(body)
+        del old["world_joints"]
+        old["joints"] = old["joints"][11:23]
+        loaded = decode(BodyObservation, old)
+        self.assertIsNone(loaded.world_joints)
+        self.assertEqual(len(loaded.joints), 12)
