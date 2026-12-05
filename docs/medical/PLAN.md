@@ -104,6 +104,14 @@ matches what Ruby sees better than phone photos.
 - Known gaps the report will show: RW02 (faint backward) and RW04 (fall to the floor) have no
   camera rule yet; S1/S2 and D01 (chin down while reading) look like RW05 to today's collapse
   rule, which only measures how long a pose lasts, not how fast it began.
+- Nothing is skipped (owner, 5 December 2026). A recording also saves what Ruby heard during a
+  watching session, as words ("report chest:self", "okay", "help", "confirm"), never audio; the
+  runner hands each to the scene at the moment it was heard. So the spoken scenarios (RW08,
+  RW10–13, RW18–20, S19) and the ones about speech that is not his (RW16, RW17, D22, E08) are
+  recorded and scored like the rest, with a URGENT result for a card opened and nothing sent,
+  and "reports" scored as a rule of its own (always on). RW02 and RW04 are recorded too: the
+  report lists them as emergencies no rule catches yet. E04–E06, E09 and E10 are about the Mac,
+  not the camera: the report lists them as checks done live by hand.
 - Checked on the owner's real sessions of 4 December: about 5 minutes of gesture control replay
   with no check-in.
 

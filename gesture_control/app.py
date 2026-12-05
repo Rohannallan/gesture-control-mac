@@ -618,6 +618,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 return True
             if command is Command.URGENT:  # Ruby has spoken its card; a watching session opens an incident
                 if vertical in WATCHING and request is not None and request.argument:
+                    if recorder:
+                        recorder.heard(last_ns or 0, "report", request.argument)
                     card, about = request.argument.split(":", 1)
                     for line in scene().report(card, about == "other", to_seconds(last_ns or 0)):
                         print(line, flush=True)
@@ -628,6 +630,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     ruby.reply(EMERGENCY_REPLY if command is Command.HELP else "That is for the medical layer, sir.")
                 else:
                     kind = {Command.OKAY: "okay", Command.HELP: "help", Command.CONFIRM: "confirm"}[command]
+                    if recorder:
+                        recorder.heard(last_ns or 0, kind)
                     for line in scene().answer(kind, to_seconds(last_ns or 0)):
                         print(line, flush=True)
                         ruby.reply(line)

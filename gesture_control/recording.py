@@ -84,6 +84,21 @@ class Toggle:
 
 
 @dataclass(frozen=True)
+class Heard:
+    """A request Ruby understood during a watching session, as text: never audio.
+
+    `kind` is "report" (with `argument` "card:self" or "card:other"), "okay", "help" or
+    "confirm". The lab runner hands these to the scene at the moment they were heard.
+    """
+    timestamp_ns: int
+    kind: str
+    argument: Optional[str] = None
+
+
+HEARD = ("report", "okay", "help", "confirm")
+
+
+@dataclass(frozen=True)
 class Annotation:
     timestamp_ns: int
     label: str
@@ -93,7 +108,7 @@ class Annotation:
 class Recording:
     width: int
     height: int
-    events: tuple  # of Frame, Stall and Toggle, in the order they happened
+    events: tuple  # of Frame, Stall, Toggle and Heard, in the order they happened
     display: Optional[Display] = None  # the display it was recorded on; None in a V1 recording
     manifest: Optional[dict] = None
     annotations: tuple = ()
@@ -224,6 +239,9 @@ class SessionRecorder:
     def annotate(self, timestamp_ns, label):
         self._offer("annotation", timestamp_ns, label, None)
 
+    def heard(self, timestamp_ns, kind, argument=None):
+        self._offer("ruby_heard", timestamp_ns, (kind, argument), None)
+
     def close(self):
         """Write out everything still queued, then the final counts. Safe to call twice."""
         while self._thread.is_alive():
@@ -262,6 +280,8 @@ class SessionRecorder:
                         continue
                     if kind == "toggle":
                         row["name"] = subject
+                    elif kind == "ruby_heard":
+                        row["kind"], row["argument"] = subject
                     else:
                         if subject is not None:
                             row["raw"] = encode(subject)
@@ -297,6 +317,11 @@ def _load_session(folder):
                     if row["name"] not in TOGGLES:
                         raise ValueError(f"{folder}: unknown toggle {row['name']!r}")
                     events.append(Toggle(timestamp_ns, row["name"]))
+                    continue
+                if kind == "ruby_heard":
+                    if row["kind"] not in HEARD:
+                        raise ValueError(f"{folder}: unknown request {row['kind']!r}")
+                    events.append(Heard(timestamp_ns, row["kind"], row.get("argument")))
                     continue
                 recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
                 if "lab" in row:

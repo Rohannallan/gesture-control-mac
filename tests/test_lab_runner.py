@@ -1,5 +1,6 @@
 """Medical M4: the lab runner, the catalogue and the promotion gate."""
 
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -8,8 +9,8 @@ from unittest import mock
 
 from gesture_control import assist, lab_runner
 from gesture_control.lab_runner import Run, labelled, report, run
-from gesture_control.recording import load
-from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, RULES
+from gesture_control.recording import Frame, Heard, load
+from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 
 FIXTURES = Path(__file__).parent / "fixtures" / "recordings"
@@ -20,14 +21,15 @@ class Catalogue(unittest.TestCase):
         import re
         text = (Path(__file__).parent.parent / "docs" / "medical" / "SCENARIOS.md").read_text(encoding="utf-8")
         ids = set(re.findall(r"^\| (RW\d\d|HS\d\d|D\d\d|E\d\d) \|", text, re.M))
-        replayable = {"E04", "E05", "E06", "E09", "E10"}  # about power, delivery and crashes: tested in code
-        self.assertEqual(ids - set(CATALOGUE) - replayable, set())
+        self.assertEqual(ids - set(CATALOGUE), set())  # owner, 5 December 2026: nothing is skipped
+        by_hand = {id for id, scenario in CATALOGUE.items() if not scenario.replay}
+        self.assertEqual(by_hand, {"E04", "E05", "E06", "E09", "E10"})  # about the Mac, not the camera
         self.assertTrue({f"S{n}" for n in range(20)} <= set(CATALOGUE))  # the owner's S0–S19 (§21)
 
     def test_rules_are_known_and_results_are_known(self):
         for scenario in CATALOGUE.values():
-            self.assertIn(scenario.rule, (None, *RULES), scenario.id)
-            self.assertTrue(scenario.expected <= {OBS, CHECK, E_SIM}, scenario.id)
+            self.assertIn(scenario.rule, (None, *RULES, REPORTS), scenario.id)
+            self.assertTrue(scenario.expected <= {OBS, CHECK, URGENT, E_SIM}, scenario.id)
 
 
 class Replay(unittest.TestCase):
@@ -37,6 +39,18 @@ class Replay(unittest.TestCase):
                 result = run(load(FIXTURES / name), name, "D24")
                 self.assertEqual(result.outcome, OBS)
                 self.assertGreater(result.seconds, 1)
+
+    def test_what_ruby_heard_is_replayed_at_the_moment_she_heard_it(self):
+        take = load(FIXTURES / "index_pinch_front_a.jsonl")
+        first = next(event for event in take.events if isinstance(event, Frame)).raw.processed_timestamp_ns
+        for heard, outcome in (((Heard(first + 10**9, "report", "chest:self"),), URGENT),
+                               ((Heard(first + 10**9, "report", "chest:self"), Heard(first + 2 * 10**9, "confirm")), E_SIM),
+                               ((Heard(first + 10**9, "okay"),), OBS)):
+            with self.subTest(heard=heard):
+                events = sorted((*take.events, *heard), key=lambda event: getattr(
+                    event, "timestamp_ns", None) or event.raw.processed_timestamp_ns)
+                result = run(dataclasses.replace(take, events=tuple(events)), "take", "RW08")
+                self.assertEqual(result.outcome, outcome)
 
     def test_only_labels_in_the_catalogue_are_replayed(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -57,6 +71,8 @@ class Report(unittest.TestCase):
         self.assertIn("| collapse | 1 of 2 | 1.50 h | 2 | 1.3 | not set | no |", text)
         self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 90.0 s | E-SIM | OBS | none | none | **no** |", text)
         self.assertIn("Not recorded yet", text)
+        self.assertIn("- E05: Wi-Fi down during an alert", text)
+        self.assertIn("Emergencies no rule catches yet: RW02, RW04.", text)
 
 
 class Gate(unittest.TestCase):

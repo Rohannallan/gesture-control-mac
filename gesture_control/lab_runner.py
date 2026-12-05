@@ -9,7 +9,8 @@ Record a scenario with its catalogue ID as the label, for example in the lab:
 
 Each recording runs through the same pipeline and the same medical engine (medical.py) as the
 live app, on the recorded clock, in the lab scene: alerts are simulated by a sender that cannot
-reach the network. Nobody answers Ruby in a replay. The report gives each rule its own numbers
+reach the network. What Ruby heard during the recording (a reported symptom, "I'm okay", "send
+the alert") is handed to the scene at the moment she heard it; otherwise nobody answers. The report gives each rule its own numbers
 (scope §30): emergencies caught, false check-ins per hour of ordinary life, and the time to the
 check-in. Nothing here promotes a rule: the owner reads the report and adds a rule to
 PROMOTED_RULES in config.py.
@@ -24,9 +25,9 @@ from pathlib import Path
 from gesture_control.assist import SandboxAssist
 from gesture_control.config import GATE_FALSE_CHECKINS_PER_HOUR, PROMOTED_RULES
 from gesture_control.medical import MedicalWatch
-from gesture_control.recording import Frame, Toggle, load
+from gesture_control.recording import Frame, Heard, Toggle, load
 from gesture_control.replay import pipeline_for
-from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, RULES
+from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import to_seconds
 from gesture_control.skeleton import LabNarration
@@ -46,10 +47,11 @@ class Run:
     outcome: str
     checkins: tuple  # (seconds from the start, rule)
     alert_at: float | None
+    reported: bool = False  # a spoken symptom opened a card
 
 
 def run(recording, name, scenario):
-    """Replay one recording in the lab scene, with nobody answering."""
+    """Replay one recording in the lab scene, with what Ruby heard and nothing more."""
     pipeline = pipeline_for(recording)
     narration = LabNarration()
     medical = MedicalWatch()
@@ -59,10 +61,18 @@ def run(recording, name, scenario):
         contacts.write_text('{"name": "Rohan"}', encoding="utf-8")
         scene = SandboxAssist(sender, Path(folder) / "log", contacts, lab=True)
         scene.observations = medical.observations
-        start, now, checkins, alert_at, phase = None, 0.0, [], None, "idle"
+        start, now, checkins, alert_at, phase, urgent = None, 0.0, [], None, "idle", False
         for event in recording.events:
             if isinstance(event, Toggle):
                 pipeline.toggle(event.name)
+                continue
+            if isinstance(event, Heard):
+                heard_at = to_seconds(event.timestamp_ns)
+                if event.kind == "report":
+                    card, about = event.argument.split(":", 1)
+                    scene.report(card, about == "other", heard_at)
+                else:
+                    scene.answer(event.kind, heard_at)
                 continue
             if not isinstance(event, Frame):
                 pipeline.stall(event.timestamp_ns)
@@ -78,12 +88,14 @@ def run(recording, name, scenario):
             if scene.phase in ("help", "sending", "opened") and phase not in ("help", "sending", "opened"):
                 if scene.drill == "manual" and not checkins:
                     checkins.append((round(now - start, 1), "signs"))
+            urgent = urgent or scene.phase == "urgent"
             if sender.jobs and alert_at is None:
                 alert_at = round(now - start, 1)
             phase = scene.phase
         pipeline.shutdown()
-    outcome = E_SIM if sender.jobs else (CHECK if checkins else OBS)
-    return Run(name, scenario, round(now - start, 1) if start is not None else 0.0, outcome, tuple(checkins), alert_at)
+    outcome = E_SIM if sender.jobs else URGENT if urgent else CHECK if checkins else OBS
+    return Run(name, scenario, round(now - start, 1) if start is not None else 0.0, outcome, tuple(checkins), alert_at,
+               urgent)
 
 
 def labelled(folders):
@@ -99,7 +111,7 @@ def labelled(folders):
 
 def report(runs):
     """The lab report as Markdown: every run, then each rule's numbers and the gate."""
-    lines = ["# Medical lab report", "", "Replays of labelled recordings. Nobody answers Ruby in a replay.", "",
+    lines = ["# Medical lab report", "", "Replays of labelled recordings, with what Ruby heard in each.", "",
              "| Recording | Scenario | Length | Expected | Result | Check-ins | Alert | Pass |",
              "|---|---|---|---|---|---|---|---|"]
     for item in runs:
@@ -114,18 +126,26 @@ def report(runs):
               "|---|---|---|---|---|---|---|"]
     ordinary = [item for item in runs if CATALOGUE[item.scenario].kind in ("normal", "condition", "legacy")]
     hours = sum(item.seconds for item in ordinary) / 3600
-    for rule in RULES:
+    for rule in (*RULES, REPORTS):
         events = [item for item in runs if CATALOGUE[item.scenario].rule == rule
                   and CATALOGUE[item.scenario].kind in ("emergency", "sign")]
         caught = sum(item.outcome in CATALOGUE[item.scenario].expected for item in events)
-        false = sum(1 for item in ordinary for _, by in item.checkins if by == rule)
+        if rule == REPORTS:  # ordinary talk taken for a symptom
+            false = sum(item.reported for item in ordinary)
+        else:
+            false = sum(1 for item in ordinary for _, by in item.checkins if by == rule)
         rate = f"{false / hours:.1f}" if hours else "no recordings"
         bar = "not set" if GATE_FALSE_CHECKINS_PER_HOUR is None else f"at most {GATE_FALSE_CHECKINS_PER_HOUR}"
-        lines.append(f"| {rule} | {caught} of {len(events)} | {hours:.2f} h | {false} | {rate} | {bar} | "
-                     f"{'yes' if rule in PROMOTED_RULES else 'no'} |")
+        live = "always" if rule == REPORTS else "yes" if rule in PROMOTED_RULES else "no"
+        lines.append(f"| {rule} | {caught} of {len(events)} | {hours:.2f} h | {false} | {rate} | {bar} | {live} |")
+    gaps = sorted(id for id, scenario in CATALOGUE.items()
+                  if scenario.kind == "emergency" and scenario.rule is None and E_SIM in scenario.expected)
+    lines += ["", f"Emergencies no rule catches yet: {', '.join(gaps)}."]
     missing = sorted(id for id, scenario in CATALOGUE.items() if scenario.replay
                      and id not in {item.scenario for item in runs})
+    by_hand = [f"- {id}: {scenario.title}" for id, scenario in CATALOGUE.items() if scenario.kind == "system"]
     lines += ["", f"Not recorded yet ({len(missing)}): {', '.join(missing)}.", "",
+              "Checked live, by hand (about the Mac, not the camera):", *by_hand, "",
               "A rule reaches production only when the owner adds it to PROMOTED_RULES in config.py, after "
               "its emergencies are caught and its false check-ins are within the bar (PLAN.md decision 10)."]
     return "\n".join(lines) + "\n"

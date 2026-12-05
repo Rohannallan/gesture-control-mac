@@ -8,6 +8,7 @@ from pathlib import Path
 from gesture_control.assist import SandboxAssist
 from gesture_control.cards import CARDS, REVIEW, urgent_report
 from gesture_control.places import NearbyPlaces
+from gesture_control.recording import Heard, load
 from gesture_control.ruby import Command, CommandInterpreter, CommandRequest, RubyListener, _request
 from gesture_control.sender import SimulatedSender
 from v0_harness import OPEN, hand, run_v0, script
@@ -180,6 +181,23 @@ class Session(unittest.TestCase):
         self.assertIn("Do not hold them down.", overlay)
         self.assertIn(REVIEW, overlay)
         self.assertEqual(run.senders[0].jobs, [])
+
+    def test_a_recorded_session_keeps_the_report_and_the_answer_as_words(self):  # medical M4
+        with tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as saved:
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def say(command, argument=None):
+                def send():
+                    with commands.open("a", encoding="ascii") as stream:
+                        stream.write(CommandRequest(command, 1, argument=argument).encode() + "\n")
+                return send
+
+            run_v0(script((30, hand(**OPEN))), recordings_dir=Path(saved),
+                   argv=["--vertical", "lab", "--record", "take", "--label", "RW08", "--ruby-session", bridge],
+                   keys={2: say(Command.URGENT, "chest:self"), 10: say(Command.OKAY)})
+            heard = [event for event in load(Path(saved) / "take").events if isinstance(event, Heard)]
+        self.assertEqual([(event.kind, event.argument) for event in heard], [("report", "chest:self"), ("okay", None)])
 
 
 if __name__ == "__main__":

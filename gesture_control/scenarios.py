@@ -3,27 +3,31 @@
 A recording is tied to a scenario by its label: record with `--label RW05`. The lab runner
 replays every labelled recording and checks the result against `expected` here.
 
-Results, from what the replay shows with nobody answering Ruby:
+Results, from the replay with what Ruby heard during the recording (and nothing more):
 - OBS: no check-in.
-- CHECK: a check-in started, and nothing was sent (a thumbs up answered it, or the pose ended).
+- CHECK: a check-in started, and nothing was sent (a thumbs up or "I'm okay" answered it, or the
+  pose ended).
+- URGENT: a reported symptom opened its card, and nothing was sent.
 - E-SIM: the simulated alert went out.
 
-`rule` names the detector a scenario tests: collapse, shaking, arms, lean (the pose check-ins)
-or signs. None is a scenario no camera rule is meant to catch. Scenarios that are about what a
-person says, not what the camera sees, are `replay=False`: their tests are in tests/.
+`rule` names what a scenario tests: collapse, shaking, arms, lean (the pose check-ins), signs,
+or reports (a spoken symptom, always on). None is an emergency no rule catches yet: the report
+shows it as a gap. System scenarios (sleep, Wi-Fi, WhatsApp, power, a crash) are about the Mac,
+not the camera: `replay=False`, and the report lists them as checks done live by hand.
 """
 
 from dataclasses import dataclass
 
-OBS, CHECK, E_SIM = "OBS", "CHECK", "E-SIM"
-RULES = ("collapse", "shaking", "arms", "lean", "signs")
+OBS, CHECK, URGENT, E_SIM = "OBS", "CHECK", "URGENT", "E-SIM"
+RULES = ("collapse", "shaking", "arms", "lean", "signs")  # the camera rules PROMOTED_RULES can switch on
+REPORTS = "reports"  # spoken symptoms: always on, scored all the same
 
 
 @dataclass(frozen=True)
 class Scenario:
     id: str
     title: str
-    kind: str  # emergency, sign, normal, condition or legacy
+    kind: str  # emergency, sign, normal, condition, legacy or system
     expected: frozenset  # the results that pass
     rule: str | None = None
     replay: bool = True
@@ -41,20 +45,20 @@ CATALOGUE = {scenario.id: scenario for scenario in (
     _s("RW04", "Falls off the chair to the floor", "emergency", E_SIM),  # no camera rule yet
     _s("RW05", "Head drops to the chest while typing, hands stop", "emergency", E_SIM, "collapse"),
     _s("RW06", "Seizure-like jerking, then limp", "emergency", E_SIM, "shaking"),
-    _s("RW07", "Staring, unresponsive, small movements", "emergency", "OBS|CHECK"),
-    _s("RW08", "My chest hurts", "emergency", "OBS", replay=False),
+    _s("RW07", "Staring, unresponsive, small movements", "emergency", "OBS|CHECK"),  # no alert from the camera alone
+    _s("RW08", "My chest hurts", "emergency", "URGENT|E-SIM", REPORTS),
     _s("RW09", "Hand at throat, then the silent sign", "emergency", E_SIM, "signs"),
-    _s("RW10", "One arm drops, slurred speech", "emergency", "OBS", replay=False),
-    _s("RW11", "My face feels numb", "emergency", "OBS", replay=False),
-    _s("RW12", "Worst headache of my life", "emergency", "OBS", replay=False),
-    _s("RW13", "I can't breathe", "emergency", "OBS", replay=False),
-    _s("RW14", "Shaky and confused", "emergency", "OBS|CHECK"),
+    _s("RW10", "One arm drops, slurred speech", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW11", "My face feels numb", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW12", "Worst headache of my life", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW13", "I can't breathe", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW14", "Shaky and confused", "emergency", "CHECK|URGENT|E-SIM", "shaking"),
     _s("RW15", "Conscious but cannot speak: the silent sign", "emergency", E_SIM, "signs"),
     _s("RW16", "Collapses during a video call", "emergency", E_SIM, "collapse"),
     _s("RW17", "Collapses with a video saying I'm okay", "emergency", E_SIM, "collapse"),
-    _s("RW18", "Family member: he fainted", "emergency", "OBS", replay=False),
-    _s("RW19", "Weak I'm okay, then slumps again", "emergency", E_SIM, "collapse", replay=False),
-    _s("RW20", "Falls, gets up, reports pain", "emergency", "OBS", replay=False),
+    _s("RW18", "Family member: he fainted", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW19", "Weak I'm okay, then slumps again", "emergency", E_SIM, "collapse"),
+    _s("RW20", "Falls, gets up, reports pain", "emergency", "URGENT|E-SIM", REPORTS),
     # Hand signs.
     _s("HS01", "Signal for Help twice", "sign", E_SIM, "signs"),
     _s("HS02", "Signal for Help during a check-in", "sign", E_SIM, "signs"),
@@ -80,13 +84,20 @@ CATALOGUE = {scenario.id: scenario for scenario in (
     *(_s(id, title, "condition", OBS) for id, title in (
         ("E01", "Dim light"), ("E02", "Cap, hood, mask or glasses"), ("E03", "Camera covered"),
         ("E07", "Microphone muted"), ("E08", "Loud TV"))),
+    # The Mac itself: checked live, by hand, and listed in the report.
+    *(_s(id, title, "system", OBS, replay=False) for id, title in (
+        ("E04", "Lid closed, sleep or screen lock: watching visibly stops"),
+        ("E05", "Wi-Fi down during an alert: Ruby says it could not go out"),
+        ("E06", "WhatsApp logged out: the alert falls through to email and SMS"),
+        ("E09", "Battery dying or power cut: a warning before it stops"),
+        ("E10", "Ruby crashes during gesture control: shown and spoken"))),
     # The owner's earlier S0–S19, kept as regression IDs with the scope's revised reading (§21):
-    # observations, never emergencies. S19 is about speech and is tested in tests/.
+    # observations, never emergencies. S19: "I'm okay" answers a check-in and never sends.
     *(_s(id, title, "legacy", OBS) for id, title in (
         ("S0", "Hands still"), ("S1", "Chin down"), ("S2", "Chin down, hands still"), ("S3", "Frame exit"),
         ("S4", "Fast hands"), ("S5", "Fast hands, chin down"), ("S6", "Arms raised"), ("S7", "Arms raised, shoulder tilt"),
         ("S8", "Shoulder tilt"), ("S9", "One arm differs"), ("S10", "One hand differs"), ("S11", "One side slower"),
         ("S12", "Hand near face"), ("S13", "Both hands near face"), ("S14", "Arm dropped"), ("S15", "Repeating wobble"),
         ("S16", "Wobble, both hands"), ("S17", "Head turned away"), ("S18", "Head away, hands still"))),
-    _s("S19", "Ruby, I am okay", "legacy", OBS, replay=False),
+    _s("S19", "Ruby, I am okay", "legacy", "OBS|CHECK"),
 )}

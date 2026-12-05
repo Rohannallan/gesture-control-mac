@@ -99,6 +99,22 @@ class Session(unittest.TestCase):
         m = json.loads((self.folder / "manifest.json").read_text())
         self.assertEqual((r.frames, m["frames"], m["dropped_records"], m["error"]), (3, 3, 0, None))
 
+    def test_what_ruby_heard_is_saved_as_words_and_replay_ignores_it(self):  # medical M4
+        r, frames = self.record()
+        folder = Path(self.dir.name) / "recordings" / "heard"
+        pipeline = Pipeline(DISPLAY)
+        r = recording.SessionRecorder(folder, manifest(frames[0].camera))
+        r.frame(frames[0], pipeline.step(frames[0]))
+        r.heard(frames[0].processed_timestamp_ns, "report", "chest:self")
+        r.heard(frames[0].processed_timestamp_ns, "okay")
+        r.frame(frames[2], pipeline.step(frames[2]))
+        r.close()
+        take = recording.load(folder)
+        self.assertEqual([event for event in take.events if isinstance(event, recording.Heard)],
+                         [recording.Heard(frames[0].processed_timestamp_ns, "report", "chest:self"),
+                          recording.Heard(frames[0].processed_timestamp_ns, "okay")])
+        self.assertEqual(replay.differences(replay.replay(take)), [])
+
     def test_annotations_go_to_their_own_file(self):
         _, frames = self.record()
         self.assertEqual(json.loads((self.folder / "annotations.jsonl").read_text()),

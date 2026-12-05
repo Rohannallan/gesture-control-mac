@@ -22,7 +22,7 @@ from gesture_control.interaction import DictationShortcut, Drag, Press, Release,
 from gesture_control.mapping import Display
 from gesture_control.pipeline import Pipeline, StepResult
 from gesture_control.intent import Interpreter
-from gesture_control.recording import Frame, Toggle, decode_control, encode_result, load
+from gesture_control.recording import Frame, Heard, Toggle, decode_control, encode_result, load
 from gesture_control.signals import DerivedSignalFrame, IntentFrame, decode, encode, to_seconds
 
 # A recording that does not say what display it was made on (V1) replays on this one, so
@@ -59,6 +59,8 @@ def replay(recording, display=None):
     pipeline = pipeline_for(recording, display)
     steps, t = [], 0.0
     for event in recording.events:
+        if isinstance(event, Heard):  # for the medical lab runner; the pipeline never hears Ruby
+            continue
         if isinstance(event, Toggle):
             t = to_seconds(event.timestamp_ns)
             steps.append(Step(t, None, tuple(pipeline.toggle(event.name))))
