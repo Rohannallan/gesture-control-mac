@@ -15,6 +15,7 @@ interaction, not medical ones: a 30 FPS camera cannot show anything above 15 Hz,
 second of it tells frequencies apart only to the nearest 1 Hz.
 """
 
+import dataclasses
 import math
 from collections import deque
 
@@ -22,6 +23,7 @@ import numpy as np
 
 from gesture_control.config import (
     APPROACH_RATE,
+    HAND_BODY_WIDTHS,
     HEAD_PITCH_AWAY_DEG,
     HEAD_YAW_AWAY_DEG,
     MICRO_WINDOW_S,
@@ -82,6 +84,7 @@ class SignalDeriver:
         self._head_seen_ns = None  # the camera time of the newest head observation, face or no face
         self._body = None
         self._body_seen_ns = None
+        self._body_joints = None  # the newest seen body's picture points, by name, for whose hand is whose
 
     def update(self, raw):
         """The derived frame for one raw frame."""
@@ -92,7 +95,10 @@ class SignalDeriver:
             self._head_seen_ns = raw.head.source_timestamp_ns
             self._head = head_signals(raw.head, self._head, width, height, raw.processed_timestamp_ns)
         age_ms = None if raw.head is None else (raw.camera.source_timestamp_ns - raw.head.source_timestamp_ns) / 1e6
-        self._remember_body(raw.body, raw.processed_timestamp_ns)
+        self._remember_body(raw.body, raw.processed_timestamp_ns, width, height)
+        if self._body_joints is not None:
+            hands = tuple(dataclasses.replace(derived, body_side=hand_side(hand, self._body_joints, width, height))
+                          for hand, derived in zip(raw.hands, hands))
         return DerivedSignalFrame(SCHEMA_VERSION, raw.processed_timestamp_ns, hands, two, self._head, age_ms, self._body)
 
     def no_frame(self, timestamp_ns):
@@ -100,17 +106,18 @@ class SignalDeriver:
         age_ms = None if self._head_seen_ns is None else (timestamp_ns - self._head_seen_ns) / 1e6
         return DerivedSignalFrame(SCHEMA_VERSION, timestamp_ns, (), None, self._head, age_ms, self._body)
 
-    def _remember_body(self, body, timestamp_ns):
+    def _remember_body(self, body, timestamp_ns, width, height):
         if body is None:
             return
         if not body.valid:
-            self._body = None
+            self._body = self._body_joints = None
             self._body_seen_ns = body.source_timestamp_ns
             return
         if body.source_timestamp_ns == self._body_seen_ns:
             return
         self._body_seen_ns = body.source_timestamp_ns
-        self._body = body_signals(body, self._body, timestamp_ns)
+        self._body = body_signals(body, self._body, timestamp_ns, width, height)
+        self._body_joints = {joint.name: joint.landmark for joint in body.joints}
 
     def _hand(self, hand, width, height, timestamp_ns):
         landmarks, now = hand.image_landmarks, to_seconds(timestamp_ns)
@@ -283,8 +290,11 @@ def head_signals(head, previous, width, height, derived_timestamp_ns):
 ARM_RAISED_MARGIN = 0.02
 
 
-def body_signals(body, previous, derived_timestamp_ns):
-    """The derived signals of one body observation. A joint that was not seen stays missing."""
+def body_signals(body, previous, derived_timestamp_ns, width, height):
+    """The derived signals of one body observation. A joint that was not seen stays missing.
+
+    `width` and `height` are the camera frame's, in pixels: shoulder-widths need true proportions.
+    """
     points = {joint.name: joint.landmark for joint in body.joints}
 
     def pair(left, right):
@@ -319,7 +329,100 @@ def body_signals(body, previous, derived_timestamp_ns):
         hips_visible=both("left_hip", "right_hip"),
         knees_visible=both("left_knee", "right_knee"),
         ankles_visible=both("left_ankle", "right_ankle"),
+        **picture_measurements(points, width, height),
+        **skeleton_measurements(body.world_joints),
     )
+
+
+def picture_measurements(points, width, height):
+    """The head against the shoulders, in shoulder-widths, from picture points (medical B2)."""
+    left, right = points.get("left_shoulder"), points.get("right_shoulder")
+    if left is None or right is None:
+        return {}
+    span = math.hypot((left.x - right.x) * width, (left.y - right.y) * height)
+    if span < 1e-6:
+        return {}
+    values = {"shoulder_span": span / height}
+    ear_left, ear_right = points.get("left_ear"), points.get("right_ear")
+    if ear_left is not None and ear_right is not None:
+        ears_x, ears_y = (ear_left.x + ear_right.x) / 2, (ear_left.y + ear_right.y) / 2
+        shoulders_x, shoulders_y = (left.x + right.x) / 2, (left.y + right.y) / 2
+        values["head_rise_widths"] = (shoulders_y - ears_y) * height / span
+        values["head_offset_widths"] = (ears_x - shoulders_x) * width / span
+    return values
+
+
+def skeleton_measurements(world_joints):
+    """Angles and distances from the 3D skeleton (medical B2). Empty for a recording without one.
+
+    Axes, checked on the owner's Mac: x toward the person's left as the mirrored picture shows it,
+    y down, z away from the camera; metres, centred between the hips. A value needs every point it
+    uses; otherwise it is left out, and so None.
+    """
+    if world_joints is None:
+        return {}
+    at = {joint.name: joint.landmark for joint in world_joints}
+
+    def middle(left, right):
+        a, b = at.get(left), at.get(right)
+        return None if a is None or b is None else ((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+
+    def point(name):
+        seen = at.get(name)
+        return None if seen is None else (seen.x, seen.y, seen.z)
+
+    shoulders, ears, hips, nose = middle("left_shoulder", "right_shoulder"), middle("left_ear", "right_ear"), \
+        middle("left_hip", "right_hip"), point("nose")
+    values = {}
+    if shoulders and ears:
+        rise = shoulders[1] - ears[1]  # y is down: positive when the ears are above
+        values["neck_forward_deg"] = math.degrees(math.atan2(shoulders[2] - ears[2], rise))
+        values["neck_side_deg"] = math.degrees(math.atan2(ears[0] - shoulders[0], rise))
+        values["ear_above_shoulder_m"] = rise
+    if shoulders and hips:
+        rise = hips[1] - shoulders[1]
+        values["trunk_forward_deg"] = math.degrees(math.atan2(hips[2] - shoulders[2], rise))
+        values["trunk_side_deg"] = math.degrees(math.atan2(shoulders[0] - hips[0], rise))
+    for side in ("left", "right"):
+        elbow = _angle(point(f"{side}_shoulder"), point(f"{side}_elbow"), point(f"{side}_wrist"))
+        knee = _angle(point(f"{side}_hip"), point(f"{side}_knee"), point(f"{side}_ankle"))
+        wrist = point(f"{side}_wrist")
+        if elbow is not None:
+            values[f"{side}_elbow_deg"] = elbow
+        if knee is not None:
+            values[f"{side}_knee_deg"] = knee
+        if wrist and nose:
+            values[f"{side}_wrist_to_nose_m"] = math.dist(wrist, nose)
+        if wrist and shoulders:
+            values[f"{side}_wrist_to_chest_m"] = math.dist(wrist, shoulders)
+    return values
+
+
+def _angle(a, b, c):
+    """The angle at b, in degrees, between b->a and b->c; None when a point is missing."""
+    if a is None or b is None or c is None:
+        return None
+    u, v = np.subtract(a, b), np.subtract(c, b)
+    lengths = np.linalg.norm(u) * np.linalg.norm(v)
+    if lengths < 1e-9:
+        return None
+    return math.degrees(math.acos(float(np.clip(np.dot(u, v) / lengths, -1.0, 1.0))))
+
+
+def hand_side(hand, joints, width, height):
+    """Which of the body's wrists this hand is (HandDerivedSignals.body_side), from picture points."""
+    left, right = joints.get("left_shoulder"), joints.get("right_shoulder")
+    wrists = {side: joints.get(f"{side}_wrist") for side in ("left", "right")}
+    wrists = {side: point for side, point in wrists.items() if point is not None}
+    if left is None or right is None or not wrists:
+        return None
+    span = math.hypot((left.x - right.x) * width, (left.y - right.y) * height)
+    if span < 1e-6:
+        return None
+    own = hand.image_landmarks[WRIST]
+    side, gap = min(((side, math.hypot((own.x - point.x) * width, (own.y - point.y) * height) / span)
+                     for side, point in wrists.items()), key=lambda pair: pair[1])
+    return side if gap <= HAND_BODY_WIDTHS else "other"
 
 
 def _turn(degrees):

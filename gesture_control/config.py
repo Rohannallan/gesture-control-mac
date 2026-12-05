@@ -152,6 +152,12 @@ RECORDER_FLUSH_EVERY = 30
 # The face model is given a frame at most this often. The head moves slowly, and the hand
 # model has first call on the processor. 0 means every frame.
 HEAD_INTERVAL_S = 0.06
+# A hand belongs to the body when its wrist is within this many of the body's shoulder-widths
+# of one of the body's wrists in the picture (medical B2). From the owner's takes rw01, rw01-2 and
+# rw01-3 (4754 hand frames, lite model at 8 a second, so the body lagged): the nearest body wrist
+# was a median 0.09 widths away, 99% within 0.56; the other wrist a median 1.43. The nearer wrist
+# names the side.
+HAND_BODY_WIDTHS = 0.6
 # The pose model runs on its own thread, never on the cursor path. The heavy model takes about
 # 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
 # about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.

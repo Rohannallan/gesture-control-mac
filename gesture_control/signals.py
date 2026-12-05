@@ -148,6 +148,11 @@ class HandDerivedSignals:
     micro_motion_y_rms: Optional[float] = None
     stability_radius: Optional[float] = None
 
+    # Whose hand this is (medical B2): "left" or "right" when its wrist is the body's left or
+    # right wrist, "other" when a body is seen but this hand is at neither of its wrists (someone
+    # else's, or the body model lagging), None when no body wrist is seen to compare.
+    body_side: Optional[str] = None
+
 
 @dataclass(frozen=True)
 class TwoHandDerivedSignals:
@@ -201,6 +206,29 @@ class BodyDerivedSignals:
     hips_visible: Optional[bool] = None
     knees_visible: Optional[bool] = None
     ankles_visible: Optional[bool] = None
+
+    # Medical B2, from the picture, in the person's own shoulder-widths (so the same near or far).
+    head_rise_widths: Optional[float] = None  # ears above the shoulders; falls as the head drops
+    head_offset_widths: Optional[float] = None  # ears toward the person's left of the shoulders
+    shoulder_span: Optional[float] = None  # shoulder width in frame heights: larger when nearer the camera
+
+    # Medical B2, from the 3D skeleton (metres, hip-centred). Angles in degrees; each is None when
+    # a point it needs was not seen. Measurements only: no posture is named here. With the hips
+    # out of view (at a desk) the model's depth for the head is an estimate: on the owner's Mac the
+    # neck angles read far larger than the picture suggests. B5 decides which of these are used.
+    neck_forward_deg: Optional[float] = None  # ears ahead of the shoulders, toward the camera; 0 upright
+    neck_side_deg: Optional[float] = None  # head tilted toward the person's left, positive
+    ear_above_shoulder_m: Optional[float] = None  # how far the ears sit above the shoulders
+    trunk_forward_deg: Optional[float] = None  # shoulders ahead of the hips; needs the hips
+    trunk_side_deg: Optional[float] = None  # shoulders toward the person's left of the hips
+    left_elbow_deg: Optional[float] = None  # 180 straight
+    right_elbow_deg: Optional[float] = None
+    left_knee_deg: Optional[float] = None
+    right_knee_deg: Optional[float] = None
+    left_wrist_to_nose_m: Optional[float] = None
+    right_wrist_to_nose_m: Optional[float] = None
+    left_wrist_to_chest_m: Optional[float] = None  # to the middle between the shoulders
+    right_wrist_to_chest_m: Optional[float] = None
 
 
 @dataclass(frozen=True)
