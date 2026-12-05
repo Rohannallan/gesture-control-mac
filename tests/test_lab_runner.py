@@ -68,7 +68,8 @@ class Report(unittest.TestCase):
                 Run("evening", "NORMAL", 3600.0, CHECK, ((100.0, "collapse"), (900.0, "collapse")), None),
                 Run("reading", "D01", 1800.0, OBS, (), None)]
         text = report(runs)
-        self.assertIn("| collapse | 1 of 2 | 1.50 h | 2 | 1.3 | not set | no |", text)
+        self.assertIn("| collapse | 1 of 1 | 1.50 h | 2 | 1.3 | not set | no |", text)
+        self.assertIn("| drop | 0 of 1 | 1.50 h | 0 | 0.0 | not set | no |", text)  # RW01 is the drop rule's
         self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 90.0 s | E-SIM | OBS | none | none | **no** |", text)
         self.assertIn("Not recorded yet", text)
         self.assertIn("- E05: Wi-Fi down during an alert", text)
@@ -84,6 +85,18 @@ class Gate(unittest.TestCase):
     def _hold(self, scene):
         for second in range(0, 60):
             scene.step(second, armed=True, present=True, collapse=True, shaking=False)
+
+    def test_production_ignores_the_drop_rule_until_it_is_promoted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scene = self._scene(folder)
+            for second in range(0, 60):
+                scene.step(second, armed=True, present=True, collapse=False, shaking=False, drop=True)
+            self.assertEqual(scene.phase, "idle")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(assist, "PROMOTED_RULES", ("drop",)):
+            scene = self._scene(folder)
+            said = [scene.step(second, armed=True, present=True, collapse=False, shaking=False, drop=True)
+                    for second in range(0, 5)]
+            self.assertIn(["You went down suddenly. Are you okay? Do you need help?"], said)
 
     def test_production_ignores_a_rule_until_the_owner_promotes_it(self):
         with tempfile.TemporaryDirectory() as folder:

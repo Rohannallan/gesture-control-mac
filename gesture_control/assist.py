@@ -21,6 +21,7 @@ COLLAPSE_HOLD_S = 6.0
 SHAKE_HOLD_S = 3.0
 ARMS_HOLD_S = 3.0
 LEAN_HOLD_S = 3.0
+DROP_HOLD_S = 3.0  # stayed down this long after a sudden drop (drop.py)
 BREAK_S = 1.0
 
 _CHECKIN = {
@@ -28,6 +29,7 @@ _CHECKIN = {
     "shaking": "Your hands are shaking. Are you okay? Do you need help?",
     "arms": "Both arms are up. Are you okay? Do you need help?",
     "lean": "Your shoulders are tilted. Are you okay? Do you need help?",
+    "drop": "You went down suddenly. Are you okay? Do you need help?",
 }
 _HELP = {
     "collapse": "I'm with you. Call 112 from your phone if you need an ambulance. "
@@ -37,6 +39,8 @@ _HELP = {
     "arms": "I'm with you. You can lower your arms. Call 112 from your phone if you need an ambulance. "
             "I'm contacting your emergency contacts.",
     "lean": "I'm with you. You can sit up straight. Call 112 from your phone if you need an ambulance. "
+            "I'm contacting your emergency contacts.",
+    "drop": "I'm with you. Call 112 from your phone if you need an ambulance. "
             "I'm contacting your emergency contacts.",
     "manual": "I'm with you. Call 112 from your phone if you need an ambulance. "
               "I'm contacting your emergency contacts.",
@@ -153,6 +157,7 @@ _POSE_NOTICED = {
     "shaking": "Both of their hands kept moving fast.",
     "arms": "Both of their arms stayed up.",
     "lean": "Their shoulders stayed tilted.",
+    "drop": "They went down suddenly and stayed down, with their face out of view.",
 }
 # The phases of an incident, as Ruby's conversation is told them.
 _PHASE_WORDS = {"checkin": "asking if they are okay", "help": "getting them help",
@@ -309,7 +314,7 @@ class SandboxAssist:
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
         self._places.start()
 
-    def step(self, now, *, armed, present, collapse, shaking, arms=False, lean=False):
+    def step(self, now, *, armed, present, collapse, shaking, arms=False, lean=False, drop=False):
         """Advance the pose. Armed is false until the lab has finished naming a hand."""
         if self.phase == "sending":
             report = self._sender.take_report(self._incident)
@@ -324,12 +329,17 @@ class SandboxAssist:
             if not self.lab:  # production: only the rules the owner promoted after the lab (M4)
                 collapse, shaking = collapse and "collapse" in PROMOTED_RULES, shaking and "shaking" in PROMOTED_RULES
                 arms, lean = arms and "arms" in PROMOTED_RULES, lean and "lean" in PROMOTED_RULES
+                drop = drop and "drop" in PROMOTED_RULES
             collapsed = self._held(now, "collapse", collapse, COLLAPSE_HOLD_S)
+            dropped = self._held(now, "drop", drop and not collapse, DROP_HOLD_S)
             shook = self._held(now, "shaking", shaking and not collapse, SHAKE_HOLD_S)
             raised = self._held(now, "arms", arms and not collapse and not shaking, ARMS_HOLD_S)
-            tilted = self._held(now, "lean", lean and not collapse and not shaking and not arms, LEAN_HOLD_S)
+            tilted = self._held(now, "lean", lean and not collapse and not shaking and not arms and not drop,
+                                LEAN_HOLD_S)
             if collapsed:
                 return self._begin("collapse", now)
+            if dropped:
+                return self._begin("drop", now)
             if shook:
                 return self._begin("shaking", now)
             if raised:
@@ -352,7 +362,8 @@ class SandboxAssist:
             return lines + self._escalate(now)
         self._lost = False
         self._absent_since = None
-        performing = {"collapse": collapse, "shaking": shaking, "arms": arms, "lean": lean}.get(self.drill, False)
+        performing = {"collapse": collapse, "shaking": shaking, "arms": arms, "lean": lean,
+                      "drop": drop}.get(self.drill, False)
         if performing:
             self._broken = None
         elif self._broken is None:

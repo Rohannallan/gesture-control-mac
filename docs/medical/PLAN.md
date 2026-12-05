@@ -75,6 +75,18 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
   file's `people`, or else the owner's, never to themselves. Alert and status wording carries
   no "he" or "his".
 
+## The drop rule (owner, 5 December 2026)
+
+RW01 (falling forward onto folded arms) was invisible: the chin-down rule needs the face, and
+the face vanishes. The owner's takes showed what stays visible: the shoulders fall sharply as
+the face goes, then stay down. `gesture_control/drop.py` watches that from raw body landmarks,
+in the person's own shoulder-widths so distance from the camera does not change it. Falls
+dropped 0.45–0.73 widths, a slow nap 0.22; the trigger is 0.35 (DROP_WIDTHS). Held 3 s, it
+opens a check-in: "You went down suddenly. Are you okay?" A visible face or shoulders back up
+end it. Lab only until promoted. On the owner's takes: rw01-3 now alerts at 74.7 s; the nap
+does not trigger it; rw01-2's three drops each opened a check-in that ended when he sat up
+within 30 s. Provisional: more naps (D02) and bending down (D04) are needed.
+
 ## Faces: more than one look (owner, 4 December 2026)
 
 Remembering a face again adds a look instead of replacing the first. A look is the 8

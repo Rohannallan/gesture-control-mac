@@ -284,7 +284,7 @@ SIGN_THUMBS_UP_S = 1.0
 SOS_PALM_WARN_S = 5.0  # open palm held still at face height: Ruby warns
 SOS_PALM_SEND_S = 3.0  # held this much longer: sends
 
-# The promotion gate (medical M4). A pose check-in rule (collapse, shaking, arms, lean) or the
+# The promotion gate (medical M4). A pose check-in rule (collapse, drop, shaking, arms, lean) or the
 # hand signs ("signs") act in the medical layer only when listed here. The owner adds a rule
 # after the lab report shows its emergencies caught and its false check-ins within the bar
 # (docs/medical/PLAN.md, decision 10). In the lab every rule runs.
@@ -300,3 +300,11 @@ THEME_PLAY_S = 30  # the longest one play lasts
 THEME_FADE_S = 5.0  # the end of a play fades out over this long
 THEME_STOP_FADE_S = 0.3  # a stop (her speech, "stop the music") fades this fast
 THEME_VOLUME = 0.5  # the music's level, from 0 to 1, so Ruby's microphone still hears a request
+
+# A sudden drop with the face hidden (drop.py; scenario RW01). In the person's own shoulder-widths,
+# so the same near or far from the camera. From the owner's takes of 5 December 2026: falls onto
+# the desk dropped 0.45–0.73 widths as the face went, a slow nap 0.22. Provisional until more
+# naps (D02) and bending down (D04) are recorded.
+DROP_WIDTHS = 0.35  # how far the shoulders fall, within DROP_WINDOW_S of the face going
+DROP_WINDOW_S = 1.5
+DROP_STAY_WIDTHS = 0.15  # still this far down: still down

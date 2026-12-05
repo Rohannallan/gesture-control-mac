@@ -4,6 +4,7 @@ Measurements become observations (observations.py), observations and hand signs 
 scene (assist.py). The scene decides; this module only feeds it. Nothing here posts input.
 """
 
+from gesture_control.drop import DropWatcher
 from gesture_control.hand_signs import SignWatcher
 from gesture_control.observations import ObservationTracker, measure
 from gesture_control.perception import CHIN, FOREHEAD
@@ -15,10 +16,12 @@ class MedicalWatch:
     def __init__(self):
         self.observations = ObservationTracker()
         self.signs = SignWatcher()
+        self.drop = DropWatcher()
 
     def reset(self):
         self.observations.reset()
         self.signs.reset()
+        self.drop.reset()
 
     def frame(self, scene, now, raw, derived, *, armed, person=None):
         """Feed one frame to `scene` (a SandboxAssist). Returns what Ruby says.
@@ -32,9 +35,11 @@ class MedicalWatch:
         # A chin-down check needs the hands still, or out of view: the note then says which.
         hands = observations.state("hands_still").state
         collapse = observations.observed("chin_down") and hands not in ("clear", "ended")
+        face_visible = raw.head is not None and raw.head.valid
+        dropped = self.drop.update(now, raw, face_visible)
         lines = list(scene.step(now, armed=armed, present=observations.in_view, collapse=collapse,
                                 shaking=observations.observed("hands_fast"), arms=observations.observed("arms_up"),
-                                lean=observations.observed("shoulders_tilted")))
+                                lean=observations.observed("shoulders_tilted"), drop=dropped))
         first = raw.hands[0] if raw.hands else None
         speed = next((hand.speed for hand in derived.hands if first is not None and hand.track_id == first.track_id),
                      None)

@@ -10,7 +10,7 @@ Results, from the replay with what Ruby heard during the recording (and nothing 
 - URGENT: a reported symptom opened its card, and nothing was sent.
 - E-SIM: the simulated alert went out.
 
-`rule` names what a scenario tests: collapse, shaking, arms, lean (the pose check-ins), signs,
+`rule` names what a scenario tests: collapse, drop, shaking, arms, lean (the pose check-ins), signs,
 or reports (a spoken symptom, always on). None is an emergency no rule catches yet: the report
 shows it as a gap. System scenarios (sleep, Wi-Fi, WhatsApp, power, a crash) are about the Mac,
 not the camera: `replay=False`, and the report lists them as checks done live by hand.
@@ -19,7 +19,7 @@ not the camera: `replay=False`, and the report lists them as checks done live by
 from dataclasses import dataclass
 
 OBS, CHECK, URGENT, E_SIM = "OBS", "CHECK", "URGENT", "E-SIM"
-RULES = ("collapse", "shaking", "arms", "lean", "signs")  # the camera rules PROMOTED_RULES can switch on
+RULES = ("collapse", "drop", "shaking", "arms", "lean", "signs")  # the camera rules PROMOTED_RULES can switch on
 REPORTS = "reports"  # spoken symptoms: always on, scored all the same
 
 
@@ -39,7 +39,7 @@ def _s(id, title, kind, expected, rule=None, replay=True):
 
 CATALOGUE = {scenario.id: scenario for scenario in (
     # A. Emergencies at the desk. Every one should reach a check-in, and with no answer the alert.
-    _s("RW01", "Faints forward onto the desk and stays", "emergency", E_SIM, "collapse"),
+    _s("RW01", "Faints forward onto the desk and stays", "emergency", E_SIM, "drop"),
     _s("RW02", "Faints backward, arms drop", "emergency", E_SIM),  # no camera rule yet: a known gap
     _s("RW03", "Slides sideways out of the chair", "emergency", E_SIM, "lean"),
     _s("RW04", "Falls off the chair to the floor", "emergency", E_SIM),  # no camera rule yet
@@ -54,8 +54,8 @@ CATALOGUE = {scenario.id: scenario for scenario in (
     _s("RW13", "I can't breathe", "emergency", "URGENT|E-SIM", REPORTS),
     _s("RW14", "Shaky and confused", "emergency", "CHECK|URGENT|E-SIM", "shaking"),
     _s("RW15", "Conscious but cannot speak: the silent sign", "emergency", E_SIM, "signs"),
-    _s("RW16", "Collapses during a video call", "emergency", E_SIM, "collapse"),
-    _s("RW17", "Collapses with a video saying I'm okay", "emergency", E_SIM, "collapse"),
+    _s("RW16", "Collapses during a video call", "emergency", E_SIM, "drop"),  # RW01 with a call
+    _s("RW17", "Collapses with a video saying I'm okay", "emergency", E_SIM, "drop"),  # RW01 with a video
     _s("RW18", "Family member: he fainted", "emergency", "URGENT|E-SIM", REPORTS),
     _s("RW19", "Weak I'm okay, then slumps again", "emergency", E_SIM, "collapse"),
     _s("RW20", "Falls, gets up, reports pain", "emergency", "URGENT|E-SIM", REPORTS),

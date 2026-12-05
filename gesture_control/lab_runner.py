@@ -36,7 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / "recordings" / "medical-lab-report.md"
 
 # Which rule started a check-in, by the scene's drill. A manual check is a sign in a replay.
-_DRILL_RULES = {"collapse": "collapse", "shaking": "shaking", "arms": "arms", "lean": "lean", "manual": "signs"}
+_DRILL_RULES = {"collapse": "collapse", "drop": "drop", "shaking": "shaking", "arms": "arms", "lean": "lean",
+                "manual": "signs"}
 
 
 @dataclass(frozen=True)
