@@ -118,6 +118,25 @@ full 5.4 ms, heavy 11.8 ms per frame; each found the body in 148 of 150.
 - B5 started: `gesture_control/posture_report.py` and the posture commands P01 to P12. B3's
   definitions wait for the owner's posture takes, as every threshold waits for recordings.
 
+**B6: the person's own body (owner, 5 December 2026).** "The body size, width, the shape, the
+outlines, because I will be different than person B."
+- The pose model's body mask, traced as an outline (about 37 points, never the mask or the
+  picture), recorded with each body reading: 11.8 ms becomes 14 ms on the body thread, the app
+  stays at 29.8 fps, recordings grow to about 3 KB a frame (about 5.5 MB a minute).
+- Shape, in shoulder-widths: the silhouette's width at the ears, the neck and the chest, measured
+  around the body's middle so a hand raised beside the head is not counted (the first live take
+  showed it was); the top of the head above the shoulders. Size, from the 3D skeleton: shoulder,
+  hip and ear widths, torso, upper arms, forearms, thighs and shins. Metres are the model's
+  estimate; the proportions are more the person's own.
+- A body profile per enrolled person (`body_profile.py`): learned only while the person is named
+  and the shoulders and ears are sure; middle value and range of each size; in the Keychain,
+  encrypted, one item per person; saved every 5 minutes and at quit; "forget my face" deletes
+  it too. A visitor gets none. First live take on the owner: shoulders 0.33 m, upper arm 0.19 m,
+  forearm 0.18 m, ears 0.16 m apart, head top 1.01 shoulder-widths above the shoulders.
+- Not yet: using the profile. Telling one person from another by body, or reading a posture
+  against the person's own upright, each waits for recordings (person B's included) that show
+  it works.
+
 **C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
 measure how large the person is in the picture and say which features work from there; use a
 higher-resolution camera by cutting out the person for the face and hand models; enrol faces

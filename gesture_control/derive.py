@@ -331,7 +331,76 @@ def body_signals(body, previous, derived_timestamp_ns, width, height):
         ankles_visible=both("left_ankle", "right_ankle"),
         **picture_measurements(points, width, height),
         **skeleton_measurements(body.world_joints),
+        **outline_measurements(body.outline, points, width, height),
+        **skeleton_lengths(body.world_joints),
     )
+
+
+def outline_measurements(outline, points, width, height):
+    """The silhouette's shape in shoulder-widths (medical B6). Empty without an outline or shoulders."""
+    left, right = points.get("left_shoulder"), points.get("right_shoulder")
+    if outline is None or left is None or right is None:
+        return {}
+    span = math.hypot((left.x - right.x) * width, (left.y - right.y) * height)
+    if span < 1e-6:
+        return {}
+    shape = [(x * width, y * height) for x, y in outline]
+    shoulders_y = (left.y + right.y) / 2 * height
+    centre = (left.x + right.x) / 2 * width
+    lines = {"chest_width_widths": shoulders_y + span / 2}
+    ear_left, ear_right = points.get("left_ear"), points.get("right_ear")
+    if ear_left is not None and ear_right is not None:
+        ears_y = (ear_left.y + ear_right.y) / 2 * height
+        lines["head_width_widths"] = ears_y
+        lines["neck_width_widths"] = (ears_y + shoulders_y) / 2
+    values = {}
+    for name, y in lines.items():
+        across = _width_at(shape, y, centre)
+        if across is not None:
+            values[name] = across / span
+    top = min(y for _, y in shape)
+    if top > 1.0:  # the frame's top row cuts no head off
+        values["head_top_widths"] = (shoulders_y - top) / span
+    return values
+
+
+def _width_at(shape, y, centre):
+    """How wide the outline is along the level line at `y`, around `centre` (the body's middle).
+
+    The nearest edge on each side of the centre: a hand or arm held apart from the body, beside
+    the head, is a separate stretch and is not counted. None if the line misses that stretch.
+    """
+    crossings = []
+    for (x1, y1), (x2, y2) in zip(shape, shape[1:] + shape[:1]):
+        if (y1 <= y < y2) or (y2 <= y < y1):
+            crossings.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+    left = [x for x in crossings if x <= centre]
+    right = [x for x in crossings if x > centre]
+    return min(right) - max(left) if left and right else None
+
+
+_BONES = {
+    "shoulder_width_m": ("left_shoulder", "right_shoulder"), "hip_width_m": ("left_hip", "right_hip"),
+    "ear_width_m": ("left_ear", "right_ear"),
+    "left_upper_arm_m": ("left_shoulder", "left_elbow"), "right_upper_arm_m": ("right_shoulder", "right_elbow"),
+    "left_forearm_m": ("left_elbow", "left_wrist"), "right_forearm_m": ("right_elbow", "right_wrist"),
+    "left_thigh_m": ("left_hip", "left_knee"), "right_thigh_m": ("right_hip", "right_knee"),
+    "left_shin_m": ("left_knee", "left_ankle"), "right_shin_m": ("right_knee", "right_ankle"),
+}
+
+
+def skeleton_lengths(world_joints):
+    """Lengths between joints of the 3D skeleton, in metres (medical B6). Each needs both ends seen."""
+    if world_joints is None:
+        return {}
+    at = {joint.name: joint.landmark for joint in world_joints if joint.landmark is not None}
+    values = {name: math.dist(at[a][:3], at[b][:3]) for name, (a, b) in _BONES.items() if a in at and b in at}
+    ends = [at.get(name) for name in ("left_shoulder", "right_shoulder", "left_hip", "right_hip")]
+    if all(end is not None for end in ends):
+        top = [(ends[0][i] + ends[1][i]) / 2 for i in range(3)]
+        bottom = [(ends[2][i] + ends[3][i]) / 2 for i in range(3)]
+        values["torso_m"] = math.dist(top, bottom)
+    return values
 
 
 def picture_measurements(points, width, height):

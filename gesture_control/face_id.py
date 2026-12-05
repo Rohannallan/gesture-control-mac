@@ -289,6 +289,11 @@ class LatestIdentity:
             self._enrolment = _Enrolment(name, now, [])
             return True
 
+    def names(self):
+        """Everyone enrolled."""
+        with self._cond:
+            return tuple(self._enrolled)
+
     def knows(self, name):
         """Whether this name is already enrolled: remembering it again adds a look."""
         with self._cond:
@@ -431,8 +436,7 @@ class KeychainFaces:
     def forget(self, name):
         index = self._index()
         for item in index.pop(name, [name]):
-            subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", self._service, "-a", item],
-                           capture_output=True, check=False)
+            keychain_delete(self._service, item)
         self._write(_INDEX, json.dumps(index, sort_keys=True))
 
     def _index(self):
@@ -449,13 +453,31 @@ class KeychainFaces:
                 if isinstance(name, str) and _NAME.fullmatch(name) and isinstance(items, list)}
 
     def _read(self, account):
-        result = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", self._service,
-                                 "-a", account, "-w"], capture_output=True, text=True, check=False)
-        return result.stdout.strip() if result.returncode == 0 else None
+        return keychain_read(self._service, account)
 
     def _write(self, account, value):
-        quoted = value.replace("\\", "\\\\").replace('"', '\\"')
-        command = f'add-generic-password -U -s "{self._service}" -a "{account}" -w "{quoted}"\n'
-        subprocess.run(["/usr/bin/security", "-i"], input=command, capture_output=True, text=True, check=False)
-        if self._read(account) != value:
-            raise OSError("the Keychain did not keep the faceprints")
+        keychain_write(self._service, account, value)
+
+
+def keychain_read(service, account):
+    """The text kept in the login Keychain for this service and account, or None."""
+    result = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", service,
+                             "-a", account, "-w"], capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def keychain_write(service, account, value):
+    """Keep `value` (at most about 2.7 KB) in the login Keychain; OSError if it was not kept.
+
+    The value goes to `security` on its standard input, never its command line.
+    """
+    quoted = value.replace("\\", "\\\\").replace('"', '\\"')
+    command = f'add-generic-password -U -s "{service}" -a "{account}" -w "{quoted}"\n'
+    subprocess.run(["/usr/bin/security", "-i"], input=command, capture_output=True, text=True, check=False)
+    if keychain_read(service, account) != value:
+        raise OSError("the Keychain did not keep it")
+
+
+def keychain_delete(service, account):
+    subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", service, "-a", account],
+                   capture_output=True, check=False)

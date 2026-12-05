@@ -9,6 +9,7 @@ from typing import Optional
 
 import cv2
 import mediapipe as mp
+import numpy as np
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
@@ -43,6 +44,10 @@ POSE_JOINTS = tuple(enumerate((
     "left_heel", "right_heel", "left_foot_index", "right_foot_index",
 )))
 POSE_MIN_VISIBILITY = 0.5
+# The body mask: a pixel is the person at MASK_PERSON or more. The outline is simplified to
+# within OUTLINE_PIXELS of the mask's edge (about 30 to 60 points for a person at a desk).
+MASK_PERSON = 0.5
+OUTLINE_PIXELS = 2.0
 POSE_CONNECTIONS = (
     ("left_shoulder", "right_shoulder"),
     ("left_shoulder", "left_elbow"), ("left_elbow", "left_wrist"),
@@ -150,6 +155,7 @@ class PoseLandmarker:
             base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
             running_mode=vision.RunningMode.VIDEO,
             num_poses=1,
+            output_segmentation_masks=True,
             min_pose_detection_confidence=POSE_MIN_VISIBILITY,
             min_pose_presence_confidence=POSE_MIN_VISIBILITY,
             min_tracking_confidence=POSE_MIN_VISIBILITY,
@@ -170,10 +176,25 @@ class PoseLandmarker:
             metres = result.pose_world_landmarks[0]
             world = tuple(BodyJoint(name, _in_metres(metres[index], joint.landmark))
                           for (index, name), joint in zip(POSE_JOINTS, joints))
-        return BodyObservation(to_ns(stamp), joints, any(joint.landmark is not None for joint in joints), world)
+        outline = _outline(result.segmentation_masks[0].numpy_view()) if result.segmentation_masks else None
+        return BodyObservation(to_ns(stamp), joints, any(joint.landmark is not None for joint in joints), world,
+                               outline)
 
     def close(self):
         self._landmarker.close()
+
+
+def _outline(mask):
+    """The edge of the largest region of the body mask, normalized to the frame; None when empty."""
+    person = (mask.reshape(mask.shape[0], mask.shape[1]) >= MASK_PERSON).astype(np.uint8)
+    contours, _ = cv2.findContours(person, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    edge = cv2.approxPolyDP(max(contours, key=cv2.contourArea), OUTLINE_PIXELS, True)
+    if len(edge) < 3:
+        return None
+    height, width = person.shape
+    return tuple((round(float(x) / width, 4), round(float(y) / height, 4)) for x, y in edge.reshape(-1, 2))
 
 
 def _in_metres(point, seen):

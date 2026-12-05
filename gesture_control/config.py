@@ -158,6 +158,15 @@ HEAD_INTERVAL_S = 0.06
 # was a median 0.09 widths away, 99% within 0.56; the other wrist a median 1.43. The nearer wrist
 # names the side.
 HAND_BODY_WIDTHS = 0.6
+# A body point the pose model is sure of: drawn green in the detailed view, and the only kind a
+# body profile learns from (both shoulders and both ears, medical B6).
+SURE_VISIBILITY = 0.8
+# A person's body profile (medical B6): the newest PROFILE_READINGS readings of a session
+# (about a minute at 15 a second) are folded into the saved profile every PROFILE_SAVE_S and
+# at quit. The saved count stops at PROFILE_MAX_COUNT, so the profile keeps following the person.
+PROFILE_READINGS = 900
+PROFILE_SAVE_S = 300.0
+PROFILE_MAX_COUNT = 20000
 # The pose model runs on its own thread, never on the cursor path. The heavy model takes about
 # 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
 # about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.

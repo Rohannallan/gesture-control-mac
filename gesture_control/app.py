@@ -40,6 +40,7 @@ from gesture_control.capture import CameraUnavailable, LatestFrame, describe, op
 from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
+from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
 from gesture_control.face_id import KeychainFaces, LatestIdentity, look
 from gesture_control.body import LatestBody
 from gesture_control.head import LatestHead
@@ -472,6 +473,14 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
     else:
         print("Face recognition is off: no face models in models/. See README.md (Setup).")
+    # Body profiles are for enrolled people only, so they need face recognition (medical B6).
+    profiles = BodyProfiles(KeychainBodies(), face_identity.names()) if face_identity is not None else None
+
+    def save_profiles():
+        try:
+            profiles.save()
+        except OSError as error:
+            print(f"Body profiles were not saved: {error}", flush=True)
 
     source_name, nominal_fps = describe(cap)
     frames = LatestFrame(cap)
@@ -681,7 +690,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     outcome, text = "blocked", "I don't recognise anyone right now, so I don't know whose face to forget."
                 else:
                     face_identity.forget(name)
-                    outcome, text = "applied", f"I've forgotten your face, {name}."
+                    if profiles is not None:
+                        profiles.forget(name)
+                    outcome, text = "applied", f"I've forgotten your face and your body profile, {name}."
             elif command in (Command.MEDICAL, Command.COMBINED, Command.LAB) or (
                     command is Command.START and vertical is not Vertical.CONTROL):
                 requested = {Command.MEDICAL: Vertical.MEDICAL, Command.COMBINED: Vertical.COMBINED,
@@ -913,6 +924,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     say(spoken)
             now = to_seconds(last_ns)
             named = person.name if person is not None and person.state == "named" else None
+            if profiles is not None:
+                profiles.learn(named, raw.body, result.derived.body)
+                if profiles.save_due(now):
+                    threading.Thread(target=save_profiles, name="body-profiles", daemon=True).start()
             for line in medical.frame(watching, now, raw, result.derived, armed=narration.watching, person=named):
                 say(line)
             if vertical is Vertical.LAB:
@@ -921,6 +936,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:
                     lines.append(f"Assist: {watching.phase}")
                 lines.append("Lab alerts are simulated. Nothing is sent.")
+                if named is not None and profiles is not None:
+                    lines.append(describe_profile(named, profiles.profile(named)))
             else:
                 lines.extend(overlay_lines(medical.observations, now))
                 if watching.phase != "idle":
@@ -1074,6 +1091,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.close()
             if head.error:
                 print(f"Head tracking stopped early: {head.error!r}")
+        if profiles is not None:
+            save_profiles()
         if face_identity is not None:
             face_identity.close()
         if body_tracker:

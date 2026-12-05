@@ -6,6 +6,9 @@ Distances are fractions of the camera frame, not centimetres.
 """
 
 import cv2
+import numpy as np
+
+from gesture_control.config import SURE_VISIBILITY
 
 from gesture_control.perception import (
     CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, NOSE, POSE_CONNECTIONS, WRIST,
@@ -31,12 +34,12 @@ _FACE = (255, 200, 0)
 _BODY = (80, 180, 255)
 _FACE_NAMES = ((NOSE, "nose"), (FOREHEAD, "brow"), (CHIN, "chin"), (FACE_LEFT, "side"), (FACE_RIGHT, "side"))
 
-# The detailed view (medical B4). A body point is drawn by how sure the model is it saw it;
-# a point below POSE_MIN_VISIBILITY was not seen and is not drawn.
-SURE_VISIBILITY = 0.8
+# The detailed view (medical B4). A body point is drawn by how sure the model is it saw it
+# (SURE_VISIBILITY); a point below POSE_MIN_VISIBILITY was not seen and is not drawn.
 _SURE = (90, 220, 120)
 _UNSURE = (0, 200, 255)
 _HAND = (255, 170, 60)
+_OUTLINE = (200, 200, 200)
 _OTHER_HAND = (60, 60, 255)
 _ANGLES = (("left_elbow", "left_elbow_deg"), ("right_elbow", "right_elbow_deg"),
            ("left_knee", "left_knee_deg"), ("right_knee", "right_knee_deg"))
@@ -182,7 +185,7 @@ def _tour(hands, derived, *, head_enabled):
 def draw_exoskeleton(frame, hands, head, body=None, derived=None, *, detailed=False):
     """Draw named joints over a camera frame. `head` and `body` are observations, or None.
 
-    `detailed` (the x key) draws the whole body coloured by how sure each point is, the face's
+    `detailed` (the x key) draws the body's outline, the whole body coloured by how sure each point is, the face's
     five tracked points, joint angles and the head's height, and whose each hand is; `derived` is the
     frame's DerivedSignalFrame, for those measurements.
     """
@@ -241,6 +244,9 @@ def _draw_detailed(frame, hands, head, body, derived):
         cv2.line(frame, face[FACE_LEFT], face[FACE_RIGHT], _FACE, 1)
         for index, _ in _FACE_NAMES:
             cv2.circle(frame, face[index], 3, _FACE, -1)
+    if body is not None and body.valid and body.outline:
+        edge = np.array([(int(x * width), int(y * height)) for x, y in body.outline], np.int32)
+        cv2.polylines(frame, [edge], True, _OUTLINE, 1)
     if body is not None and body.valid:
         seen = {joint.name: joint.landmark for joint in body.joints if joint.landmark is not None}
         sure = {name: (point.visibility or 0.0) >= SURE_VISIBILITY for name, point in seen.items()}

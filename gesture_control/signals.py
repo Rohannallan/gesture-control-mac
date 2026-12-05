@@ -86,12 +86,17 @@ class BodyObservation:
     skeleton centred between the hips: depth the flat picture cannot show (leaning toward the
     camera). Pose eye points are positions only: no gaze and no blink are read from them.
     Recordings made before the 33 points and the 3D skeleton have 12 joints and no world joints.
+
+    `outline` is the edge of the person's silhouette, (x, y) normalized to the frame, from the pose
+    model's body mask: the outline only, never the mask or the picture. None when there was no
+    mask, and in recordings made before it.
     """
 
     source_timestamp_ns: int
     joints: tuple[BodyJoint, ...]
     valid: bool
     world_joints: Optional[tuple[BodyJoint, ...]] = None
+    outline: Optional[tuple[tuple[float, float], ...]] = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +234,31 @@ class BodyDerivedSignals:
     right_wrist_to_nose_m: Optional[float] = None
     left_wrist_to_chest_m: Optional[float] = None  # to the middle between the shoulders
     right_wrist_to_chest_m: Optional[float] = None
+
+    # Body shape (medical B6), from the outline, in shoulder-widths: the silhouette's width at
+    # the ears, halfway between the ears and the shoulders, and half a shoulder-width below the
+    # shoulders (arms held against the body count, as the camera sees them); and how far the
+    # top of the head is above the shoulders. None when a line misses the outline, or the head's
+    # top is cut off by the frame.
+    head_width_widths: Optional[float] = None
+    neck_width_widths: Optional[float] = None
+    chest_width_widths: Optional[float] = None
+    head_top_widths: Optional[float] = None
+
+    # Body size (medical B6), from the 3D skeleton, in metres between joint centres. The model's
+    # estimate of size; the proportions between them are more the person's own than the metres.
+    shoulder_width_m: Optional[float] = None
+    hip_width_m: Optional[float] = None
+    ear_width_m: Optional[float] = None
+    torso_m: Optional[float] = None  # middle of the shoulders to middle of the hips
+    left_upper_arm_m: Optional[float] = None
+    right_upper_arm_m: Optional[float] = None
+    left_forearm_m: Optional[float] = None
+    right_forearm_m: Optional[float] = None
+    left_thigh_m: Optional[float] = None
+    right_thigh_m: Optional[float] = None
+    left_shin_m: Optional[float] = None
+    right_shin_m: Optional[float] = None
 
 
 @dataclass(frozen=True)

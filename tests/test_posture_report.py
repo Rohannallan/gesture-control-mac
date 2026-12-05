@@ -15,7 +15,12 @@ def _body(**values):
                                                       "trunk_forward_deg", "trunk_side_deg", "left_elbow_deg",
                                                       "right_elbow_deg", "left_knee_deg", "right_knee_deg",
                                                       "left_wrist_to_nose_m", "right_wrist_to_nose_m",
-                                                      "left_wrist_to_chest_m", "right_wrist_to_chest_m")})
+                                                      "left_wrist_to_chest_m", "right_wrist_to_chest_m",
+                                                      "head_width_widths", "neck_width_widths", "chest_width_widths",
+                                                      "head_top_widths", "shoulder_width_m", "hip_width_m",
+                                                      "ear_width_m", "torso_m", "left_upper_arm_m",
+                                                      "right_upper_arm_m", "left_forearm_m", "right_forearm_m",
+                                                      "left_thigh_m", "right_thigh_m", "left_shin_m", "right_shin_m")})
 
 
 class Summary(unittest.TestCase):

@@ -60,7 +60,7 @@ if __name__ == "__main__":
 
 
 class ThirtyThreePoints(unittest.TestCase):  # medical B1
-    def _detect(self, visibility):
+    def _detect(self, visibility, mask=None):
         import numpy as np
         from types import SimpleNamespace
         from unittest import mock
@@ -68,8 +68,10 @@ class ThirtyThreePoints(unittest.TestCase):  # medical B1
 
         image = [SimpleNamespace(x=i / 100, y=0.5, z=0.0, visibility=visibility(i), presence=0.9) for i in range(33)]
         metres = [SimpleNamespace(x=i / 10, y=-0.2, z=0.05, visibility=visibility(i), presence=0.9) for i in range(33)]
+        masks = [] if mask is None else [SimpleNamespace(numpy_view=lambda: mask)]
         model = mock.Mock()
-        model.detect_for_video.return_value = SimpleNamespace(pose_landmarks=[image], pose_world_landmarks=[metres])
+        model.detect_for_video.return_value = SimpleNamespace(pose_landmarks=[image], pose_world_landmarks=[metres],
+                                                              segmentation_masks=masks)
         with mock.patch.object(perception.vision.PoseLandmarker, "create_from_options", return_value=model):
             return perception.PoseLandmarker("model").detect(np.zeros((48, 64, 3), np.uint8), 1.0)
 
@@ -82,6 +84,18 @@ class ThirtyThreePoints(unittest.TestCase):  # medical B1
         nose = body.world_joints[0].landmark
         self.assertEqual((nose.x, nose.y, nose.z), (0.0, -0.2, 0.05))
         self.assertAlmostEqual(body.world_joints[12].landmark.x, 1.2)
+
+    def test_the_outline_traces_the_body_mask_and_is_missing_without_one(self):  # medical B6
+        import numpy as np
+        mask = np.zeros((48, 64, 1), np.float32)
+        mask[10:40, 16:48] = 0.9  # a person 32 pixels wide, 30 tall
+        outline = self._detect(lambda i: 0.99, mask).outline
+        xs, ys = [x for x, _ in outline], [y for _, y in outline]
+        self.assertAlmostEqual(min(xs), 16 / 64, places=2)
+        self.assertAlmostEqual(max(xs), 47 / 64, places=2)
+        self.assertAlmostEqual(min(ys), 10 / 48, places=2)
+        self.assertIsNone(self._detect(lambda i: 0.99).outline)
+        self.assertIsNone(self._detect(lambda i: 0.99, np.zeros((48, 64, 1), np.float32)).outline)
 
     def test_an_unseen_point_is_missing_in_both(self):
         body = self._detect(lambda i: 0.1 if i == 12 else 0.99)
@@ -170,3 +184,60 @@ class WhoseHand(unittest.TestCase):  # medical B2
         self.assertEqual(hand_side(hand(0.27, 0.9), joints, 640, 480), "right")
         self.assertEqual(hand_side(hand(0.5, 0.2), joints, 640, 480), "other")
         self.assertIsNone(hand_side(hand(0.5, 0.2), {"left_wrist": _point(0.75, 0.9)}, 640, 480))
+
+
+class BodyShapeAndSize(unittest.TestCase):  # medical B6
+    def test_silhouette_widths_in_shoulder_widths_the_same_near_or_far(self):
+        from gesture_control.derive import outline_measurements
+        points = {"left_shoulder": _point(0.7, 0.6), "right_shoulder": _point(0.3, 0.6),
+                  "left_ear": _point(0.55, 0.25), "right_ear": _point(0.45, 0.25)}
+        # A head 0.2 wide from y 0.15 to 0.45, on a body 0.5 wide from 0.45 down past the frame.
+        outline = ((0.4, 0.15), (0.6, 0.15), (0.6, 0.45), (0.75, 0.45), (0.75, 1.0), (0.25, 1.0), (0.25, 0.45),
+                   (0.4, 0.45))
+        values = outline_measurements(outline, points, 640, 480)
+        self.assertAlmostEqual(values["head_width_widths"], 0.5)
+        self.assertAlmostEqual(values["neck_width_widths"], 0.5)  # halfway, 0.425, is still within the head
+        self.assertAlmostEqual(values["chest_width_widths"], 1.25)
+        span = 0.4 * 640
+        self.assertAlmostEqual(values["head_top_widths"], (0.6 - 0.15) * 480 / span)
+        half = lambda x, y: (0.5 + (x - 0.5) / 2, 0.5 + (y - 0.5) / 2)
+        far = outline_measurements(tuple(half(x, y) for x, y in outline),
+                                   {name: _point(*half(p.x, p.y)) for name, p in points.items()}, 640, 480)
+        self.assertAlmostEqual(far["chest_width_widths"], values["chest_width_widths"])
+
+    def test_hands_raised_beside_the_head_are_not_the_head(self):
+        from gesture_control.derive import outline_measurements
+        points = {"left_shoulder": _point(0.7, 0.6), "right_shoulder": _point(0.3, 0.6),
+                  "left_ear": _point(0.55, 0.25), "right_ear": _point(0.45, 0.25)}
+        # The head from 0.4 to 0.6, and a raised hand on each side, 0.1 to 0.2 and 0.8 to 0.9.
+        head = ((0.4, 0.15), (0.6, 0.15), (0.6, 0.45), (0.4, 0.45))
+        left_hand = ((0.8, 0.2), (0.9, 0.2), (0.9, 0.3), (0.8, 0.3))
+        right_hand = ((0.1, 0.2), (0.2, 0.2), (0.2, 0.3), (0.1, 0.3))
+        # One outline: the hands joined to the head by thin bridges below the ear line.
+        outline = head[:2] + ((0.6, 0.35), (0.8, 0.35)) + left_hand[1:3][::-1] + left_hand[:1] + \
+            ((0.8, 0.36), (0.6, 0.36)) + head[2:] + ((0.2, 0.36), (0.2, 0.35)) + right_hand[:2][::-1] + \
+            right_hand[3:] + ((0.2, 0.31), (0.4, 0.31))
+        self.assertAlmostEqual(outline_measurements(outline, points, 640, 480)["head_width_widths"], 0.5)
+
+    def test_a_head_cut_off_by_the_frame_has_no_top_and_nothing_without_an_outline(self):
+        from gesture_control.derive import outline_measurements
+        points = {"left_shoulder": _point(0.7, 0.6), "right_shoulder": _point(0.3, 0.6)}
+        values = outline_measurements(((0.4, 0.0), (0.6, 0.0), (0.75, 1.0), (0.25, 1.0)), points, 640, 480)
+        self.assertNotIn("head_top_widths", values)
+        self.assertNotIn("head_width_widths", values)  # no ears seen
+        self.assertEqual(outline_measurements(None, points, 640, 480), {})
+
+    def test_bone_lengths_need_both_ends(self):
+        from gesture_control.derive import skeleton_lengths
+        from gesture_control.perception import POSE_JOINTS
+        at = {"left_shoulder": (0.18, -0.5, 0.0), "right_shoulder": (-0.18, -0.5, 0.0), "left_elbow": (0.2, -0.2, 0.0),
+              "left_hip": (0.1, 0.0, 0.0), "right_hip": (-0.1, 0.0, 0.0)}
+        world = tuple(BodyJoint(name, Landmark(*at[name], 0.9, 0.9) if name in at else None) for _, name in POSE_JOINTS)
+        values = skeleton_lengths(world)
+        self.assertAlmostEqual(values["shoulder_width_m"], 0.36)
+        self.assertAlmostEqual(values["hip_width_m"], 0.2)
+        self.assertAlmostEqual(values["torso_m"], 0.5)
+        self.assertAlmostEqual(values["left_upper_arm_m"], (0.02 ** 2 + 0.3 ** 2) ** 0.5)
+        self.assertNotIn("left_forearm_m", values)
+        self.assertNotIn("right_upper_arm_m", values)
+        self.assertEqual(skeleton_lengths(None), {})
