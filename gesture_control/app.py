@@ -39,7 +39,9 @@ import cv2
 
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
-from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S
+from gesture_control.config import (
+    CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+)
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
@@ -53,8 +55,8 @@ from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
-from gesture_control.hud import Hud, HudFacts
-from gesture_control.layers import Layers, describe as describe_layers
+from gesture_control.hud import Hud, HudFacts, reading
+from gesture_control.layers import BODY_LAYERS, Layers, describe as describe_layers
 from gesture_control.interaction import DictationShortcut, Drag, Move, Press, Release
 from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
@@ -868,7 +870,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
         if head:
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
-        if body_tracker and vertical is not Vertical.CONTROL:
+        if body_tracker and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
             body_tracker.offer(frame, stamp)
         if objects_tracker and vertical is not Vertical.CONTROL:
             objects_tracker.offer(frame, stamp)
@@ -1055,7 +1057,31 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             tuple((hand.track_id, hand.handedness_label) for hand in raw.hands), face, mesh, person,
             medical.posture.posture if vertical in WATCHING else None,
             head_signals.yaw_deg if head_signals else None, head_signals.pitch_deg if head_signals else None,
-            recording, tuple(context))
+            recording, tuple(context), _hud_body(raw), (
+                ("CAMERA", reading(metrics.camera_fps, "{:.0f} FPS")),
+                ("PROCESSED", reading(metrics.processed_fps, "{:.0f} FPS")),
+                ("HAND MODEL", reading(metrics.infer_ms[-1] if metrics.infer_ms else None, "{:.1f} MS")),
+                ("BODY MODEL", reading(body_tracker.latest()[1] if body_tracker else None, "{:.1f} MS")),
+                ("FRAME>CURSOR", reading(metrics.latency_ms[-1] if pipeline.control and result.primary.seen
+                                         and metrics.latency_ms else None, "{:.0f} MS")),
+                ("INDEX", reading(result.primary.facts.index_ratio, "{:.2f}")),
+                ("MIDDLE", reading(result.primary.facts.middle_ratio, "{:.2f}")),
+                ("CLICKS", str(metrics.clicks)),
+            ), (
+                ("HAND MODEL", True), ("FACE MODEL", head is not None and head.error is None),
+                ("POSE MODEL", raw.body is not None and raw.body.valid),
+                ("FACE ID", face_identity is not None and face_identity.error is None),
+                ("RUBY", ruby is not None and not ruby.error), ("MEDICAL", vertical in WATCHING),
+            ))
+
+    def _hud_body(raw):
+        """The body points for the HUD; none when the reading is over half a second old."""
+        body = raw.body
+        if body is None or not body.valid or raw.camera.source_timestamp_ns - body.source_timestamp_ns > 500_000_000:
+            return None
+        return tuple((joint.name, joint.landmark.x, joint.landmark.y,
+                      (joint.landmark.visibility or 0.0) >= SURE_VISIBILITY)
+                     for joint in body.joints if joint.landmark is not None)
 
     def process():
         """The processing thread: camera frame -> hands -> cursor, as fast as frames come."""

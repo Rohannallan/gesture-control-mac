@@ -10,18 +10,28 @@ A request travels as a short argument: "show:face", "hide:hands", "preset:minima
 
 import threading
 
-LAYERS = ("hands", "face", "profile")
+LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance")
 PRESETS = (
-    ("standard", frozenset(LAYERS)),
+    ("standard", frozenset({"hands", "face", "profile"})),
     ("minimal", frozenset({"hands"})),
+    ("demo", frozenset({"hands", "face", "profile", "body", "network", "chrome"})),
+    ("scan", frozenset({"face", "profile", "body", "telemetry", "chrome", "surveillance"})),
     ("clear", frozenset()),
 )
+# Layers drawn from the pose model. While one shows, the body is tracked in gesture control too.
+BODY_LAYERS = frozenset({"body"})
 
 # What he may call each layer. Names are matched whole, after "the", "my" and "me" are dropped.
 NAMES = {
     "hands": ("hands", "hand", "hand mesh", "hand tracking", "hand wireframe", "hand layer"),
     "face": ("face", "face mesh", "face points", "face dots", "face tracking", "face layer"),
     "profile": ("profile", "profile card", "name card", "id card", "names", "identification", "profile layer"),
+    "body": ("body", "skeleton", "body skeleton", "exoskeleton", "body tracking", "pose", "body layer"),
+    "network": ("network", "network lines", "connections", "links", "nodes", "network layer"),
+    "telemetry": ("telemetry", "numbers", "stats", "statistics", "readings", "metrics", "telemetry layer"),
+    "chrome": ("chrome", "grid", "rulers", "gauges", "hud frame", "chrome layer"),
+    "surveillance": ("surveillance", "surveillance look", "grain", "camera grain", "cctv", "cctv look",
+                     "night vision", "surveillance layer"),
 }
 _SHOW = ("show", "display", "turn on", "enable", "bring up", "put up", "switch on")
 _HIDE = ("hide", "turn off", "disable", "remove", "take off", "take down", "switch off", "get rid of")
@@ -51,6 +61,10 @@ def layer_request(phrase):
     for name, _ in PRESETS:
         if preset == name or any(preset == f"{name} {word}" for word in _PRESET_WORDS):
             return f"preset:{name}"
+    for word in _PRESET_WORDS:  # "surveillance mode": a layer named as a view shows it
+        target = _target(preset.removesuffix(f" {word}")) if preset.endswith(f" {word}") else None
+        if target is not None and target != "all":
+            return f"show:{target}"
     return None
 
 

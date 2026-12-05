@@ -21,7 +21,8 @@ import numpy as np
 from gesture_control.diagnostics import mode as hand_mode
 from gesture_control.layers import LAYERS
 from gesture_control.perception import (
-    FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST,
+    FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
+    WRIST,
 )
 
 HEIGHT = 720  # the camera picture is scaled to this height, so thin lines and small type stay sharp
@@ -45,7 +46,8 @@ ORANGE = (40, 110, 255)  # the medical layer and the lab
 RED = (60, 50, 235)
 _MEDICAL = ("medical", "lab")
 
-MENU_KEYS = {"h": "hands", "f": "face", "p": "profile"}  # inside the layer menu
+MENU_KEYS = {"h": "hands", "f": "face", "p": "profile", "b": "body", "n": "network", "t": "telemetry",
+             "c": "chrome", "s": "surveillance"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
 
@@ -67,6 +69,14 @@ class HudFacts:
     pitch: Optional[float] = None
     recording: Optional[tuple] = None  # (name, frames, dropped)
     context: tuple = ()  # the lines below the debug lines: Ruby, the lab, the medical layer, cards
+    body: Optional[tuple] = None  # (name, x, y, sure) for each body point the pose model saw
+    telemetry: tuple = ()  # (label, reading) rows; see reading()
+    systems: tuple = ()  # (name, running) for the models and services, for the network layer
+
+
+def reading(value, pattern):
+    """A measured value for the telemetry layer, or "--" when there is none."""
+    return "--" if value is None or value != value else pattern.format(value)
 
 
 class Hud:
@@ -77,6 +87,8 @@ class Hud:
         self._clock = clock
         self._menu_until = 0.0
         self._grade_mask = None
+        self._grain = None
+        self._frames = 0
 
     def key(self, key):
         """Handle a key press. True when the HUD used it (the layer menu, Tab). q always reaches the app."""
@@ -106,20 +118,33 @@ class Hud:
         """
         now = self._clock()
         shown = self.layers.shown()
-        accent = ORANGE if facts.vertical in _MEDICAL else CYAN
+        surveillance = "surveillance" in shown
+        accent = ORANGE if facts.vertical in _MEDICAL or surveillance else CYAN
+        ink = ORANGE if surveillance else WHITE  # the colour of what is tracked but not driving the cursor
         scale = HEIGHT / frame.shape[0]
         canvas = cv2.resize(frame, (round(frame.shape[1] * scale), HEIGHT), interpolation=cv2.INTER_LINEAR)
-        self._grade(canvas)
+        if surveillance:
+            self._surveil(canvas)
+        else:
+            self._grade(canvas)
         face_crop = _crop_face(canvas, facts.face) if "profile" in shown else None
 
+        if "chrome" in shown:
+            _chrome(canvas, facts, accent)
+        if "network" in shown:
+            _network(canvas, facts, hands)
+        if "body" in shown:
+            _body(canvas, facts, ink)
         if "face" in shown:
-            _face(canvas, facts)
+            _face(canvas, facts, ink)
         if "hands" in shown:
             sides = dict(facts.handedness)
             for landmarks, state, owns in hands:
-                _hand(canvas, landmarks, state, owns, sides.get(state.track_id), accent)
+                _hand(canvas, landmarks, state, owns, sides.get(state.track_id), accent, ink)
         if "profile" in shown:
             _profile(canvas, facts, face_crop, accent)
+        if "telemetry" in shown:
+            _telemetry(canvas, facts.telemetry)
 
         _frame_text(canvas, banner, facts, accent, now)
         _feed(canvas, facts.context)
@@ -141,17 +166,28 @@ class Hud:
         cv2.addWeighted(canvas, 0.75, grey, 0.25, 0, dst=canvas)
         cv2.multiply(canvas, self._grade_mask, dst=canvas, scale=1 / 255)
 
+    def _surveil(self, canvas):
+        """The surveillance layer: a grey, grainy picture. The grain is drawn noise, not the camera's."""
+        h, w = canvas.shape[:2]
+        if self._grain is None or self._grain[0].shape != (h, w):
+            rng = np.random.default_rng(7)
+            self._grain = [rng.integers(0, 56, (h, w), dtype=np.uint8) for _ in range(4)]
+        self._frames += 1
+        grey = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+        grey = cv2.subtract(cv2.add(cv2.convertScaleAbs(grey, alpha=0.85), self._grain[self._frames % 4]), 34)
+        cv2.cvtColor(grey, cv2.COLOR_GRAY2BGR, dst=canvas)
+
 
 # --- layers ----------------------------------------------------------------------------
 _ROLE = {"point": "POINTER", "PINCH": "CLICK", "HOLD": "HOLD", "DRAG": "DRAG", "SCROLL": "SCROLL"}
 
 
-def _hand(canvas, landmarks, state, owns, side, accent):
+def _hand(canvas, landmarks, state, owns, side, accent, ink):
     if len(landmarks) < 21:
         return
     h, w = canvas.shape[:2]
     pts = [(int(p.x * w), int(p.y * h)) for p in landmarks]
-    colour = accent if owns else WHITE
+    colour = accent if owns else ink
     _mesh(canvas, pts, tuple(c // 2 for c in colour))
     for a, b in HAND_CONNECTIONS:
         line(canvas, pts[a], pts[b], colour)
@@ -180,7 +216,7 @@ def _mesh(canvas, pts, colour):
         cv2.polylines(canvas, [corners], True, colour, 1, cv2.LINE_AA)
 
 
-def _face(canvas, facts):
+def _face(canvas, facts, ink):
     h, w = canvas.shape[:2]
     points = facts.face_mesh or facts.face
     if not points:
@@ -188,11 +224,112 @@ def _face(canvas, facts):
     for x, y in points:
         point = (int(x * w), int(y * h))
         cv2.circle(canvas, point, 2, INK, -1, cv2.LINE_AA)
-        cv2.circle(canvas, point, 1, WHITE, -1, cv2.LINE_AA)
+        cv2.circle(canvas, point, 1, ink, -1, cv2.LINE_AA)
     if facts.face:
         right, top = facts.face[FACE_RIGHT], facts.face[FOREHEAD]
         anchor = (int(right[0] * w), int((right[1] + top[1]) / 2 * h))
-        callout(canvas, anchor, ("HEAD /", "TRACKED"), WHITE, 1)
+        callout(canvas, anchor, ("HEAD /", "TRACKED"), ink, 1)
+
+
+def _body(canvas, facts, ink):
+    """The pose model's points and bones. A point it was not sure of is dim; one it did not see, absent."""
+    if not facts.body:
+        return
+    h, w = canvas.shape[:2]
+    placed = {name: (int(x * w), int(y * h)) for name, x, y, _ in facts.body}
+    sure = {name: certain for name, _, _, certain in facts.body}
+    for a, b in POSE_CONNECTIONS:
+        if a in placed and b in placed:
+            line(canvas, placed[a], placed[b], ink if sure[a] and sure[b] else DIM)
+    for name, (x, y) in placed.items():
+        colour = ink if sure[name] else DIM
+        cv2.rectangle(canvas, (x - 3, y - 3), (x + 3, y + 3), INK, 3)
+        cv2.rectangle(canvas, (x - 3, y - 3), (x + 3, y + 3), colour, 1)
+    chest = _between(placed, "left_shoulder", "right_shoulder")
+    if chest is not None:
+        callout(canvas, chest, ("BODY /", (facts.posture or "tracked").upper()), ink, -1)
+
+
+def _between(placed, a, b):
+    if a not in placed or b not in placed:
+        return None
+    return ((placed[a][0] + placed[b][0]) // 2, (placed[a][1] + placed[b][1]) // 2)
+
+
+# Where each system's node sits, as fractions of the picture: clear of the panels.
+_NODES = {"FACE ID": (0.30, 0.13), "FACE MODEL": (0.70, 0.13), "MEDICAL": (0.93, 0.36),
+          "HAND MODEL": (0.93, 0.64), "RUBY": (0.66, 0.86), "POSE MODEL": (0.06, 0.70)}
+
+
+def _network(canvas, facts, hands):
+    """Watch Dogs 1's network: each model and service a node, joined to what it is tracking."""
+    h, w = canvas.shape[:2]
+    face = [(int(x * w), int(y * h)) for x, y in facts.face] if facts.face else None
+    body = {name: (int(x * w), int(y * h)) for name, x, y, _ in facts.body or ()}
+    chest = _between(body, "left_shoulder", "right_shoulder")
+    wrist = (int(hands[0][0][WRIST].x * w), int(hands[0][0][WRIST].y * h)) if hands and hands[0][0] else None
+    targets = {"FACE ID": face[FOREHEAD] if face else None, "FACE MODEL": face[NOSE] if face else None,
+               "HAND MODEL": wrist, "POSE MODEL": chest, "RUBY": (w // 2, h - 48),
+               "MEDICAL": chest or (face[NOSE] if face else None)}
+    running = dict(facts.systems)
+    nodes = [(name, (int(x * w), int(y * h))) for name, (x, y) in _NODES.items() if name in running]
+    for (_, a), (_, b) in zip(nodes, nodes[1:] + nodes[:1]):
+        cv2.line(canvas, a, b, DIM, 1, cv2.LINE_AA)
+    for name, node in nodes:
+        live = running[name]
+        target = targets.get(name)
+        if live and target is not None:
+            cv2.line(canvas, node, target, WHITE, 1, cv2.LINE_AA)
+            cv2.circle(canvas, target, 2, WHITE, -1, cv2.LINE_AA)
+        _diamond(canvas, node, 6, WHITE if live else DIM, filled=False)
+        marker = np.array(((node[0] + 10, node[1] + 8), (node[0] + 24, node[1] + 8), (node[0] + 17, node[1] + 20)),
+                          np.int32)
+        cv2.polylines(canvas, [marker], True, CYAN if live else DIM, 2, cv2.LINE_AA)
+        words = name if live else f"{name} OFF"
+        width = _width(words, SANS, 11, 600, 1)
+        left = node[0] + 28 if node[0] + 28 + width + 10 < w else node[0] - 38 - width
+        _box(canvas, left, node[1] + 6, width + 10, 17, WHITE if live else INK, 1.0 if live else 0.6)
+        text(canvas, words, (left + 5, node[1] + 19), INK if live else DIM, 11, 600, tracking=1, shadow=False)
+
+
+def _telemetry(canvas, rows):
+    """The measured numbers, top left under the title."""
+    if not rows:
+        return
+    x, y = 22, 92
+    text(canvas, "TELEMETRY", (x, y), DIM, 11, 600, tracking=2)
+    for i, (label, value) in enumerate(rows):
+        row = y + 10 + 21 * i
+        _box(canvas, x - 4, row, 214, 19, INK, 0.55)
+        text(canvas, label, (x + 4, row + 14), DIM, 11, 500, tracking=1)
+        text(canvas, value, (x + 202, row + 14), WHITE, 12, 600, cv2.PUT_TEXT_ALIGN_RIGHT, font=MONO)
+
+
+def _chrome(canvas, facts, accent):
+    """The instrument frame: a dotted grid, edge rulers, corner marks and a frame-rate gauge."""
+    h, w = canvas.shape[:2]
+    canvas[60:h - 60:40, 40:w - 40:40] = (95, 95, 95)
+    for x in range(0, w, 12):  # top and bottom rulers, longer every 60 px
+        tall = 9 if x % 60 == 0 else 4
+        cv2.line(canvas, (x, 0), (x, tall), DIM, 1)
+        cv2.line(canvas, (x, h - 1), (x, h - 1 - tall), DIM, 1)
+    for y in range(0, h, 12):
+        tall = 9 if y % 60 == 0 else 4
+        cv2.line(canvas, (0, y), (tall, y), DIM, 1)
+        cv2.line(canvas, (w - 1, y), (w - 1 - tall, y), DIM, 1)
+    for x in range(w // 2 % 96, w, 96):  # the picture's width in tens of percent, from the middle
+        text(canvas, f"{round((x - w / 2) / w * 100):d}", (x, 22), DIM, 9, 500, cv2.PUT_TEXT_ALIGN_CENTER)
+    centre, radius = (64, int(h * 0.52)), 30
+    cv2.circle(canvas, centre, radius + 8, DIM, 1, cv2.LINE_AA)
+    for tick in range(12):
+        angle = np.radians(tick * 30)
+        inner, outer = radius + 8, radius + 13
+        cv2.line(canvas, (int(centre[0] + inner * np.cos(angle)), int(centre[1] + inner * np.sin(angle))),
+                 (int(centre[0] + outer * np.cos(angle)), int(centre[1] + outer * np.sin(angle))), DIM, 1)
+    fps = facts.fps if facts.fps == facts.fps else 0.0
+    cv2.ellipse(canvas, centre, (radius, radius), -90, 0, 360 * min(fps / 30.0, 1.0), accent, 2, cv2.LINE_AA)
+    text(canvas, f"{fps:.0f}", (centre[0], centre[1] + 6), WHITE, 18, 500, cv2.PUT_TEXT_ALIGN_CENTER)
+    text(canvas, "FPS", (centre[0], centre[1] + radius + 28), DIM, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER, tracking=2)
 
 
 _HEADLINE = {
