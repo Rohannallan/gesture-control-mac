@@ -10,17 +10,19 @@ A request travels as a short argument: "show:face", "hide:hands", "preset:minima
 
 import threading
 
-LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance", "particles", "ascii")
+LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance", "particles", "ascii",
+          "skeleton3d", "face3d", "hands3d", "mannequin")
 PRESETS = (
     ("standard", frozenset({"hands", "face", "profile"})),
     ("minimal", frozenset({"hands"})),
     ("demo", frozenset({"hands", "face", "profile", "body", "network", "chrome"})),
     ("scan", frozenset({"face", "profile", "body", "telemetry", "chrome", "surveillance"})),
     ("hologram", frozenset({"particles", "hands", "network", "chrome"})),
+    ("model", frozenset({"hands", "face", "skeleton3d", "face3d", "hands3d", "mannequin", "chrome"})),
     ("clear", frozenset()),
 )
 # Layers drawn from the pose model. While one shows, the body is tracked in gesture control too.
-BODY_LAYERS = frozenset({"body", "particles", "ascii"})
+BODY_LAYERS = frozenset({"body", "particles", "ascii", "skeleton3d"})
 
 # What he may call each layer. Names are matched whole, after "the", "my" and "me" are dropped.
 NAMES = {
@@ -35,6 +37,13 @@ NAMES = {
                      "night vision", "surveillance layer"),
     "particles": ("particles", "particle", "particle body", "data body", "dots", "particle layer"),
     "ascii": ("ascii", "ascii art", "ascii body", "text body", "characters", "letters", "ascii layer"),
+    # Whisper writes "3D" as "3d" or "three d".
+    "skeleton3d": tuple(f"{prefix}{word}" for prefix in ("3d ", "three d ") for word in ("skeleton", "body", "view",
+                                                                                         "model"))
+    + ("skeleton in 3d", "body in 3d", "skeleton in three d", "body in three d", "3d", "three d"),
+    "face3d": ("3d face", "three d face", "face in 3d", "face in three d"),
+    "hands3d": ("3d hands", "three d hands", "hands in 3d", "hands in three d", "3d hand", "three d hand"),
+    "mannequin": ("mannequin", "body shape", "3d shape", "three d shape", "my shape", "measured body"),
 }
 _SHOW = ("show", "display", "turn on", "enable", "bring up", "put up", "switch on")
 _HIDE = ("hide", "turn off", "disable", "remove", "take off", "take down", "switch off", "get rid of")
@@ -94,6 +103,14 @@ def label_request(label):
     return f"{verb.lower()}:{target.lower()}"
 
 
+_TITLES = {"skeleton3d": "3D skeleton", "face3d": "3D face", "hands3d": "3D hands"}
+
+
+def title(name):
+    """A layer's name as said and shown."""
+    return _TITLES.get(name, name)
+
+
 def describe(argument):
     """What a request does, in a few words, for Ruby to say after it is done."""
     action, _, target = argument.partition(":")
@@ -101,7 +118,8 @@ def describe(argument):
         return "Nothing extra on screen, sir." if target == "clear" else f"{target.capitalize()} view, sir."
     if target == "all":
         return "Everything is on screen, sir." if action == "show" else "Nothing extra on screen, sir."
-    return f"{target.capitalize()} {'on' if action == 'show' else 'off'}, sir."
+    words = title(target)
+    return f"{words[0].upper()}{words[1:]} {'on' if action == 'show' else 'off'}, sir."
 
 
 class Layers:

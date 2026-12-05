@@ -19,9 +19,9 @@ import cv2
 import numpy as np
 
 from gesture_control.diagnostics import mode as hand_mode
-from gesture_control.layers import LAYERS
+from gesture_control.layers import LAYERS, title
 from gesture_control.perception import (
-    FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
+    FACE_OUTLINES, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
     WRIST,
 )
 
@@ -47,7 +47,8 @@ RED = (60, 50, 235)
 _MEDICAL = ("medical", "lab")
 
 MENU_KEYS = {"h": "hands", "f": "face", "p": "profile", "b": "body", "n": "network", "t": "telemetry",
-             "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii"}  # inside the layer menu
+             "c": "chrome", "s": "surveillance", "d": "particles", "a": "ascii", "3": "skeleton3d",
+             "4": "face3d", "5": "hands3d", "6": "mannequin"}  # inside the layer menu
 MENU_S = 5.0  # the layer menu closes itself after this long without a key
 TAB = 9
 
@@ -73,6 +74,10 @@ class HudFacts:
     telemetry: tuple = ()  # (label, reading) rows; see reading()
     systems: tuple = ()  # (name, running) for the models and services, for the network layer
     outline: Optional[tuple] = None  # the edge of the person's silhouette, (x, y) fractions, from the pose model
+    skeleton3d: Optional[tuple] = None  # (name, x, y, z, sure): the pose model's 3D skeleton, metres about the hips
+    face3d: Optional[tuple] = None  # (x, y, z) of each face mesh point: x, y fractions of the picture, z in widths
+    hands3d: tuple = ()  # (track_id, ((x, y, z), ...)): each hand's 21 points in metres about its centre
+    mannequin: Optional[tuple] = None  # (field, value) of the named person's measured body profile
 
 
 def reading(value, pattern):
@@ -150,6 +155,7 @@ class Hud:
             _profile(canvas, facts, face_crop, accent)
         if "telemetry" in shown:
             _telemetry(canvas, facts.telemetry)
+        _views(canvas, facts, shown, {state.track_id for _, state, owns in hands if owns}, accent, ink, now)
 
         _frame_text(canvas, banner, facts, accent, now)
         _feed(canvas, facts.context)
@@ -538,7 +544,7 @@ def _feed(canvas, context):
 
 def _layer_line(canvas, shown, preset):
     h = canvas.shape[0]
-    names = " · ".join(name.upper() for name in LAYERS if name in shown) or "NONE"
+    names = " · ".join(title(name).upper() for name in LAYERS if name in shown) or "NONE"
     words = f"LAYERS {names}   ({preset.upper()})"
     if _width(words, SANS, 11, 500, 1.5) > canvas.shape[1] // 2 - 150:  # clear of Ruby's strip
         words = f"LAYERS {len(shown)} ON   ({preset.upper()})"
@@ -547,7 +553,7 @@ def _layer_line(canvas, shown, preset):
 
 
 def _menu(canvas, shown, preset, accent):
-    rows = [(key.upper(), name.upper(), name in shown) for key, name in MENU_KEYS.items()]
+    rows = [(key.upper(), title(name).upper(), name in shown) for key, name in MENU_KEYS.items()]
     x, y = 22, 96
     _box(canvas, x - 8, y - 22, 250, 40 + 24 * len(rows) + 44, INK, 0.75)
     text(canvas, "LAYERS", (x + 4, y), WHITE, 13, 600, tracking=3)
@@ -581,6 +587,205 @@ def _urgent(canvas, context):
     _box(canvas, x, y, width, 12 + 24 * len(wrapped), INK, 0.85)
     for i, words in enumerate(wrapped):
         text(canvas, words, (x + 15, y + 24 + 24 * i), WHITE, 15, 400)
+
+
+# --- the 3D views ----------------------------------------------------------------------
+# Each is drawn only from measurements: the models' 3D points and the measured body profile.
+# A model's depth is its estimate from one camera, so every view says so.
+
+def _views(canvas, facts, shown, owners, accent, ink, now):
+    """The 3D views that are on, stacked down the right edge, turning slowly to show their depth."""
+    on = [view for view in _VIEWS if view[0] in shown]
+    if not on:
+        return
+    h, w = canvas.shape[:2]
+    top, gap = 96, 8
+    room = h - 70 - top - gap * (len(on) - 1)
+    weights = sum(view[3] for view in on)
+    turn = np.radians(32 * np.sin(now * 0.5))
+    for name, label, tallest, weight, draw in on:
+        box = (w - 262, top, 242, min(tallest, room * weight // weights))
+        _box(canvas, *box, INK, 0.6)
+        _brackets(canvas, box, WHITE)
+        text(canvas, label, (box[0] + 10, box[1] + 18), WHITE, 11, 600, tracking=2)
+        text(canvas, "DEPTH ESTIMATED", (box[0] + 10, box[1] + box[3] - 9), DIM, 9, 600, tracking=1.5)
+        draw(canvas, box, facts, turn, accent, ink, owners)
+        top += box[3] + gap
+
+
+def _brackets(canvas, box, colour):
+    x, y, w, h = box
+    for cx, cy, dx, dy in ((x, y, 1, 1), (x + w - 1, y, -1, 1), (x, y + h - 1, 1, -1), (x + w - 1, y + h - 1, -1, -1)):
+        cv2.line(canvas, (cx, cy), (cx + 10 * dx, cy), colour, 1)
+        cv2.line(canvas, (cx, cy), (cx, cy + 10 * dy), colour, 1)
+
+
+def _project(points, turn, box, scale, centre, across=0.5):
+    """3D points (y down) turned about the vertical and seen from a little above: pixels, and depth (larger is farther)."""
+    p = np.asarray(points, float) - centre
+    c, s = np.cos(turn), np.sin(turn)
+    x, z = p[:, 0] * c + p[:, 2] * s, -p[:, 0] * s + p[:, 2] * c
+    tilt = np.radians(12)
+    y, depth = p[:, 1] * np.cos(tilt) + z * np.sin(tilt), z * np.cos(tilt) - p[:, 1] * np.sin(tilt)
+    bx, by, bw, bh = box
+    return np.stack((bx + bw * across + x * scale, by + bh / 2 + 4 + y * scale), 1).round().astype(np.int32), depth
+
+
+def _inside(box, point):
+    x, y, w, h = box
+    return x + 2 < point[0] < x + w - 2 and y + 24 < point[1] < y + h - 18
+
+
+def _segments(canvas, box, placed, pairs, colour):
+    for a, b in pairs:
+        if a in placed and b in placed and _inside(box, placed[a]) and _inside(box, placed[b]):
+            line(canvas, placed[a], placed[b], colour(a, b) if callable(colour) else colour)
+
+
+def _absent(canvas, box, words):
+    text(canvas, words, (box[0] + box[2] // 2, box[1] + box[3] // 2 + 4), DIM, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER,
+         tracking=1.5)
+
+
+def _skeleton3d(canvas, box, facts, turn, accent, ink, owners):
+    joints = [joint for joint in facts.skeleton3d or () if joint[0] == "nose" or not joint[0].endswith(_DETAIL)]
+    if not joints:
+        _absent(canvas, box, "NO BODY IN VIEW")
+        return
+    # Fitted to the joints the model was sure of: a seated person fills the view as well as a standing one.
+    seen = np.array([joint[1:4] for joint in joints if joint[4]] or [joint[1:4] for joint in joints])
+    low, high = seen.min(axis=0), seen.max(axis=0)
+    centre = (low + high) / 2
+    scale = min((box[3] - 64) / max(high[1] - low[1], 0.4), (box[2] - 40) / max(high[0] - low[0], 0.4))
+    if any(joint[0].endswith("ankle") and joint[4] for joint in joints):  # the floor, when the feet are seen
+        ring = [(0.35 * np.cos(a), high[1], 0.35 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 33)]
+        floor, _ = _project(ring, turn, box, scale, (0.0, centre[1], 0.0))
+        if all(_inside(box, point) for point in floor):
+            cv2.polylines(canvas, [floor], True, DIM, 1, cv2.LINE_AA)
+    pts, _ = _project([joint[1:4] for joint in joints], turn, box, scale, centre)
+    placed = {joint[0]: tuple(int(v) for v in point) for joint, point in zip(joints, pts)}
+    sure = {joint[0]: joint[4] for joint in joints}
+    _segments(canvas, box, placed, POSE_CONNECTIONS, lambda a, b: ink if sure[a] and sure[b] else DIM)
+    neck = _between(placed, "left_shoulder", "right_shoulder")
+    if neck is not None and "nose" in placed and _inside(box, neck) and _inside(box, placed["nose"]):
+        line(canvas, neck, placed["nose"], ink if sure["nose"] else DIM)
+        cv2.circle(canvas, placed["nose"], max(int(0.09 * scale), 4), ink if sure["nose"] else DIM, 1, cv2.LINE_AA)
+    for name, (x, y) in placed.items():
+        if _inside(box, (x, y)) and name != "nose":
+            cv2.rectangle(canvas, (x - 2, y - 2), (x + 2, y + 2), accent if sure[name] else DIM, -1)
+
+
+def _face3d(canvas, box, facts, turn, accent, ink, owners):
+    if not facts.face3d:
+        _absent(canvas, box, "NO FACE IN VIEW")
+        return
+    h, w = canvas.shape[:2]
+    points = np.array([(x * w, y * h, z * w) for x, y, z in facts.face3d])
+    centre = points.mean(axis=0)
+    scale = min(box[2] * 0.5 / max(np.ptp(points[:, 0]), 1.0), (box[3] - 48) / max(np.ptp(points[:, 1]), 1.0))
+    pts, depth = _project(points, turn, box, scale, centre)
+    placed = {i: (int(x), int(y)) for i, (x, y) in enumerate(pts)}
+    middle = np.median(depth)
+    _segments(canvas, box, placed, FACE_OUTLINES,  # the nearer half bright, the farther dim
+              lambda a, b: ink if depth[a] + depth[b] < 2 * middle else DIM)
+
+
+def _hands3d(canvas, box, facts, turn, accent, ink, owners):
+    if not facts.hands3d:
+        _absent(canvas, box, "NO HANDS IN VIEW")
+        return
+    spread = 0.08 if len(facts.hands3d) > 1 else 0.0
+    for i, (track_id, points) in enumerate(facts.hands3d):
+        shifted = [(x + (i - (len(facts.hands3d) - 1) / 2) * 2 * spread, y, z) for x, y, z in points]
+        pts, _ = _project(shifted, turn, box, min(box[3] / 0.2, box[2] / 0.36), (0.0, 0.0, 0.0))
+        placed = {j: (int(x), int(y)) for j, (x, y) in enumerate(pts)}
+        colour = accent if track_id in owners else ink
+        _segments(canvas, box, placed, HAND_CONNECTIONS, colour)
+        for point in placed.values():
+            if _inside(box, point):
+                cv2.circle(canvas, point, 2, colour, -1, cv2.LINE_AA)
+
+
+# Measured fields shown beside the mannequin, in centimetres.
+_SIZES = (("SHOULDERS", "shoulder_width_m"), ("HIPS", "hip_width_m"), ("TORSO", "torso_m"),
+          ("UPPER ARM", "upper_arm_m"), ("FOREARM", "forearm_m"), ("THIGH", "thigh_m"), ("SHIN", "shin_m"))
+
+
+def _mannequin(canvas, box, facts, turn, accent, ink, owners):
+    """A figure from the named person's measured sizes, standing. Lengths and widths are measured;
+    the depth of the rings and the standing pose are not."""
+    sizes = dict(facts.mannequin or ())
+    if "shoulder_width_m" not in sizes or "torso_m" not in sizes:
+        _absent(canvas, box, "NO MEASURED PROFILE")
+        return
+    width, torso = sizes["shoulder_width_m"], sizes["torso_m"]
+    shoulders = -torso
+    joints = {"ls": (width / 2, shoulders, 0.0), "rs": (-width / 2, shoulders, 0.0)}
+    hips = sizes.get("hip_width_m", 0.0) / 2
+    joints.update(lh=(hips, 0.0, 0.0), rh=(-hips, 0.0, 0.0))
+    reach = np.radians(12)  # arms a little out from the body: a pose, not a measurement
+    for side, sign in (("l", 1), ("r", -1)):
+        sx, sy, _ = joints[f"{side}s"]
+        if "upper_arm_m" in sizes:
+            elbow = (sx + sign * sizes["upper_arm_m"] * np.sin(reach), sy + sizes["upper_arm_m"] * np.cos(reach), 0.0)
+            joints[f"{side}e"] = elbow
+            if "forearm_m" in sizes:
+                joints[f"{side}w"] = (elbow[0] + sign * sizes["forearm_m"] * np.sin(reach),
+                                      elbow[1] + sizes["forearm_m"] * np.cos(reach), 0.0)
+        if "thigh_m" in sizes:
+            joints[f"{side}k"] = (sign * hips, sizes["thigh_m"], 0.0)
+            if "shin_m" in sizes:
+                joints[f"{side}a"] = (sign * hips, sizes["thigh_m"] + sizes["shin_m"], 0.0)
+    rings = []  # (centre height, width): drawn as ellipses half as deep as wide
+    if "chest_width_widths" in sizes:
+        rings.append((shoulders + width / 2, sizes["chest_width_widths"] * width))
+    if hips:
+        rings.append((0.0, hips * 2))
+    head_top = shoulders - sizes["head_top_widths"] * width if "head_top_widths" in sizes else None
+    if "neck_width_widths" in sizes:
+        rings.append((shoulders - width * 0.15, sizes["neck_width_widths"] * width))
+    lowest = max(point[1] for point in joints.values())
+    highest = head_top if head_top is not None else shoulders
+    scale = (box[3] - 56) / max(lowest - highest, 0.3)
+    centre = (0.0, (lowest + highest) / 2, 0.0)
+    names = list(joints)
+    pts, _ = _project([joints[name] for name in names], turn, box, scale, centre, across=0.32)
+    placed = {name: tuple(int(v) for v in point) for name, point in zip(names, pts)}
+    neck = (0.0, shoulders, 0.0)
+    _segments(canvas, box, placed, (("ls", "rs"), ("lh", "rh"), ("ls", "le"), ("le", "lw"), ("rs", "re"),
+                                    ("re", "rw"), ("lh", "lk"), ("lk", "la"), ("rh", "rk"), ("rk", "ra")), ink)
+    spine, _ = _project([neck, (0.0, 0.0, 0.0)], turn, box, scale, centre, across=0.32)
+    line(canvas, tuple(int(v) for v in spine[0]), tuple(int(v) for v in spine[1]), DIM)
+    around = np.linspace(0, 2 * np.pi, 25)
+    for height, across in rings:
+        ring, _ = _project([(across / 2 * np.cos(a), height, across / 4 * np.sin(a)) for a in around], turn, box,
+                           scale, centre, across=0.32)
+        if all(_inside(box, point) for point in ring):
+            cv2.polylines(canvas, [ring], True, accent, 1, cv2.LINE_AA)
+    if head_top is not None and "head_width_widths" in sizes:
+        across = sizes["head_width_widths"] * width
+        tall = (shoulders - head_top) * 0.75
+        mid = head_top + tall / 2
+        for a in (0.0, np.pi / 2):  # two outlines of the head, across and front to back
+            ring, _ = _project([(across / 2 * np.cos(t) * np.cos(a), mid + tall / 2 * np.sin(t),
+                                 across / 2 * np.cos(t) * np.sin(a)) for t in around], turn, box, scale, centre,
+                               across=0.32)
+            if all(_inside(box, point) for point in ring):
+                cv2.polylines(canvas, [ring], True, ink, 1, cv2.LINE_AA)
+    for point in placed.values():
+        if _inside(box, point):
+            _diamond(canvas, point, 3, ink, filled=True)
+    x, y, step = box[0] + box[2] - 10, box[1] + 42, min(26, (box[3] - 70) // len(_SIZES))
+    for i, (label, field) in enumerate(_SIZES):
+        value = sizes.get(field)
+        text(canvas, label, (x - 46, y + step * i), DIM, 8, 600, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=1)
+        text(canvas, "--" if value is None else f"{value * 100:.0f} CM", (x, y + step * i), WHITE, 10, 600,
+             cv2.PUT_TEXT_ALIGN_RIGHT, font=MONO)
+
+
+# (layer, title, tallest, share of the room, drawing)
+_VIEWS = (("skeleton3d", "3D SKELETON", 300, 3, _skeleton3d), ("mannequin", "MEASURED BODY", 300, 3, _mannequin),
+          ("face3d", "3D FACE", 190, 2, _face3d), ("hands3d", "3D HANDS", 170, 2, _hands3d))
 
 
 # --- drawing pieces --------------------------------------------------------------------

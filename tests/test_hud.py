@@ -129,6 +129,47 @@ class BodyAsData(unittest.TestCase):
         self.assertLess(int(corner.max()), 60)
 
 
+SKELETON = (("left_shoulder", 0.18, -0.45, 0.0, True), ("right_shoulder", -0.18, -0.45, 0.0, True),
+            ("left_hip", 0.1, 0.0, 0.0, True), ("right_hip", -0.1, 0.0, 0.0, True),
+            ("left_elbow", 0.3, -0.2, -0.1, False))
+SIZES = (("shoulder_width_m", 0.39), ("torso_m", 0.5), ("hip_width_m", 0.31), ("upper_arm_m", 0.29))
+
+
+class ThreeDViews(unittest.TestCase):
+    RIGHT_COLUMN = (slice(96, HEIGHT - 70), slice(-262, -20))
+
+    def render(self, on, **facts):
+        clock = Clock()
+        return Hud(Layers(on), clock).render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(**facts))
+
+    def test_each_view_draws_in_the_right_column_only_when_on(self):
+        for name, facts in (("skeleton3d", dict(skeleton3d=SKELETON)), ("mannequin", dict(mannequin=SIZES)),
+                            ("face3d", dict(face3d=tuple((0.45 + i % 7 * 0.015, 0.3 + i // 7 * 0.02, 0.0)
+                                                         for i in range(136)))),
+                            ("hands3d", dict(hands3d=(("hand_0", tuple((i * 0.004, -i * 0.004, 0.0)
+                                                                       for i in range(21))),)))):
+            with self.subTest(name):
+                off, on = self.render((), **facts), self.render({name}, **facts)
+                self.assertFalse(np.array_equal(off[self.RIGHT_COLUMN], on[self.RIGHT_COLUMN]))
+                left = (slice(0, HEIGHT - 60), slice(0, -264))  # the picture is 960 wide here
+                self.assertTrue(np.array_equal(off[left], on[left]))
+
+    def test_a_view_without_measurements_says_so_and_draws_no_figure(self):
+        missing = self.render({"skeleton3d", "mannequin", "face3d", "hands3d"})
+        partial = self.render({"mannequin"}, mannequin=(("hip_width_m", 0.31),))  # no shoulders or torso
+        empty = self.render({"mannequin"})
+        self.assertTrue(np.array_equal(partial, empty))
+        self.assertFalse(np.array_equal(missing, self.render(())))
+
+    def test_the_views_turn_with_time(self):
+        clock = Clock()
+        hud = Hud(Layers({"skeleton3d"}), clock)
+        first = hud.render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(skeleton3d=SKELETON))
+        clock.now += 1.5
+        second = hud.render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(skeleton3d=SKELETON))
+        self.assertFalse(np.array_equal(first[self.RIGHT_COLUMN], second[self.RIGHT_COLUMN]))
+
+
 class InTheApp(unittest.TestCase):
     def test_the_app_shows_the_hud_and_h_switches_to_the_debug_view(self):
         run = run_v0(script((6, hand(**OPEN))), hud=True)

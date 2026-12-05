@@ -1052,6 +1052,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         face = tuple((point.x, point.y) for point in seen.face_landmarks) if seen and seen.face_landmarks else None
         mesh = tuple((point.x, point.y) for point in seen.face_mesh) if seen and seen.face_mesh else None
         body = _fresh_body(raw)
+        shown = layers.shown()  # the 3D points are copied only while a 3D view shows
+        named = person.name if person is not None and person.state == "named" else None
         return HudFacts(
             vertical.value, metrics.processed_fps,
             "off" if ruby is None else "unavailable" if ruby.error else "listening",
@@ -1075,7 +1077,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 ("POSE MODEL", raw.body is not None and raw.body.valid),
                 ("FACE ID", face_identity is not None and face_identity.error is None),
                 ("RUBY", ruby is not None and not ruby.error), ("MEDICAL", vertical in WATCHING),
-            ), body.outline if body is not None else None)
+            ), body.outline if body is not None else None,
+            tuple((joint.name, joint.landmark.x, joint.landmark.y, joint.landmark.z,
+                   (joint.landmark.visibility or 0.0) >= SURE_VISIBILITY)
+                  for joint in body.world_joints if joint.landmark is not None)
+            if "skeleton3d" in shown and body is not None and body.world_joints else None,
+            tuple((point.x, point.y, point.z) for point in seen.face_mesh)
+            if "face3d" in shown and seen and seen.face_mesh else None,
+            tuple((hand.track_id, tuple((point.x, point.y, point.z) for point in hand.world_landmarks))
+                  for hand in raw.hands if hand.world_landmarks) if "hands3d" in shown else (),
+            tuple((field, value[0]) for field, value in profiles.profile(named).items())
+            if "mannequin" in shown and profiles is not None and named else None)
 
     def _fresh_body(raw):
         """The body reading for the HUD; None when there is none or it is over half a second old."""
