@@ -4,6 +4,74 @@ Paste one line into Terminal. Say "Ruby, open the lab", show one hand until she 
 act the scenario, then "Ruby, close the lab". Open the lab again for another take
 (saved as rw05-2, rw05-3...). Quit Ruby before starting the next scenario.
 
+## Postures (record these first: phase B)
+
+Each in the lab, no Ruby needed. Get into the posture, hold it still for about 30 seconds, then press q.
+The first and last 5 seconds are left out. P12 is every posture in a row, back to upright between each.
+Press x to see the detailed skeleton while you record. When done:
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control.posture_report
+```
+
+P01: Upright, working at the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p01 --label P01
+```
+
+P02: Slouched in the chair
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p02 --label P02
+```
+
+P03: Leaning forward toward the screen
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p03 --label P03
+```
+
+P04: Head down on the desk, on folded arms
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p04 --label P04
+```
+
+P05: Reclined back in the chair
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p05 --label P05
+```
+
+P06: Leaning to your left
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p06 --label P06
+```
+
+P07: Leaning to your right
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p07 --label P07
+```
+
+P08: Standing up beside the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p08 --label P08
+```
+
+P09: Bent down, reaching to the floor
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p09 --label P09
+```
+
+P10: Low in the chair, sliding down
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p10 --label P10
+```
+
+P11: Out of view: walk away from the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p11 --label P11
+```
+
+P12: All of them, one after another, back to upright between each
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p12 --label P12
+```
 ## Emergencies
 
 RW01: Faints forward onto the desk and stays

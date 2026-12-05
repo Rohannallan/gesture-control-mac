@@ -102,6 +102,22 @@ full 5.4 ms, heavy 11.8 ms per frame; each found the body in 148 of 150.
   between them); a posture report like the lab report; the drop, lean and chin rules re-checked
   on the new measurements. Then back to the scenario catalogue.
 
+**B as built (5 December 2026).**
+- B1 (f899950): heavy model, 33 points, the 3D skeleton, 14.9 readings a second, the app still at
+  29.7 fps. Recordings are about twice as large (about 3 MB a minute).
+- B2 (1990acc): from the picture, in shoulder-widths, the head's height above the shoulders (0.65
+  live on the owner, steady) and its offset, and the shoulder span; from the 3D skeleton, neck
+  and trunk angles, elbow and knee angles, wrists to nose and chest. Each hand tied to the
+  body's wrist within 0.6 shoulder-widths, from 4754 hand frames of the owner's takes. Not yet:
+  a quality grade per measurement, symmetry, speeds beyond the shoulders'. At a desk with the
+  hips out of view the model's 3D neck angles read 55 to 65 degrees sitting upright, so the
+  picture measurements are likely the ones B3 uses; the posture set decides.
+- B4 (7e7a707): the x key. Face contours were left out: the head reading keeps five face
+  points, and drawing contours would mean recording about 130 more a frame for nothing a rule
+  reads. The posture name is drawn once B3 exists.
+- B5 started: `gesture_control/posture_report.py` and the posture commands P01 to P12. B3's
+  definitions wait for the owner's posture takes, as every threshold waits for recordings.
+
 **C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
 measure how large the person is in the picture and say which features work from there; use a
 higher-resolution camera by cutting out the person for the face and hand models; enrol faces
