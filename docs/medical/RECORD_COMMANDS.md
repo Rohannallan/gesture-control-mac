@@ -1,0 +1,420 @@
+# Recording commands
+
+Paste one line into Terminal. Say "Ruby, open the lab", show one hand until she names it,
+act the scenario, then "Ruby, close the lab". Open the lab again for another take
+(saved as rw05-2, rw05-3...). Quit Ruby before starting the next scenario.
+
+## Emergencies
+
+RW01: Faints forward onto the desk and stays
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw01 --label RW01
+```
+
+RW02: Faints backward, arms drop
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw02 --label RW02
+```
+
+RW03: Slides sideways out of the chair
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw03 --label RW03
+```
+
+RW04: Falls off the chair to the floor
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw04 --label RW04
+```
+
+RW05: Head drops to the chest while typing, hands stop
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw05 --label RW05
+```
+
+RW06: Seizure-like jerking, then limp
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw06 --label RW06
+```
+
+RW07: Staring, unresponsive, small movements
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw07 --label RW07
+```
+
+RW08: My chest hurts
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw08 --label RW08
+```
+
+RW09: Hand at throat, then the silent sign
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw09 --label RW09
+```
+
+RW10: One arm drops, slurred speech
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw10 --label RW10
+```
+
+RW11: My face feels numb
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw11 --label RW11
+```
+
+RW12: Worst headache of my life
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw12 --label RW12
+```
+
+RW13: I can't breathe
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw13 --label RW13
+```
+
+RW14: Shaky and confused
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw14 --label RW14
+```
+
+RW15: Conscious but cannot speak: the silent sign
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw15 --label RW15
+```
+
+RW16: Collapses during a video call
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw16 --label RW16
+```
+
+RW17: Collapses with a video saying I'm okay
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw17 --label RW17
+```
+
+RW18: Family member: he fainted
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw18 --label RW18
+```
+
+RW19: Weak I'm okay, then slumps again
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw19 --label RW19
+```
+
+RW20: Falls, gets up, reports pain
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw20 --label RW20
+```
+
+## Hand signs
+
+HS01: Signal for Help twice
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs01 --label HS01
+```
+
+HS02: Signal for Help during a check-in
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs02 --label HS02
+```
+
+HS03: Thumbs up during a check-in
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs03 --label HS03
+```
+
+HS04: Signal for Help started, then abandoned
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs04 --label HS04
+```
+
+HS05: Signal for Help partly out of frame
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs05 --label HS05
+```
+
+HS06: Signs in low light or fast
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs06 --label HS06
+```
+
+HS07: Open palm held at face height
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs07 --label HS07
+```
+
+HS08: Open palm lowered during the warning
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs08 --label HS08
+```
+
+HS09: Open hand still while reading, or moving the cursor
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs09 --label HS09
+```
+
+## Ordinary life
+
+D01: Reads a phone, chin down
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d01 --label D01
+```
+
+D02: Naps at the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d02 --label D02
+```
+
+D03: Stretches, arms up, yawns
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d03 --label D03
+```
+
+D04: Bends to pick something up
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d04 --label D04
+```
+
+D05: Leaves for water
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d05 --label D05
+```
+
+D06: Eats at the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d06 --label D06
+```
+
+D07: Drinks, head back
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d07 --label D07
+```
+
+D08: Laughing or coughing fit
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d08 --label D08
+```
+
+D09: Sneezes
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d09 --label D09
+```
+
+D10: Types fast, games, gestures
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d10 --label D10
+```
+
+D11: Dances to music
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d11 --label D11
+```
+
+D12: Shivers, shaky cup
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d12 --label D12
+```
+
+D13: Rests eyes, leaning back
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d13 --label D13
+```
+
+D14: Posture sinks slowly
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d14 --label D14
+```
+
+D15: Prays, head bowed
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d15 --label D15
+```
+
+D16: Cries, head in hands
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d16 --label D16
+```
+
+D17: Neck rolls, stretches
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d17 --label D17
+```
+
+D18: Laptop on the bed
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d18 --label D18
+```
+
+D19: Child or pet in frame
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d19 --label D19
+```
+
+D20: Someone walks behind
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d20 --label D20
+```
+
+D21: Adjusts the screen
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d21 --label D21
+```
+
+D22: Says I'm fine on a call
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d22 --label D22
+```
+
+D23: Wispr Flow dictation
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d23 --label D23
+```
+
+D24: Clicks and drags
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d24 --label D24
+```
+
+D25: Thumbs up on a call
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d25 --label D25
+```
+
+D26: Fidgets
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d26 --label D26
+```
+
+NORMAL: Ordinary use, any length
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record normal --label NORMAL
+```
+
+## Conditions
+
+E01: Dim light
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e01 --label E01
+```
+
+E02: Cap, hood, mask or glasses
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e02 --label E02
+```
+
+E03: Camera covered
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e03 --label E03
+```
+
+E07: Microphone muted
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e07 --label E07
+```
+
+E08: Loud TV
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e08 --label E08
+```
+
+## Your old tests
+
+S0: Hands still
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s0 --label S0
+```
+
+S1: Chin down
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s1 --label S1
+```
+
+S2: Chin down, hands still
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s2 --label S2
+```
+
+S3: Frame exit
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s3 --label S3
+```
+
+S4: Fast hands
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s4 --label S4
+```
+
+S5: Fast hands, chin down
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s5 --label S5
+```
+
+S6: Arms raised
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s6 --label S6
+```
+
+S7: Arms raised, shoulder tilt
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s7 --label S7
+```
+
+S8: Shoulder tilt
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s8 --label S8
+```
+
+S9: One arm differs
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s9 --label S9
+```
+
+S10: One hand differs
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s10 --label S10
+```
+
+S11: One side slower
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s11 --label S11
+```
+
+S12: Hand near face
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s12 --label S12
+```
+
+S13: Both hands near face
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s13 --label S13
+```
+
+S14: Arm dropped
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s14 --label S14
+```
+
+S15: Repeating wobble
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s15 --label S15
+```
+
+S16: Wobble, both hands
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s16 --label S16
+```
+
+S17: Head turned away
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s17 --label S17
+```
+
+S18: Head away, hands still
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s18 --label S18
+```
+
+S19: Ruby, I am okay
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record s19 --label S19
+```
