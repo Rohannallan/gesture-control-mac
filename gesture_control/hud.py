@@ -18,12 +18,12 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from gesture_control import hud3d
+from gesture_control import body_template, gpu3d
 from gesture_control.diagnostics import mode as hand_mode
 from gesture_control.layers import LAYERS, title
 from gesture_control.perception import (
-    FACE_RIGHT, FACE_TRIANGLES, FOREHEAD, HAND_CONNECTIONS, INDEX_MCP, PINKY_MCP, RING_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
-    WRIST,
+    FACE_RIGHT, FACE_TRIANGLES, FOREHEAD, HAND_CONNECTIONS, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE,
+    PINKY_MCP, POSE_CONNECTIONS, THUMB_TIP, WRIST,
 )
 
 HEIGHT = 720  # the camera picture is scaled to this height, so thin lines and small type stay sharp
@@ -99,7 +99,7 @@ class Hud:
         self._specks = None
         self._glyphs = None
         self._eased = {}  # the 3D views' last drawn points, by what they are
-        self._cloud = (None, None)  # (the silhouette it was made from, the 3D body's point cloud)
+        self._measured = (None, None, None)  # (sizes, joints, mesh) of the measured figure
 
     def key(self, key):
         """Handle a key press. True when the HUD used it (the layer menu, Tab). q always reaches the app."""
@@ -624,9 +624,13 @@ def _urgent(canvas, context):
 
 
 # --- the 3D views ----------------------------------------------------------------------
-# Side panels drawn by hud3d from measurements only. The body and the measured figure sit on the
-# left, the face and the hands on the right.
+# Side panels drawn on the graphics card (gpu3d): the body and the measured figure on the left,
+# the face and the hands on the right. The face is the face model's own mesh; the body and the
+# hands are a standard template posed by the models' joints and scaled to the person.
 _PANEL_W = 330
+_SWING = np.radians(35)  # how far the views turn each way
+_FACE_SURFACE = np.array(FACE_TRIANGLES)
+_FACE_EDGES = np.array(sorted({tuple(sorted(pair)) for a, b, c in FACE_TRIANGLES for pair in ((a, b), (b, c), (a, c))}))
 
 
 def _absent(panel, words):
@@ -641,52 +645,53 @@ def _brackets(canvas, box, colour):
         cv2.line(canvas, (cx, cy), (cx, cy + 12 * dy), colour, 1)
 
 
-_SWING = np.radians(35)  # how far the views turn each way
-
-
-def _fit_view(panel, points, turn, *, margin=(64, 36)):
-    """A view that keeps `points` inside the panel, between its title and footnote, at every turn."""
+def _scene(panel, meshes, turn, *, top=30, bottom=22):
+    """Draw meshes into the panel between its title and its footnote; the renderer, for place()."""
     h, w = panel.shape[:2]
-    low, high = points.min(axis=0), points.max(axis=0)
-    centre, distance = (low + high) / 2, 3 * max((high - low).max(), 1e-6)
-    seen = np.concatenate([hud3d.View((0, 0), angle, centre, 1.0, distance=distance).place(points)[0]
-                           for angle in (-_SWING, 0.0, _SWING)])
-    left, top = seen.min(axis=0)
-    right, bottom = seen.max(axis=0)
-    scale = min((w - margin[1]) / max(right - left, 1e-9), (h - margin[0]) / max(bottom - top, 1e-9))
-    view = hud3d.View((w, h), turn, centre, scale, distance=distance)
-    view.across = 0.5 - (left + right) / 2 * scale / w
-    view.down = (30 + (h - margin[0]) / 2) / h - (top + bottom) / 2 * scale / h
-    return view
+    try:
+        gpu = gpu3d.renderer()
+    except gpu3d.Unavailable:
+        _absent(panel, "3D NEEDS THE GRAPHICS CARD")
+        return None
+    area = panel[top:h - bottom]
+    cv2.add(area, gpu.draw((w, h - top - bottom), meshes, turn), dst=area)
+    return gpu
+
+
+_TICKS = np.linspace(-1.0, 1.0, 9)
+_GRID = np.array([((t, 0.0, -1.0), (t, 0.0, 1.0)) for t in _TICKS] + [((-1.0, 0.0, t), (1.0, 0.0, t)) for t in _TICKS],
+                 float).reshape(-1, 3)
+_GRID_EDGES = np.arange(len(_GRID)).reshape(-1, 2)
+
+
+def _floor(centre, half):
+    """A grid on the floor, `half` metres each way from `centre`: a mesh."""
+    return _GRID * half + centre, _GRID_EDGES, (), DIM, 0.5, None
+
+
+def _posed_body(joints, rest_template, colour):
+    """The template posed by `joints`, as a mesh: what the model did not see is dim. None without shoulders."""
+    posed = body_template.pose_body(joints)
+    if posed is None:
+        return None
+    transforms, seen = posed
+    vertices, edges, triangles, bones, weights = rest_template.body
+    placed = body_template.skin(vertices, bones, weights, transforms)
+    return placed, edges, triangles, colour, 1.0, 0.25 + 0.75 * (seen[bones] * weights).sum(axis=1)
 
 
 def _body3d(hud, panel, facts, turn, accent, ink, hands, size):
-    solid = {name: (x, y, z) for name, x, y, z, sure in facts.skeleton3d or () if sure and not name.endswith(_DETAIL)}
-    flat = {name: (x, y) for name, x, y, sure in facts.body or () if sure and not name.endswith(_DETAIL)}
-    for name, x, y, z, sure in facts.skeleton3d or ():  # the head is drawn from the nose
-        if name == "nose" and sure:
-            solid[name] = (x, y, z)
-    for name, x, y, sure in facts.body or ():
-        if name == "nose" and sure:
-            flat[name] = (x, y)
-    built = hud3d.skeleton(flat, hud._ease("skeleton", solid))
-    if built is None:
+    flat = {name: (x, y) for name, x, y, sure in facts.body or () if sure}
+    solid = {name: np.array((x, y, z)) for name, x, y, z, sure in facts.skeleton3d or () if sure}
+    if any(name not in flat or name not in solid for name in ("left_shoulder", "right_shoulder")):
         _absent(panel, "NO BODY IN VIEW")
         return
-    world, bones = built
-    if hud._cloud[0] is not facts.outline:  # the body model is slower than the camera: one cloud per reading
-        hud._cloud = (facts.outline, hud3d.body_cloud(facts.outline, flat, world, bones, size))
-    cloud = hud._cloud[1]
-    joints = np.array(list(world.values()))
-    view = _fit_view(panel, joints if cloud is None else np.concatenate((cloud, joints)), turn)
-    ground = (joints if cloud is None else cloud)[:, 1].max() + 0.04
-    hud3d.floor(panel, view, ground, 0.6, 0.15, np.multiply(accent, 0.35))
-    hud3d.shadow(panel, view, joints if cloud is None else cloud, ground)
-    if cloud is not None:
-        hud3d.points(panel, view, cloud, accent)
-    hud3d.shade(panel, view, *hud3d.merge(*(hud3d.tube(world[a], world[b], 0.012) for a, b in bones)), ink)
-    hud3d.balls(panel, view, np.array([world[name] for name in world if name not in ("neck", "pelvis", "nose")]),
-                0.016, accent)
+    sign = body_template.mirror_sign(flat["left_shoulder"], flat["right_shoulder"], solid["left_shoulder"],
+                                     solid["right_shoulder"])
+    joints = hud._ease("skeleton", {name: point * (sign, 1.0, 1.0) for name, point in solid.items()})
+    body = _posed_body(joints, body_template.template(), accent)
+    placed = body[0]
+    _scene(panel, [_floor((placed[:, 0].mean(), placed[:, 1].max() + 0.01, placed[:, 2].mean()), 0.45), body], turn)
 
 
 def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
@@ -694,9 +699,8 @@ def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
         _absent(panel, "NO FACE IN VIEW")
         return
     w, h = size
-    surface = hud._ease("face", np.array(facts.face3d) * (w, h, w))
-    view = _fit_view(panel, surface, turn, margin=(70, 110))
-    hud3d.shade(panel, view, surface, FACE_TRIANGLES, accent, ambient=0.15)
+    surface = hud._ease("face", np.array(facts.face3d) * (w, h, w))[:468]  # the mesh: the irises are not in it
+    _scene(panel, [(surface, _FACE_EDGES, _FACE_SURFACE, accent, 1.3, None)], turn)
 
 
 def _hands3d(hud, panel, facts, turn, accent, ink, hands, size):
@@ -704,80 +708,91 @@ def _hands3d(hud, panel, facts, turn, accent, ink, hands, size):
     if not shown:
         _absent(panel, "NO HANDS IN VIEW")
         return
-    placed = []
+    sides = dict(facts.handedness)
+    template = body_template.template()
+    vertices, edges, triangles, bones, weights = template.hand
+    meshes = []
     for i, (track_id, points) in enumerate(shown):
         image, owns = hands[track_id]
-        solid = np.array(points, float)
-        solid[:, 0] *= hud3d.mirror_sign((image[INDEX_MCP].x, 0), (image[PINKY_MCP].x, 0), solid[INDEX_MCP],
-                                         solid[PINKY_MCP])
-        solid[:, 0] += (i - (len(shown) - 1) / 2) * 0.2
-        placed.append((hud._ease(f"hand {track_id}", solid), accent if owns else ink))
-    view = _fit_view(panel, np.concatenate([solid for solid, _ in placed]), turn, margin=(80, 50))
-    for solid, colour in placed:
-        palm = [solid[j] for j in (WRIST, INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)]
-        hud3d.shade(panel, view, np.array(palm), [(0, 1, 2), (0, 2, 3), (0, 3, 4)], np.multiply(colour, 0.5))
-        hud3d.shade(panel, view, *hud3d.merge(*(hud3d.tube(solid[a], solid[b], 0.006) for a, b in HAND_CONNECTIONS)),
-                    colour)
-        hud3d.balls(panel, view, solid, 0.0065, colour)
+        live = np.array(points, float)
+        live[:, 0] *= body_template.mirror_sign((image[INDEX_MCP].x, 0), (image[PINKY_MCP].x, 0), live[INDEX_MCP],
+                                                live[PINKY_MCP])
+        live = hud._ease(f"hand {track_id}", live)
+        # The template's hand has a right hand's shape in this frame (the mirrored picture), so a hand the
+        # model calls left takes its mirror image: checked by which side of the palm the fingers curl to.
+        flip = sides.get(track_id) == "Left"
+        rest = body_template.mirrored(template.hand_rest) if flip else template.hand_rest
+        surface = body_template.mirrored(vertices) if flip else vertices
+        transforms = body_template.pose_hand(live, rest)
+        placed = body_template.skin(surface, bones, weights, transforms)
+        meshes.append((placed + ((i - (len(shown) - 1) / 2) * 0.16, 0.0, 0.0), edges, triangles,
+                       accent if owns else ink, 1.0, None))
+    _scene(panel, meshes, turn)
 
 
 # The measured sizes beside the figure, in centimetres.
 _SIZES = (("SHOULDERS", "shoulder_width_m"), ("HIPS", "hip_width_m"), ("TORSO", "torso_m"),
           ("UPPER ARM", "upper_arm_m"), ("FOREARM", "forearm_m"), ("THIGH", "thigh_m"), ("SHIN", "shin_m"))
+# Each measured length: the joints it runs between, on both sides.
+_LENGTHS = (("upper_arm_m", "shoulder", "elbow"), ("forearm_m", "elbow", "wrist"), ("thigh_m", "hip", "knee"),
+            ("shin_m", "knee", "ankle"))
+
+
+def _measured_joints(sizes, rest):
+    """The template's joints standing, moved to the measured sizes: the widths and lengths are the
+    person's, the standing pose and everything unmeasured the template's."""
+    width = rest["left_shoulder"] - rest["right_shoulder"]
+    scale = sizes["shoulder_width_m"] / np.linalg.norm(width)
+    joints = {name: point * scale for name, point in rest.items()}
+    neck = (joints["left_shoulder"] + joints["right_shoulder"]) / 2
+    down = joints["left_hip"] + joints["right_hip"] - 2 * neck
+    pelvis = neck + down / np.linalg.norm(down) * sizes["torso_m"]
+    for side in ("left", "right"):
+        hip = joints[f"{side}_hip"] - (joints["left_hip"] + joints["right_hip"]) / 2
+        if "hip_width_m" in sizes:
+            hip *= sizes["hip_width_m"] / (2 * np.linalg.norm(hip))
+        moved = pelvis + hip - joints[f"{side}_hip"]
+        for joint in ("hip", "knee", *_BELOW["knee"]):
+            joints[f"{side}_{joint}"] = joints[f"{side}_{joint}"] + moved
+        for field, start, end in _LENGTHS:
+            if field in sizes:
+                bone = rest[f"{side}_{end}"] - rest[f"{side}_{start}"]
+                moved = joints[f"{side}_{start}"] + bone / np.linalg.norm(bone) * sizes[field] - joints[f"{side}_{end}"]
+                for joint in (end, *_BELOW.get(end, ())):  # what hangs from the joint moves with it
+                    joints[f"{side}_{joint}"] = joints[f"{side}_{joint}"] + moved
+    return joints
+
+
+_BELOW = {"elbow": ("wrist", "index", "pinky", "hand_end"), "wrist": ("index", "pinky", "hand_end"),
+          "knee": ("ankle", "foot_index"), "ankle": ("foot_index",)}
 
 
 def _mannequin(hud, panel, facts, turn, accent, ink, hands, size):
-    """A standing figure from the named person's measured sizes. Lengths and widths are measured;
-    the pose, the thickness of the limbs and the depth of the body are not."""
+    """The template standing, at the named person's measured sizes, with its dimensions drawn."""
     sizes = dict(facts.mannequin or ())
     if "shoulder_width_m" not in sizes or "torso_m" not in sizes:
         _absent(panel, "NO MEASURED PROFILE")
         return
-    width, shoulders = sizes["shoulder_width_m"], -sizes["torso_m"]
-    hips = sizes["hip_width_m"] / 2 if "hip_width_m" in sizes else None
-    rings = [(shoulders + width * 0.04, width * 0.9, width * 0.45)]
-    if "chest_width_widths" in sizes:
-        rings.append((shoulders + width / 2, sizes["chest_width_widths"] * width, width * 0.5))
-    if hips is not None:
-        rings.append((0.0, hips * 2, hips * 1.1))
-    parts = [hud3d.loft(rings)] if len(rings) > 1 else []
-    joints = {"ls": (width / 2, shoulders, 0.0), "rs": (-width / 2, shoulders, 0.0)}
-    out = np.radians(12)  # the arms a little away from the body: a pose, not a measurement
-    side_hips = hips if hips is not None else width * 0.35
-    for name, sign in (("l", 1), ("r", -1)):
-        sx, sy, _ = joints[f"{name}s"]
-        for limb, start, end, radius in (("upper_arm_m", f"{name}s", f"{name}e", 0.11),
-                                         ("forearm_m", f"{name}e", f"{name}w", 0.085)):
-            if limb in sizes and start in joints:
-                x, y, _ = joints[start]
-                joints[end] = (x + sign * sizes[limb] * np.sin(out), y + sizes[limb] * np.cos(out), 0.0)
-                parts.append(hud3d.tube(joints[start], joints[end], radius * width / 2, 12))
-        joints[f"{name}h"] = (sign * side_hips, 0.0, 0.0)
-        for limb, start, end, radius in (("thigh_m", f"{name}h", f"{name}k", 0.17), ("shin_m", f"{name}k", f"{name}a", 0.12)):
-            if limb in sizes and start in joints:
-                x, y, _ = joints[start]
-                joints[end] = (x, y + sizes[limb], 0.0)
-                parts.append(hud3d.tube(joints[start], joints[end], radius * width / 2, 12))
-    top = shoulders - sizes["head_top_widths"] * width if "head_top_widths" in sizes else None
-    if top is not None and "head_width_widths" in sizes:
-        across, tall = sizes["head_width_widths"] * width, (shoulders - top) * 0.72
-        parts.append(hud3d.ellipsoid((0.0, top + tall / 2, 0.0), (across / 2, tall / 2, across / 2 * 1.15)))
-        if "neck_width_widths" in sizes:
-            parts.append(hud3d.tube((0.0, shoulders, 0.0), (0.0, top + tall * 0.9, 0.0),
-                                    sizes["neck_width_widths"] * width / 2, 12))
-    vertices, triangles = hud3d.merge(*parts)
-    above = (top - shoulders if top is not None else 0.0) - 0.06  # the width's dimension, over the head
-    outline = np.concatenate((vertices, np.array(list(joints.values())), [(0.0, shoulders + above - 0.03, 0.0)]))
+    key = (tuple(sorted(sizes.items())), accent)
+    if hud._measured[0] != key:  # the figure stands still: made once for each set of sizes
+        template = body_template.template()
+        joints = _measured_joints(sizes, template.rest)
+        body = _posed_body({name: point for name, point in joints.items() if not name.endswith("hand_end")},
+                           template, accent)
+        hud._measured = (key, joints, body[:5] + (None,))  # seen or not, every size here was measured
+    _, joints, body = hud._measured
+    placed = body[0]
     h, w = panel.shape[:2]
     figure = panel[:, :int(w * 0.62)]  # a view of its own, left of the sizes
-    view = _fit_view(figure, outline, turn, margin=(80, 30))
-    hud3d.floor(figure, view, outline[:, 1].max() + 0.02, 0.45, 0.15, np.multiply(accent, 0.35))
-    hud3d.shadow(figure, view, outline, outline[:, 1].max() + 0.02)
-    hud3d.shade(figure, view, vertices, triangles, accent)
-    hud3d.balls(figure, view, np.array([joints[name] for name in joints if name[1] in "ewka"]), width * 0.05, ink)
-    _dimension(figure, view, joints["ls"], joints["rs"], (0.0, above, 0.0), f"{width * 100:.0f}")
-    _dimension(figure, view, (width / 2, shoulders, 0.0), (width / 2, 0.0, 0.0), (width * 0.75, 0.0, 0.0),
-               f"{sizes['torso_m'] * 100:.0f}")
+    gpu = _scene(figure, [_floor((0.0, placed[:, 1].max() + 0.01, 0.0), 0.35), body], turn)
+    if gpu is not None:
+        top = placed[:, 1].min()
+        neck = (joints["left_shoulder"] + joints["right_shoulder"]) / 2
+        pelvis = (joints["left_hip"] + joints["right_hip"]) / 2
+        _dimension(figure, gpu, joints["left_shoulder"], joints["right_shoulder"],
+                   (0.0, top - neck[1] - 0.05, 0.0), f"{sizes['shoulder_width_m'] * 100:.0f}")
+        _dimension(figure, gpu, neck, pelvis, (sizes["shoulder_width_m"] * 0.9, 0.0, 0.0),
+                   f"{sizes['torso_m'] * 100:.0f}")
     x, y, step = w - 12, 44, min(26, (h - 76) // len(_SIZES))
     for i, (label, field) in enumerate(_SIZES):
         value = sizes.get(field)
@@ -786,11 +801,11 @@ def _mannequin(hud, panel, facts, turn, accent, ink, hands, size):
              cv2.PUT_TEXT_ALIGN_RIGHT, font=MONO)
 
 
-def _dimension(panel, view, a, b, away, words):
-    """A drawing's dimension line: from a to b, set off by `away`, with end ticks and the length."""
-    ends = np.array((a, b), float) + away
-    pixels, _, _, _ = view.place(np.concatenate((np.array((a, b), float), ends)))
-    (pa, pb, qa, qb) = [tuple(int(v) for v in point) for point in np.round(pixels)]
+def _dimension(panel, gpu, a, b, away, words, top=30):
+    """A drawing's dimension line: from a to b, set off by `away`, with end lines and the length."""
+    ends = np.array((a, b), float)
+    pixels = gpu.place(np.concatenate((ends, ends + away))) + (0, top)
+    pa, pb, qa, qb = [tuple(int(v) for v in point) for point in np.round(pixels)]
     for start, end in ((pa, qa), (pb, qb)):
         cv2.line(panel, start, end, DIM, 1, cv2.LINE_AA)
     cv2.line(panel, qa, qb, WHITE, 1, cv2.LINE_AA)
@@ -803,10 +818,10 @@ def _dimension(panel, view, a, b, away, words):
 
 # (layer, title, footnote, column, drawing)
 _VIEWS = (
-    ("skeleton3d", "3D BODY", "DEPTH ESTIMATED FROM ONE CAMERA", 0, _body3d),
-    ("mannequin", "MEASURED BODY", "SIZES MEASURED / POSE AND DEPTH ESTIMATED", 0, _mannequin),
-    ("face3d", "3D FACE", "468 POINTS / DEPTH ESTIMATED", 1, _face3d),
-    ("hands3d", "3D HANDS", "21 POINTS A HAND / DEPTH ESTIMATED", 1, _hands3d),
+    ("skeleton3d", "3D BODY", "TEMPLATE POSED BY YOUR JOINTS / DEPTH ESTIMATED", 0, _body3d),
+    ("mannequin", "MEASURED BODY", "TEMPLATE AT YOUR MEASURED SIZES", 0, _mannequin),
+    ("face3d", "3D FACE", "YOUR FACE MESH / 468 POINTS / DEPTH ESTIMATED", 1, _face3d),
+    ("hands3d", "3D HANDS", "TEMPLATE POSED BY 21 POINTS A HAND", 1, _hands3d),
 )
 
 

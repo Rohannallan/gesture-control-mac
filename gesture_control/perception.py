@@ -21,7 +21,7 @@ from gesture_control.signals import (
 
 # Indices into MediaPipe's 21 hand landmarks.
 WRIST, THUMB_TIP, INDEX_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP = 0, 4, 5, 8, 9, 12
-RING_MCP, PINKY_MCP = 13, 17
+PINKY_MCP = 17
 HAND_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8),
     (5, 9), (9, 10), (10, 11), (11, 12), (9, 13), (13, 14), (14, 15),

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from gesture_control.face_id import Person
-from gesture_control import hud3d
+from gesture_control import body_template, gpu3d
 from gesture_control.hud import HEIGHT, MENU_S, TAB, Hud, HudFacts
 from gesture_control.layers import LAYERS, PRESETS, Layers
 from gesture_control.signals import Landmark
@@ -198,41 +198,60 @@ class ThreeDViews(unittest.TestCase):
         self.assertTrue((drawn[:, 0] < np.array(moved)[:, 0] * 960).all())  # half way, not all the way
 
 
-class Renderer(unittest.TestCase):
-    def test_the_body_cloud_comes_forward_of_its_bones(self):
-        flat = {name: (x, y) for name, x, y, _ in BODY}
-        solid = {name: (x, y, z) for name, x, y, z, sure in SKELETON if sure}
-        world, bones = hud3d.skeleton(flat, solid)
-        outline = ((0.35, 0.35), (0.65, 0.35), (0.6, 0.85), (0.4, 0.85))
-        cloud = hud3d.body_cloud(outline, flat, world, bones, (960, 720))
-        self.assertGreater(len(cloud), 500)
-        self.assertTrue((cloud[:, 2] <= 1e-9).all())  # the bones are at z 0; the surface is nearer the camera
-        self.assertIsNone(hud3d.body_cloud(None, flat, world, bones, (960, 720)))
+class Template(unittest.TestCase):
+    def setUp(self):
+        self.template = body_template.template()
+        self.rest = {name: point for name, point in self.template.rest.items() if not name.endswith("hand_end")}
 
-    def test_the_skeleton_is_turned_to_the_mirrored_picture(self):
-        flat = {name: (x, y) for name, x, y, _ in BODY}
-        solid = {name: (x, y, z) for name, x, y, z, sure in SKELETON if sure}
-        world, _ = hud3d.skeleton(flat, solid)
-        self.assertLess(world["left_shoulder"][0], world["right_shoulder"][0])  # left on the left, as pictured
-        self.assertEqual(solid["left_shoulder"][0], 0.18)  # the reading itself is untouched
-        self.assertIsNone(hud3d.skeleton({}, solid))
+    def test_the_rest_pose_leaves_the_template_where_it_is(self):
+        transforms, seen = body_template.pose_body(self.rest)
+        vertices, _, _, bones, weights = self.template.body
+        self.assertTrue(np.allclose(body_template.skin(vertices, bones, weights, transforms), vertices, atol=1e-6))
+        self.assertTrue(seen[1:].sum() >= 12)  # every limb seen; the head needs a nose
 
-    def test_the_face_surface_is_for_drawing_and_never_recorded(self):
-        from dataclasses import fields
-        from gesture_control.perception import FACE_TRIANGLES
-        from gesture_control.signals import HeadObservation
-        self.assertGreater(len(FACE_TRIANGLES), 800)
-        self.assertLess(max(max(t) for t in FACE_TRIANGLES), 478)
-        # The recorder writes every field of a HeadObservation; the full surface is not one of them.
-        self.assertNotIn("surface", {field.name for field in fields(HeadObservation)})
+    def test_it_is_scaled_by_the_shoulders_and_needs_them(self):
+        bigger = {name: point * 1.2 for name, point in self.rest.items()}
+        transforms, _ = body_template.pose_body(bigger)
+        self.assertAlmostEqual(np.linalg.det(transforms[0][:3, :3]) ** (1 / 3), 1.2, places=3)
+        self.assertIsNone(body_template.pose_body({k: v for k, v in self.rest.items() if k != "left_shoulder"}))
 
-    def test_shading_stays_in_the_panel(self):
-        panel = np.zeros((200, 200, 3), np.uint8)
-        view = hud3d.View((200, 200), 0.3, (0, 0, 0), 300, distance=1.0)
-        hud3d.shade(panel, view, *hud3d.ellipsoid((0, 0, 0), (0.2, 0.25, 0.2)), (232, 214, 80))
-        lit = panel.any(axis=2)
-        self.assertTrue(lit[100, 100])
-        self.assertFalse(lit[0].any() or lit[-1].any())
+    def test_a_limb_the_model_did_not_see_follows_its_parent_and_is_marked_unseen(self):
+        without = {name: point for name, point in self.rest.items() if name not in ("left_knee", "left_ankle")}
+        transforms, seen = body_template.pose_body(without)
+        thigh = body_template.BODY_SEGMENTS.index("thigh_l")
+        self.assertEqual(seen[thigh], 0.0)
+        self.assertTrue(np.allclose(transforms[thigh][:3, :3], transforms[0][:3, :3]))
+
+    def test_a_bent_elbow_turns_the_forearm(self):
+        bent = dict(self.rest)
+        bent["left_wrist"] = bent["left_elbow"] + np.array((0.0, -0.25, 0.0))  # the forearm raised
+        transforms, _ = body_template.pose_body(bent)
+        forearm = transforms[body_template.BODY_SEGMENTS.index("forearm_l")]
+        moved = forearm[:3, :3] @ self.rest["left_wrist"] + forearm[:3, 3]
+        self.assertLess(np.linalg.norm(moved - bent["left_wrist"]), 0.2 * 0.25 + 1e-6)
+
+    def test_the_hand_fits_its_own_points_and_its_mirror_image(self):
+        for rest in (self.template.hand_rest, body_template.mirrored(self.template.hand_rest)):
+            transforms = body_template.pose_hand(rest, rest)
+            self.assertTrue(np.allclose(transforms[:, :3, :3], np.eye(3), atol=1e-6))
+
+    def test_the_template_is_cc0_and_has_a_whole_body(self):
+        with np.load(body_template.TEMPLATE) as data:
+            self.assertIn("CC0", str(data["licence"]))
+        vertices = self.template.body[0]
+        self.assertGreater(np.ptp(vertices[:, 1]), 1.5)  # head to foot, in metres
+
+
+class Gpu(unittest.TestCase):
+    def test_a_mesh_is_drawn_in_the_middle_and_placed_where_it_is_drawn(self):
+        vertices, edges, triangles = body_template.template().body[:3]
+        gpu = gpu3d.renderer()
+        picture = gpu.draw((200, 300), [(vertices, edges, triangles, (232, 214, 80), 1.0, None)], 0.0)
+        self.assertEqual(picture.shape, (300, 200, 3))
+        self.assertGreater(int(picture[150, 100].max()), 0)
+        self.assertEqual(int(picture[:6].max()), 0)  # fitted inside, with room
+        middle = gpu.place(np.array(((vertices.min(axis=0) + vertices.max(axis=0)) / 2,)))[0]
+        self.assertLess(np.linalg.norm(middle - (100, 150)), 3)
 
 
 class InTheApp(unittest.TestCase):
