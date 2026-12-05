@@ -20,3 +20,7 @@ models/*.tflite
 
 # The owner's theme songs (theme.py). Their own MP3s: never committed.
 /Theme songs/
+
+# Kept on the Mac only (owner, 6 December 2026): UI reference images and medical reports.
+UI /
+recordings/medical-*-report.md
