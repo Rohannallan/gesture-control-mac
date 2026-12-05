@@ -13,8 +13,10 @@ import numpy as np
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
-from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE
-from gesture_control.signals import BodyJoint, BodyObservation, HeadObservation, Landmark, to_ns
+from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE, OBJECT_MIN_SCORE
+from gesture_control.signals import (
+    BodyJoint, BodyObservation, HeadObservation, Landmark, ObjectSighting, ObjectsObservation, to_ns,
+)
 
 
 # Indices into MediaPipe's 21 hand landmarks.
@@ -220,6 +222,35 @@ class PoseLandmarker:
 
     def close(self):
         self._landmarker.close()
+
+
+class ObjectDetector:
+    """MediaPipe Object Detector: people and everyday things in view (medical F3)."""
+
+    def __init__(self, model_path):
+        self._detector = vision.ObjectDetector.create_from_options(vision.ObjectDetectorOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            running_mode=vision.RunningMode.VIDEO,
+            score_threshold=OBJECT_MIN_SCORE,
+        ))
+        self._last_ms = 0
+
+    def detect(self, frame_bgr, stamp):
+        """What is in a BGR frame captured at `stamp` seconds; an empty tuple when nothing is."""
+        self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        result = self._detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
+        height, width = frame_bgr.shape[:2]
+        seen = []
+        for detection in result.detections:
+            best, box = detection.categories[0], detection.bounding_box
+            seen.append(ObjectSighting(best.category_name, round(float(best.score), 3),
+                                       round(box.origin_x / width, 4), round(box.origin_y / height, 4),
+                                       round(box.width / width, 4), round(box.height / height, 4)))
+        return ObjectsObservation(to_ns(stamp), tuple(seen))
+
+    def close(self):
+        self._detector.close()
 
 
 def _outline(mask):

@@ -1,8 +1,8 @@
-"""Body tracking beside the control loop, never in it.
+"""Slower models beside the control loop, never in it: the pose model, and the object detector.
 
-The pose model runs on its own thread, on the newest frame it is offered. The camera loop
-offers a frame and reads the latest result; neither call waits. A slow or failed pose model
-does not move the cursor and does not stop the hands.
+Each runs on its own thread, on the newest frame it is offered, at most once per interval. The
+camera loop offers a frame and reads the latest result; neither call waits. A slow or failed
+model does not move the cursor and does not stop the hands.
 """
 
 import threading
@@ -11,21 +11,23 @@ import time
 from gesture_control.config import BODY_INTERVAL_S
 
 
-class LatestBody:
-    def __init__(self, landmarker):
+class LatestModel:
+    def __init__(self, landmarker, interval=BODY_INTERVAL_S, name="body"):
+        """`landmarker.detect(frame, stamp)` gives an observation; it runs at most every `interval` s."""
         self.error = None
+        self._interval = interval
         self._landmarker = landmarker
         self._cond = threading.Condition()
         self._job = None
         self._offered_stamp = float("-inf")
         self._result = (None, None)
         self._running = True
-        self._thread = threading.Thread(target=self._loop, name="body", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name=name, daemon=True)
         self._thread.start()
 
     def offer(self, frame, stamp):
         """Hand over a camera frame taken at `stamp` seconds. Returns at once."""
-        if self.error is not None or stamp - self._offered_stamp < BODY_INTERVAL_S:
+        if self.error is not None or stamp - self._offered_stamp < self._interval:
             return
         self._offered_stamp = stamp
         with self._cond:
@@ -33,7 +35,7 @@ class LatestBody:
             self._cond.notify()
 
     def latest(self):
-        """(the newest BodyObservation, the milliseconds it took), or (None, None) before the first."""
+        """(the newest observation, the milliseconds it took), or (None, None) before the first."""
         return self._result
 
     def close(self):
@@ -53,7 +55,7 @@ class LatestBody:
             started = time.perf_counter()
             try:
                 observation = self._landmarker.detect(frame, stamp)
-            except Exception as error:  # a pose-model failure ends body tracking, not the session
+            except Exception as error:  # a model failure ends this model's tracking, not the session
                 self.error = error
                 self._result = (None, None)
                 return

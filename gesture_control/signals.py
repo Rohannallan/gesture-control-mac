@@ -109,6 +109,25 @@ class BodyObservation:
 
 
 @dataclass(frozen=True)
+class ObjectSighting:
+    """One thing the object detector saw: its name (one of the model's 80 everyday kinds), its
+    score, 0 to 1, and its box, normalized to the frame."""
+
+    name: str
+    score: float
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True)
+class ObjectsObservation:
+    source_timestamp_ns: int
+    objects: tuple[ObjectSighting, ...]
+
+
+@dataclass(frozen=True)
 class RawSignalFrame:
     schema_version: int
     camera: CameraFrameMeta
@@ -119,6 +138,8 @@ class RawSignalFrame:
     head_inference_ms: Optional[float]
     # Absent from recordings made before the body model ran beside the hands.
     body: Optional[BodyObservation] = None
+    # Absent from recordings made before the object detector (medical F3).
+    objects: Optional["ObjectsObservation"] = None
 
 
 # --- Level 2: derived -------------------------------------------------------------------

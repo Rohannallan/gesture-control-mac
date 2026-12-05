@@ -172,6 +172,11 @@ PROFILE_MAX_COUNT = 20000
 # measurements, in shoulder-widths where they can be; the two in frame units depend on where
 # the camera sits (phase C). A posture is named once it has held POSTURE_HOLD_S.
 POSTURE_HOLD_S = 1.0
+# The object detector (medical F3): people and things in view, on its own thread, about twice a
+# second (20 ms a frame on the owner's Mac). A detection scoring below OBJECT_MIN_SCORE is not
+# recorded: MediaPipe's own example level, not yet checked on recordings.
+OBJECTS_INTERVAL_S = 0.5
+OBJECT_MIN_SCORE = 0.3
 # Keeping a name while the face is hidden (body continuity). The body seen with the face is
 # followed until both shoulders have been out of view for more than CONTINUITY_GAP_S. In the
 # owner's takes the pose model lost the shoulders for at most 0.1 s while sitting, up to 2.07 s

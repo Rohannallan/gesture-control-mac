@@ -38,7 +38,7 @@ import cv2
 
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
-from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S
+from gesture_control.config import CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, mode as gesture_mode, status_lines
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
@@ -47,7 +47,7 @@ from gesture_control.derive import body_signals
 from gesture_control.face_signs import describe as describe_face
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
-from gesture_control.body import LatestBody
+from gesture_control.body import LatestModel
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.hud import Hud, HudFacts, finite
@@ -56,7 +56,8 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker, PoseLandmarker
+from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker
+from gesture_control.surroundings import describe as describe_surroundings, surroundings
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
@@ -77,7 +78,8 @@ from gesture_control.vertical import CURSOR_STILL, WATCHING, Vertical, parse_ver
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
-POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker_heavy.task"  # the most accurate of the three (B1)
+POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker_heavy.task"
+OBJECT_MODEL_PATH = ROOT / "models" / "efficientdet_lite2.tflite"  # the most accurate of the three (B1)
 FACE_DETECTOR_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 FACE_RECOGNIZER_PATH = ROOT / "models" / "face_recognition_sface_2021dec.onnx"
 RECORDINGS_DIR = ROOT / "recordings"
@@ -492,10 +494,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         print(f"Head tracking is off: no model file at {FACE_MODEL_PATH}. See README.md (Setup). Hands work without it.")
     body_tracker = None
     if POSE_MODEL_PATH.exists():
-        body_tracker = LatestBody(PoseLandmarker(POSE_MODEL_PATH))
+        body_tracker = LatestModel(PoseLandmarker(POSE_MODEL_PATH))
         models["pose_landmarker"] = POSE_MODEL_PATH
     else:
         print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
+    objects_tracker = None
+    if OBJECT_MODEL_PATH.exists():
+        objects_tracker = LatestModel(ObjectDetector(OBJECT_MODEL_PATH), OBJECTS_INTERVAL_S, "objects")
+        models["object_detector"] = OBJECT_MODEL_PATH
+    else:
+        print(f"The surroundings are off: no model file at {OBJECT_MODEL_PATH}. See README.md (Setup).")
     face_identity = None
     if FACE_DETECTOR_PATH.exists() and FACE_RECOGNIZER_PATH.exists():
         face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
@@ -848,6 +856,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         if body_tracker and vertical is not Vertical.CONTROL:
             body_tracker.offer(frame, stamp)
+        if objects_tracker and vertical is not Vertical.CONTROL:
+            objects_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
         now = last_frame_t = time.perf_counter()
@@ -860,8 +870,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                  brightness=brightness, contrast=contrast)
         head_seen, head_ms = head.latest() if head else (None, None)
         body_seen = body_tracker.latest()[0] if body_tracker else None
+        objects_seen = objects_tracker.latest()[0] if objects_tracker and vertical is not Vertical.CONTROL else None
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
-                             metrics.infer_ms[-1], head_ms, body_seen)
+                             metrics.infer_ms[-1], head_ms, body_seen, objects_seen)
         if transforms is not None:
             transform_token = transforms.target() if pipeline.two_hand and pipeline.control else None
             transform_ready = transforms.ready(transform_token)
@@ -974,6 +985,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append("Lab alerts are simulated. Nothing is sent.")
                 lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
                 lines.append(describe_face(medical.face))
+                lines.append(describe_surroundings(surroundings(raw)))
                 lines.append(f"Light: brightness {raw.camera.brightness:.2f}, contrast {raw.camera.contrast:.2f}")
                 if named is not None and profiles is not None:
                     lines.append(describe_profile(named, profiles.profile(named)))
@@ -1163,6 +1175,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             save_profiles()
         if face_identity is not None:
             face_identity.close()
+        if objects_tracker:
+            objects_tracker.close()
+            if objects_tracker.error:
+                print(f"The object detector stopped early: {objects_tracker.error!r}")
         if body_tracker:
             body_tracker.close()
             if body_tracker.error:
