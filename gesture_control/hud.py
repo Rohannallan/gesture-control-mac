@@ -79,6 +79,7 @@ class HudFacts:
     face3d: Optional[tuple] = None  # the face model's 478 points (x, y, z): x, y fractions of the picture, z in widths
     hands3d: tuple = ()  # (track_id, ((x, y, z), ...)): each hand's 21 points in metres about its centre
     mannequin: Optional[tuple] = None  # (field, value) of the named person's measured body profile
+    depth3d: Optional[object] = None  # depth.Depth: the picture's relative nearness, for the 3D scan
 
 
 def reading(value, pattern):
@@ -252,7 +253,7 @@ class Hud:
         for column in (0, 1):
             mine = [view for view in on if view[3] == column]
             top, room = 96, h - 70 - 96
-            tall = min(room, 430) if len(mine) == 1 else (room - 8) // 2
+            tall = min(room, 430) if len(mine) == 1 else (room - 8 * (len(mine) - 1)) // max(len(mine), 1)
             x = 20 if column == 0 else w - 20 - _PANEL_W
             for _, label, footnote, _, draw in mine:
                 region = canvas[top:top + tall, x:x + _PANEL_W]
@@ -703,6 +704,66 @@ def _body3d(hud, panel, facts, turn, accent, ink, hands, size):
     _scene(panel, [_floor(feet, 0.45 * np.linalg.norm(torso[:3, 0])), body], turn, focus=frame)
 
 
+_SCAN = 96  # the scan's grid, points a side
+_SCAN_NEAR = 0.55  # metres: where the nearest part of the person is put
+_SCAN_RELIEF = 0.3  # metres from the person's nearest part to their farthest. The model's nearness
+# has no unit: this only shows its order, at about a seated person's depth.
+_SCAN_JUMP = 0.035  # metres between neighbours beyond which they are not joined: an edge in depth
+_SCAN_FOCAL = 0.9  # the camera's focal length in picture widths (about 58 degrees across)
+_SCAN_CELLS = np.arange(_SCAN * _SCAN).reshape(_SCAN, _SCAN)
+_SCAN_EDGES = np.concatenate((np.stack((_SCAN_CELLS[:, :-1], _SCAN_CELLS[:, 1:]), -1).reshape(-1, 2),
+                              np.stack((_SCAN_CELLS[:-1], _SCAN_CELLS[1:]), -1).reshape(-1, 2)))
+_SCAN_TRIANGLES = np.concatenate((
+    np.stack((_SCAN_CELLS[:-1, :-1], _SCAN_CELLS[:-1, 1:], _SCAN_CELLS[1:, :-1]), -1).reshape(-1, 3),
+    np.stack((_SCAN_CELLS[:-1, 1:], _SCAN_CELLS[1:, 1:], _SCAN_CELLS[1:, :-1]), -1).reshape(-1, 3)))
+
+
+def _scan(depth, outline, colour):
+    """The person in the camera picture as a surface in depth: a mesh, and the points on the person;
+    None without enough of them. Only the side the camera sees: what it cannot see is not made up."""
+    rows, cols = depth.nearness.shape
+    mask = np.zeros((rows, cols), np.uint8)
+    cv2.fillPoly(mask, [np.array([(x * cols, y * rows) for x, y in outline], np.int32)], 1)
+    mask = cv2.erode(mask, np.ones((5, 5), np.uint8))  # the outline is drawn loosely round the person
+    ys, xs = np.nonzero(mask)
+    if len(xs) < 200:
+        return None
+    half = max(np.ptp(xs), np.ptp(ys)) / 2 + 1  # a square around the person, so the grid is one size
+    u, v = np.meshgrid(np.linspace(-half, half, _SCAN) + (xs.min() + xs.max()) / 2,
+                       np.linspace(-half, half, _SCAN) + (ys.min() + ys.max()) / 2)
+    u, v = u.astype(np.float32), v.astype(np.float32)
+
+    def sample(picture, border=cv2.BORDER_REPLICATE):
+        return cv2.remap(picture.astype(np.float32), u, v, cv2.INTER_LINEAR, borderMode=border)
+
+    inside = sample(mask, cv2.BORDER_CONSTANT) > 0.5  # nothing beyond the picture's edge
+    near, grey = sample(depth.nearness), sample(depth.grey)
+    low, high = np.percentile(near[inside], (5, 98))
+    inside &= near >= low  # behind the person, though inside the outline: the room
+    z = _SCAN_NEAR + _SCAN_RELIEF * (1 - np.clip((near - low) / max(high - low, 1e-6), 0, 1))
+    focal = _SCAN_FOCAL * cols
+    vertices = np.stack(((u - cols / 2) / focal * z, (v - rows / 2) / focal * z, z), -1).reshape(-1, 3)
+    flat_in, flat_z = inside.ravel(), z.ravel()
+    joined = flat_in[_SCAN_EDGES].all(axis=1) & (np.ptp(flat_z[_SCAN_EDGES], axis=1) < _SCAN_JUMP)
+    filled = flat_in[_SCAN_TRIANGLES].all(axis=1) & (np.ptp(flat_z[_SCAN_TRIANGLES], axis=1) < _SCAN_JUMP)
+    dark, light = np.percentile(grey[inside], (2, 98))
+    shade = 0.35 + 1.6 * np.clip((grey.ravel() - dark) / max(light - dark, 1.0), 0, 1)  # the picture's light
+    return ((vertices, np.where(joined[:, None], _SCAN_EDGES, 0), np.where(filled[:, None], _SCAN_TRIANGLES, 0),
+             colour, 1.2, shade), vertices[flat_in])
+
+
+def _scan3d(hud, panel, facts, turn, accent, ink, hands, size):
+    if facts.depth3d is None:
+        _absent(panel, "NO DEPTH YET")
+        return
+    made = _scan(facts.depth3d, facts.outline, accent) if facts.outline else None
+    if made is None:
+        _absent(panel, "NO BODY IN VIEW")
+        return
+    mesh, person = made
+    _scene(panel, [mesh], turn * 0.7, focus=person)  # one side only: a smaller swing keeps it facing you
+
+
 def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
     if not facts.face3d:
         _absent(panel, "NO FACE IN VIEW")
@@ -827,6 +888,7 @@ def _dimension(panel, gpu, a, b, away, words, top=30):
 
 # (layer, title, footnote, column, drawing)
 _VIEWS = (
+    ("depth3d", "3D SCAN", "YOUR CAMERA PICTURE IN DEPTH / RELATIVE, ONE SIDE", 0, _scan3d),
     ("skeleton3d", "3D BODY", "TEMPLATE POSED BY YOUR JOINTS / DEPTH ESTIMATED", 0, _body3d),
     ("mannequin", "MEASURED BODY", "TEMPLATE AT YOUR MEASURED SIZES", 0, _mannequin),
     ("face3d", "3D FACE", "YOUR FACE MESH / 468 POINTS / DEPTH ESTIMATED", 1, _face3d),

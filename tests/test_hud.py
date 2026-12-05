@@ -7,6 +7,8 @@ import numpy as np
 
 from gesture_control.face_id import Person
 from gesture_control import body_template, gpu3d
+from gesture_control import hud as hud_module
+from gesture_control.depth import Depth
 from gesture_control.hud import HEIGHT, MENU_S, TAB, Hud, HudFacts
 from gesture_control.layers import LAYERS, PRESETS, Layers
 from gesture_control.signals import Landmark
@@ -148,6 +150,18 @@ def _hand(track_id):
     return (image, state, True), (track_id, world)
 
 
+def _depth():
+    """A picture 196 x 350 whose middle is nearer than its sides, as the depth model gives one."""
+    across = np.linspace(-1, 1, 350)
+    nearness = np.tile(1 - np.abs(across), (196, 1)).astype(np.float32)
+    grey = np.tile(np.linspace(40, 220, 196)[:, None], (1, 350)).astype(np.uint8)
+    return Depth(0, nearness, grey)
+
+
+DEPTH = _depth()
+OUTLINE = ((0.3, 0.0), (0.7, 0.0), (0.8, 1.0), (0.2, 1.0))  # a person reaching past the top of the picture
+
+
 class ThreeDViews(unittest.TestCase):
     # On the 640 x 480 test picture the HUD is 960 x 720: the body views sit left, the face and hands right.
     LEFT, RIGHT = (slice(96, HEIGHT - 70), slice(20, 350)), (slice(96, HEIGHT - 70), slice(610, 940))
@@ -162,7 +176,8 @@ class ThreeDViews(unittest.TestCase):
         for name, column, facts in (("skeleton3d", self.LEFT, dict(skeleton3d=SKELETON, body=BODY)),
                                     ("mannequin", self.LEFT, dict(mannequin=SIZES)),
                                     ("face3d", self.RIGHT, dict(face3d=SURFACE)),
-                                    ("hands3d", self.RIGHT, dict(hands3d=(world,)))):
+                                    ("hands3d", self.RIGHT, dict(hands3d=(world,))),
+                                    ("depth3d", self.LEFT, dict(depth3d=DEPTH, outline=OUTLINE))):
             with self.subTest(name):
                 hands = [drawn] if name == "hands3d" else []
                 off = self.render((), hands, **facts)
@@ -178,6 +193,20 @@ class ThreeDViews(unittest.TestCase):
         # Hand points of a hand not in the picture are not drawn.
         _, world = _hand("gone")
         self.assertTrue(np.array_equal(self.render({"hands3d"}, hands3d=(world,)), self.render({"hands3d"})))
+
+    def test_the_scan_keeps_to_the_person_and_the_picture(self):
+        mesh, person = hud_module._scan(DEPTH, OUTLINE, (255, 255, 0))
+        vertices, edges, triangles = mesh[:3]
+        rows, cols = DEPTH.nearness.shape
+        # The outline runs off the top of the picture: nothing is made above it.
+        top = (person[:, 1] / person[:, 2]) * hud_module._SCAN_FOCAL * cols + rows / 2
+        self.assertGreaterEqual(top.min(), -1.0)
+        # The nearer middle of the person comes out in front of the rest.
+        middle = np.abs(person[:, 0]) < 0.02
+        self.assertLess(person[middle, 2].mean(), person[~middle, 2].mean())
+        # Edges and triangles not on the person are left as gaps, which draw nothing.
+        self.assertTrue((edges[:, 0] == edges[:, 1]).any() and (edges[:, 0] != edges[:, 1]).any())
+        self.assertIsNone(hud_module._scan(DEPTH, ((0.5, 0.5), (0.51, 0.5), (0.5, 0.51)), (255, 255, 0)))
 
     def test_the_views_turn_with_time(self):
         clock = Clock()

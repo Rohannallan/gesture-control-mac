@@ -11,18 +11,18 @@ A request travels as a short argument: "show:face", "hide:hands", "preset:minima
 import threading
 
 LAYERS = ("hands", "face", "profile", "body", "network", "telemetry", "chrome", "surveillance", "particles", "ascii",
-          "skeleton3d", "face3d", "hands3d", "mannequin")
+          "skeleton3d", "face3d", "hands3d", "mannequin", "depth3d")
 PRESETS = (
     ("standard", frozenset({"hands", "face", "profile"})),
     ("minimal", frozenset({"hands"})),
     ("demo", frozenset({"hands", "face", "profile", "body", "network", "chrome"})),
     ("scan", frozenset({"face", "profile", "body", "telemetry", "chrome", "surveillance"})),
     ("hologram", frozenset({"particles", "hands", "network", "chrome"})),
-    ("model", frozenset({"hands", "face", "skeleton3d", "face3d", "hands3d", "mannequin", "chrome"})),
+    ("model", frozenset({"hands", "face", "depth3d", "face3d", "hands3d", "mannequin", "chrome"})),
     ("clear", frozenset()),
 )
 # Layers drawn from the pose model. While one shows, the body is tracked in gesture control too.
-BODY_LAYERS = frozenset({"body", "particles", "ascii", "skeleton3d"})
+BODY_LAYERS = frozenset({"body", "particles", "ascii", "skeleton3d", "depth3d"})  # the scan: the pose's outline
 
 # What he may call each layer. Names are matched whole, after "the", "my" and "me" are dropped.
 NAMES = {
@@ -43,6 +43,8 @@ NAMES = {
     + ("skeleton in 3d", "body in 3d", "skeleton in three d", "body in three d", "3d", "three d"),
     "face3d": ("3d face", "three d face", "face in 3d", "face in three d"),
     "hands3d": ("3d hands", "three d hands", "hands in 3d", "hands in three d", "3d hand", "three d hand"),
+    "depth3d": ("3d scan", "three d scan", "3d you", "three d you", "depth", "depth scan", "3d version",
+                "three d version"),
     "mannequin": ("mannequin", "body shape", "3d shape", "three d shape", "my shape", "measured body"),
 }
 _SHOW = ("show", "display", "turn on", "enable", "bring up", "put up", "switch on")
@@ -103,7 +105,7 @@ def label_request(label):
     return f"{verb.lower()}:{target.lower()}"
 
 
-_TITLES = {"skeleton3d": "3D skeleton", "face3d": "3D face", "hands3d": "3D hands"}
+_TITLES = {"skeleton3d": "3D skeleton", "face3d": "3D face", "hands3d": "3D hands", "depth3d": "3D scan"}
 
 
 def title(name):

@@ -34,6 +34,8 @@ class Words(unittest.TestCase):
             ("hide the 3d hands", "hide:hands3d"),
             ("turn on the mannequin", "show:mannequin"),
             ("model view", "preset:model"),
+            ("show me the 3d scan", "show:depth3d"),
+            ("depth mode", "show:depth3d"),
             ("hologram mode", "preset:hologram"),
             ("surveillance mode", "show:surveillance"),
         ):

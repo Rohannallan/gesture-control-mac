@@ -5,8 +5,8 @@ panel. Display only: nothing here reads the camera or reaches the cursor. The co
 the first time a 3D view is drawn, on the thread that draws the preview, and used only there.
 
 A scene is a list of meshes: (vertices n x 3, edges m x 2, triangles k x 3, colour, brightness,
-shade), `shade` being each vertex's own brightness (n) or None for all alike. Edges and triangles
-are kept on the card by identity, so a mesh's should be arrays that live as long as it is drawn.
+shade), `shade` being each vertex's own brightness (n) or None for all alike. An edge (i, i) or a
+triangle (i, i, i) draws nothing: a mesh that changes shape keeps its size by leaving such gaps.
 Coordinates are the HUD's: x right, y down, z away from the camera.
 """
 
@@ -77,7 +77,7 @@ class Renderer:
             raise Unavailable(str(error)) from error
         self._program = self._ctx.program(vertex_shader=_VERTEX, fragment_shader=_FRAGMENT)
         self._targets = {}
-        self._meshes = {}  # (id of edges, id of triangles, vertex count) -> buffers and arrays on the card
+        self._meshes = {}  # (vertex, edge, triangle counts) -> its buffers and arrays on the card
         self._last = None  # (view, projection, size) of the last picture, for place()
 
     def draw(self, size, meshes, turn, tilt=np.radians(12), glow=0.9, focus=None):
@@ -135,28 +135,30 @@ class Renderer:
         return np.stack(((ndc[:, 0] + 1) / 2 * w, (1 - ndc[:, 1]) / 2 * h), 1)
 
     def _upload(self, vertices, edges, triangles, shade):
-        """(lines, surface or None) to render: the edges and triangles stay on the card, the vertices are rewritten."""
-        key = (id(edges), id(triangles), len(vertices))
+        """(lines, surface or None) to render, the mesh written into buffers kept for its size."""
+        key = (len(vertices), len(edges), len(triangles))
         if key not in self._meshes:
             if len(self._meshes) > 32:  # meshes no longer drawn
                 self._release()
             positions = self._ctx.buffer(reserve=len(vertices) * 12)
             shades = self._ctx.buffer(reserve=len(vertices) * 4)
             layout = [(positions, "3f", "position"), (shades, "1f", "shade")]
-            sides = self._ctx.buffer(np.asarray(edges, "i4").tobytes())
-            faces = self._ctx.buffer(np.asarray(triangles, "i4").tobytes()) if len(triangles) else None
+            sides = self._ctx.buffer(reserve=len(edges) * 8)
+            faces = self._ctx.buffer(reserve=len(triangles) * 12) if len(triangles) else None
             lines = self._ctx.vertex_array(self._program, layout, index_buffer=sides)
             surface = self._ctx.vertex_array(self._program, layout, index_buffer=faces) if faces else None
-            # The arrays are kept too: while they live, their ids cannot be another mesh's.
-            self._meshes[key] = (lines, surface, positions, shades, sides, faces, edges, triangles)
-        lines, surface, positions, shades = self._meshes[key][:4]
+            self._meshes[key] = (lines, surface, positions, shades, sides, faces)
+        lines, surface, positions, shades, sides, faces = self._meshes[key]
         positions.write(np.asarray(vertices, "f4").tobytes())
         shades.write((np.ones(len(vertices)) if shade is None else np.asarray(shade)).astype("f4").tobytes())
+        sides.write(np.asarray(edges, "i4").tobytes())
+        if faces is not None:
+            faces.write(np.asarray(triangles, "i4").tobytes())
         return lines, surface
 
     def _release(self):
         for held in self._meshes.values():
-            for thing in held[:6]:
+            for thing in held:
                 if thing is not None:
                     thing.release()
         self._meshes.clear()

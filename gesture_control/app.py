@@ -40,7 +40,7 @@ import cv2
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
 from gesture_control.config import (
-    CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+    CAMERA_GIVE_UP_S, CAMERA_STALL_S, DEPTH_INTERVAL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -53,6 +53,7 @@ from gesture_control.face_signs import describe as describe_face
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
+from gesture_control.depth import DepthEstimator
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
 from gesture_control.hud import Hud, HudFacts, reading
@@ -85,6 +86,7 @@ ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and r
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 POSE_MODEL_PATH = ROOT / "models" / "pose_landmarker_heavy.task"
+DEPTH_MODEL_PATH = ROOT / "models" / "depth_anything_v2_small.onnx"
 OBJECT_MODEL_PATH = ROOT / "models" / "efficientdet_lite2.tflite"  # the most accurate of the three (B1)
 FACE_DETECTOR_PATH = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 FACE_RECOGNIZER_PATH = ROOT / "models" / "face_recognition_sface_2021dec.onnx"
@@ -506,6 +508,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["pose_landmarker"] = POSE_MODEL_PATH
     else:
         print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
+    # The 3D scan's depth: display only, so not in `models` (the recording's list of what it read).
+    depth_tracker = LatestModel(DepthEstimator(DEPTH_MODEL_PATH), DEPTH_INTERVAL_S, "depth") \
+        if DEPTH_MODEL_PATH.exists() else None
     objects_tracker = None
     if OBJECT_MODEL_PATH.exists():
         objects_tracker = LatestModel(ObjectDetector(OBJECT_MODEL_PATH), OBJECTS_INTERVAL_S, "objects")
@@ -872,6 +877,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         if body_tracker and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
             body_tracker.offer(frame, stamp)
+        if depth_tracker and "depth3d" in layers.shown():
+            depth_tracker.offer(frame, stamp)
         if objects_tracker and vertical is not Vertical.CONTROL:
             objects_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
@@ -1086,7 +1093,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             tuple((hand.track_id, tuple((point.x, point.y, point.z) for point in hand.world_landmarks))
                   for hand in raw.hands if hand.world_landmarks) if "hands3d" in shown else (),
             tuple((field, value[0]) for field, value in profiles.profile(named).items())
-            if "mannequin" in shown and profiles is not None and named else None)
+            if "mannequin" in shown and profiles is not None and named else None,
+            _fresh_depth(raw) if "depth3d" in shown else None)
+
+    def _fresh_depth(raw):
+        """The newest depth for the 3D scan; None before the first or when over a second old."""
+        depth = depth_tracker.latest()[0] if depth_tracker else None
+        if depth is None or raw.camera.source_timestamp_ns - depth.source_timestamp_ns > 1_000_000_000:
+            return None
+        return depth
 
     def _surface(seen):
         """The face model's full surface, when it is from the same reading as the head drawn now."""
@@ -1232,6 +1247,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             objects_tracker.close()
             if objects_tracker.error:
                 print(f"The object detector stopped early: {objects_tracker.error!r}")
+        if depth_tracker:
+            depth_tracker.close()
+            if depth_tracker.error:
+                print(f"The 3D scan's depth model stopped early: {depth_tracker.error!r}")
         if body_tracker:
             body_tracker.close()
             if body_tracker.error:
