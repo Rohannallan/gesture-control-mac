@@ -5,7 +5,9 @@ conversation turn: Ruby's words reach it after the wake word, exact commands, th
 lessons and the yes/no answers have all been handled on the Mac. It is sent the
 personality, the controller state, her preferences, the last ten turns and the new
 words. The controller state includes an open incident, so she can explain it and stay with
-him: where the alert stands, what the medical layer noticed in words, and who was reached.
+him: where the alert stands, what the medical layer noticed in words, and who was reached;
+and, only while it is open, the parts of the person's health profile they agreed to share
+(owner, 5 December 2026).
 Audio, camera frames and measurements never go through it, and the medical layer and its
 alerts never wait for it.
 

@@ -40,6 +40,7 @@ class Command(Enum):
     LAB_OFF = "close the lab"
     ENROL = "remember my face"
     FORGET_FACE = "forget my face"
+    HEALTH = "update my health profile"  # opens the local form (health_profile.py) for who is named
     WHO = "who do you see"
     URGENT = "an urgent report"  # a reported acute symptom; its card travels as the argument
     COMBINED = "start combined mode"
@@ -135,6 +136,8 @@ def _phrases():
         phrases[f"{verb} my face"] = Command.ENROL
     for verb in ("forget", "delete", "remove"):
         phrases[f"{verb} my face"] = Command.FORGET_FACE
+    for verb in ("update", "change", "edit", "open", "fill in", "set up"):
+        phrases[f"{verb} my health profile"] = Command.HEALTH
     for phrase in ("who do you see", "who can you see", "who is in front of you", "who am i",
                    "do you know who i am", "do you recognise me", "do you recognize me"):
         phrases[phrase] = Command.WHO
@@ -211,7 +214,7 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
-            Command.WHO}
+            Command.WHO, Command.HEALTH}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -267,7 +270,7 @@ _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
-_CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER}
+_CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
 # "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
 _FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "

@@ -50,6 +50,7 @@ from gesture_control.derive import body_signals
 from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
 from gesture_control.face_signs import describe as describe_face
+from gesture_control.health_profile import KeychainHealth, open_form
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel
@@ -535,8 +536,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     agent = SenderAgent()
     places = NearbyPlaces()
     # Production and the lab each keep their own scene. The lab's sender cannot reach the network.
-    live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False)
-    lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True)
+    health = KeychainHealth().load
+    live_assist = SandboxAssist(agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=False, health=health)
+    lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True,
+                               health=health)
     medical = MedicalWatch()  # the signs of the person in view, while a watching vertical runs
     awake = KeepAwake()
     live_assist.observations = lab_assist.observations = medical.observations
@@ -745,7 +748,20 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     face_identity.forget(name)
                     if profiles is not None:
                         profiles.forget(name)
-                    outcome, text = "applied", f"I've forgotten your face and your body profile, {name}."
+                    KeychainHealth().forget(name)
+                    outcome, text = "applied", f"I've forgotten your face, your body profile and your health profile, {name}."
+            elif command is Command.HEALTH:
+                name = person.name if person is not None and person.state == "named" else None
+                if face_identity is None:
+                    outcome, text = "blocked", who_reply(None)
+                elif name is None:
+                    outcome, text = "blocked", ("I need to recognise you first. Health profiles are only for people "
+                                                "whose face I know: say remember my face.")
+                elif open_form(name):
+                    outcome, text = "applied", (f"I've opened your health profile in Terminal, {name}. Type your "
+                                                "answers there; they stay on this Mac.")
+                else:
+                    outcome, text = "blocked", "I couldn't open Terminal for your health profile."
             elif command in (Command.MEDICAL, Command.COMBINED, Command.LAB) or (
                     command is Command.START and vertical is not Vertical.CONTROL):
                 requested = {Command.MEDICAL: Vertical.MEDICAL, Command.COMBINED: Vertical.COMBINED,
@@ -1015,7 +1031,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if watching.card is not None:
                 card = watching.card
                 lines.append(f"URGENT: {card.title}")
-                lines.extend(f"  {number}. {step}" for number, step in enumerate(card.steps, 1))
+                lines.extend(f"  {number}. {step}" for number, step in enumerate(watching.steps, 1))
                 lines.append(f"  Source: {card.source} ({card.revised}). {REVIEW}")
             fresh = raw.head if raw.head is not None and raw.head.valid and result.derived.head is not None else None
             seen_body = raw.body if raw.body is not None and raw.body.valid else None

@@ -18,7 +18,8 @@ added after it in `gesture_control/openai_ruby.py`, so editing the personality c
 them. She can propose MEDICAL, COMBINED and WATCH (“keep an eye on me”) as well as the gesture
 controls; the controller resolves WATCH to the medical layer when nothing is running and to
 combined mode during gesture control. During an incident the controller state carries its
-phase, what she noticed and who was reached, so she can explain it and guide him.
+phase, what she noticed and who was reached, so she can explain it and guide him, and the parts
+of the person's health profile they agreed to share (only while the incident is open).
 
 To keep memory free on a 16 GB Mac, Whisper (about 2.3 GB) closes after a minute in which no
 one spoke and reloads for the next sentence, which adds about 2 to 3 s to that sentence.

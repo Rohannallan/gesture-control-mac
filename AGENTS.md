@@ -135,7 +135,9 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   OpenAI (`gesture_control/openai_ruby.py`), as text, with `store: false`. Audio stays on the
   Mac. A turn carries the controller state, which includes an open incident in words: its
   phase, what Ruby noticed and who was reached (owner, 4 December 2026), so she can explain it
-  and stay with him. No measurements, landmarks or frames. Gesture control, the medical layer,
+  and stay with him. While an incident is open it also carries the parts of that person's health
+  profile they agreed to share in alerts, and whether the waits are shorter (owner, 5 December
+  2026); never between incidents. No measurements, landmarks or frames. Gesture control, the medical layer,
   emergency alerts, the wake word and exact commands never wait for OpenAI, and keep working
   without a connection.
 

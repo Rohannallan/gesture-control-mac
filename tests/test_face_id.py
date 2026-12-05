@@ -411,7 +411,9 @@ class Phrases(unittest.TestCase):
         for text, expected in (("Ruby, remember my face", Command.ENROL),
                                ("Ruby, forget my face", Command.FORGET_FACE),
                                ("Ruby, who do you see?", Command.WHO),
-                               ("Ruby, do you recognise me", Command.WHO)):
+                               ("Ruby, do you recognise me", Command.WHO),
+                               ("Ruby, update my health profile", Command.HEALTH),
+                               ("Ruby, fill in my health profile", Command.HEALTH)):
             with self.subTest(text=text):
                 self.assertIs(parser.accept({"text": text}, 1), expected)
         request = CommandRequest(Command.ENROL, 4, None, "Asha")

@@ -11,8 +11,9 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
-from gesture_control.config import CHECKIN_ANNOUNCE_S, CHECKIN_REASK_S, CHECKIN_SEND_S, PROMOTED_RULES
+from gesture_control.config import PROMOTED_RULES
 from gesture_control.places import distance_text
+from gesture_control.risk import USUAL, advice, reasons, timings
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
 # Lab performances, not medical thresholds. Pitch is degrees, negative toward the chest.
@@ -100,13 +101,14 @@ def _contact_lists(data):
 
 
 def practice_message(name, noticed=None, *, position=None, pin=None, contacts=None,
-                     hospital=None, hospital_map=None, lab=False, person=None, headline=None):
+                     hospital=None, hospital_map=None, lab=False, person=None, headline=None, health=()):
     """The note sent to emergency contacts. The baseline shape, with gaps left blank.
 
     `noticed` is what Ruby saw or heard, in ordinary words. The sender does not add it.
     The note claims nothing Ruby did not observe: not that the person cannot respond, not a cause.
     `name` is the owner, whose assistant Ruby is. `person` is who may need help when that is not
-    the owner: a name face recognition confirmed, or "" for someone it could not name.
+    the owner: a name face recognition confirmed, or "" for someone it could not name. `health` is
+    the lines of their health profile they agreed to share (HealthProfile.lines), as they gave them.
     """
     owner = name or "Rohan"
     who = person or owner
@@ -124,6 +126,7 @@ def practice_message(name, noticed=None, *, position=None, pin=None, contacts=No
         "",
         f"{headline or _headline(owner, person)} may need help.",
         f"What happened: {detected}",
+        *(["", f"About {who} (as they told Ruby):", *health] if health else []),
         "",
         _location_line(who, position, pin),
         call,
@@ -205,8 +208,10 @@ class SandboxAssist:
     requests and reports, and on the pose rules and signs the owner promoted (PROMOTED_RULES).
     """
 
-    def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True):
+    def __init__(self, sender, log_dir, contacts_path, places=None, *, lab=True, health=None):
+        """`health`: a name -> HealthProfile or None (health_profile.KeychainHealth().load)."""
         self.lab = lab
+        self._health = health
         self._who = None  # who the incident is about (face_id.Person); None while face recognition is off
         self._sender = sender
         self._log_dir = Path(log_dir)
@@ -241,6 +246,8 @@ class SandboxAssist:
         self._stage = 0  # 0 asked, 1 asked again, 2 said the alert is coming
         self._card = None  # the guidance card of a reported symptom (cards.py), while it applies
         self._about_other = False  # the report was about someone other than the speaker
+        self._profile = None  # the health profile of who the incident is about, read when it opens
+        self._timings = USUAL  # (ask again, say the alert is coming, send): risk.timings
 
     @property
     def card(self):
@@ -260,6 +267,7 @@ class SandboxAssist:
         self.phase = "urgent"
         self.drill = "report"
         self._asked_at, self._stage = now, 0
+        self._read_profile(card)
         self._places.start()
         self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
         return [self._say("I can message your emergency contacts. Say send the alert.")]
@@ -308,7 +316,32 @@ class SandboxAssist:
                     "noticed": noticed, "person": self._subject()}
         if self._reached:
             incident["reached"] = list(self._reached)
+        if self._shared():  # the owner agreed, 5 December 2026: only while an incident is open
+            incident["health"] = self._shared()
+        if self._timings != USUAL:
+            incident["waits"] = "shorter: higher risk"
         return incident
+
+    @property
+    def steps(self):
+        """The card's steps, then any the person's profile adds (risk.advice). Empty without a card."""
+        card = self.card
+        return [*card.steps, *advice(self._profile, card)] if card is not None else []
+
+    def _read_profile(self, noticed):
+        """Read the health profile of who this is about, once it is sure, and set the waits from it.
+
+        Only a name face recognition confirmed, and never after a report about someone else."""
+        who = self._who
+        named = who is not None and who.state == "named" and not self._about_other
+        self._profile = self._health(who.name) if named and self._health is not None else None
+        self._timings = timings(self._profile, noticed)
+        if self._timings != USUAL:
+            self._record("higher_risk", reasons=reasons(self._profile, noticed))
+
+    def _shared(self):
+        """The profile lines the person agreed to share; empty without a profile."""
+        return self._profile.lines(self._profile.share) if self._profile is not None else []
 
     def prepare(self):
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
@@ -375,17 +408,18 @@ class SandboxAssist:
     def _escalate(self, now):
         """No answer yet: ask again, say the alert is coming, then send (CHECKIN_* in config)."""
         waited = now - self._asked_at
-        if self._stage == 0 and waited >= CHECKIN_REASK_S - 1e-6:
+        reask, announce, send = self._timings
+        if self._stage == 0 and waited >= reask - 1e-6:
             self._stage = 1
             self._record("reask", drill=self.drill)
             return [self._say(_REASK["urgent" if self.phase == "urgent" else "checkin"])]
-        if self._stage == 1 and waited >= CHECKIN_ANNOUNCE_S - 1e-6:
+        if self._stage == 1 and waited >= announce - 1e-6:
             self._stage = 2
             self._record("announce", drill=self.drill)
-            seconds = round(CHECKIN_SEND_S - CHECKIN_ANNOUNCE_S)
+            seconds = round(send - announce)
             return [self._say(f"I haven't heard from you. I'll message your emergency contacts in "
                               f"{seconds} seconds. Say I'm okay to stop me.")]
-        if self._stage == 2 and waited >= CHECKIN_SEND_S - 1e-6:
+        if self._stage == 2 and waited >= send - 1e-6:
             if self.phase == "urgent":
                 reason = "silent"
             else:
@@ -446,6 +480,7 @@ class SandboxAssist:
         self._absent_since = None
         self._since.clear()
         self._places.start()
+        self._read_profile(drill)
         self._hands_seen = (self.observations is None
                             or self.observations.state("hands_still").state == "observed")
         self._record("checkin", drill=drill, **self._evidence(now))
@@ -475,7 +510,7 @@ class SandboxAssist:
             practice_message(self._name, noticed, position=facts.get("position"), pin=facts.get("pin"),
                              contacts=contacts, hospital=facts.get("hospital"),
                              hospital_map=facts.get("hospital_map"), lab=self.lab, person=self._alert_person(),
-                             headline=self._subject() if self._about_other else None),
+                             headline=self._subject() if self._about_other else None, health=self._shared()),
             contacts, groups)
         state = self._sender.submit(job)
         if state == "duplicate":

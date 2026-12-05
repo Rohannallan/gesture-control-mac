@@ -163,6 +163,22 @@ identity rules: nobody is named from a body.
 - Not yet: naming someone from the body alone (needs a second person's takes), and more than one
   person (M6).
 
+**H1: a health profile per person (owner, 5 December 2026).** "An elder person will have a
+greater risk than a younger person." Built:
+- `health_profile.py`: a local form, question by question, in Terminal: date of birth,
+  conditions (heart, stroke, epilepsy, diabetes with or without insulin, lungs, a recent fall,
+  blood thinner) and others in words, medicines, allergies, doctor, blood group, hospital, needs,
+  notes for responders, and which parts may go in an alert. Only for someone whose face Ruby
+  knows, only with their agreement; kept in the Keychain, deleted with their face or on
+  withdrawing agreement. "Ruby, update my health profile" opens it for whoever she recognises.
+- `risk.py`, fixed rules: 65 or over, or a listed condition matching what was noticed, gives the
+  same steps sooner (10 / 20 / 30 s instead of 20 / 35 / 45 s); the card gains steps (blood
+  thinner, insulin, allergies, a child); the alert carries the shared parts. Only ever more
+  careful. Nobody unnamed, and nobody reported about, gets a profile.
+- Ruby's conversation model is told the shared parts only while an incident is open.
+- Awaiting a doctor's review: the shorter waits, which conditions match which signs, the steps.
+  The pose holds (how long a sign must last) are unchanged: shortening them needs recordings.
+
 **F: more of the person and the room (owner, 5 December 2026).** "Can we map out even more stuff
 about the person and also the surroundings?" Built one by one; all measurements, none acted on.
 - F1 the face in detail, medical layer only: the outlines of face, lips, eyes, brows and irises

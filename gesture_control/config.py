@@ -333,6 +333,13 @@ EVIDENCE_WINDOW_S = 60.0  # what an incident's record keeps from before it start
 CHECKIN_REASK_S = 20.0
 CHECKIN_ANNOUNCE_S = 35.0
 CHECKIN_SEND_S = 45.0
+# The same steps, sooner, for a person at higher risk (risk.py: 65 or over, or a condition they
+# listed that matches what was noticed). Owner, 5 December 2026; awaiting a doctor's review.
+# Higher risk only ever shortens the waits: it never lengthens them or stops a check.
+CHECKIN_HIGHER_REASK_S = 10.0
+CHECKIN_HIGHER_ANNOUNCE_S = 20.0
+CHECKIN_HIGHER_SEND_S = 30.0
+RISK_OLDER_AGE = 65
 
 # Hand signs (medical M3c; docs/medical/SCENARIOS.md). Shape values are in hand sizes (wrist to
 # middle knuckle). All are first settings, unvalidated: the signs stay in the lab until the
