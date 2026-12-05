@@ -1082,12 +1082,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                    (joint.landmark.visibility or 0.0) >= SURE_VISIBILITY)
                   for joint in body.world_joints if joint.landmark is not None)
             if "skeleton3d" in shown and body is not None and body.world_joints else None,
-            tuple((point.x, point.y, point.z) for point in seen.face_mesh)
-            if "face3d" in shown and seen and seen.face_mesh else None,
+            _surface(seen) if "face3d" in shown and seen else None,
             tuple((hand.track_id, tuple((point.x, point.y, point.z) for point in hand.world_landmarks))
                   for hand in raw.hands if hand.world_landmarks) if "hands3d" in shown else (),
             tuple((field, value[0]) for field, value in profiles.profile(named).items())
             if "mannequin" in shown and profiles is not None and named else None)
+
+    def _surface(seen):
+        """The face model's full surface, when it is from the same reading as the head drawn now."""
+        surface = head.surface() if head is not None else None
+        return surface[1] if surface is not None and surface[0] == seen.source_timestamp_ns else None
 
     def _fresh_body(raw):
         """The body reading for the HUD; None when there is none or it is over half a second old."""

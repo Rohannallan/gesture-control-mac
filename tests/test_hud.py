@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from gesture_control.face_id import Person
+from gesture_control import hud3d
 from gesture_control.hud import HEIGHT, MENU_S, TAB, Hud, HudFacts
 from gesture_control.layers import LAYERS, PRESETS, Layers
 from gesture_control.signals import Landmark
@@ -132,42 +133,106 @@ class BodyAsData(unittest.TestCase):
 SKELETON = (("left_shoulder", 0.18, -0.45, 0.0, True), ("right_shoulder", -0.18, -0.45, 0.0, True),
             ("left_hip", 0.1, 0.0, 0.0, True), ("right_hip", -0.1, 0.0, 0.0, True),
             ("left_elbow", 0.3, -0.2, -0.1, False))
+BODY = (("left_shoulder", 0.4, 0.4, True), ("right_shoulder", 0.6, 0.4, True), ("left_hip", 0.45, 0.8, True),
+        ("right_hip", 0.55, 0.8, True))  # the mirrored picture: the person's left is on the picture's left
 SIZES = (("shoulder_width_m", 0.39), ("torso_m", 0.5), ("hip_width_m", 0.31), ("upper_arm_m", 0.29))
+SURFACE = tuple((0.4 + (i % 22) * 0.01, 0.3 + (i // 22) * 0.01, 0.01 * np.sin(i)) for i in range(478))
+
+
+def _hand(track_id):
+    image = tuple(Landmark(0.5 + 0.01 * (i % 5), 0.5 + 0.01 * (i // 5), 0.0) for i in range(21))
+    state = SimpleNamespace(track_id=track_id, facts=SimpleNamespace(pinched=False, scrolling=False, settling=False,
+                                                                     scroll_live=False),
+                            seen=True, holding=False, dragging=False)
+    world = tuple((0.01 * (i % 5) - 0.02, -0.015 * (i // 5), 0.003 * i) for i in range(21))
+    return (image, state, True), (track_id, world)
 
 
 class ThreeDViews(unittest.TestCase):
-    RIGHT_COLUMN = (slice(96, HEIGHT - 70), slice(-262, -20))
+    # On the 640 x 480 test picture the HUD is 960 x 720: the body views sit left, the face and hands right.
+    LEFT, RIGHT = (slice(96, HEIGHT - 70), slice(20, 350)), (slice(96, HEIGHT - 70), slice(610, 940))
+    MIDDLE = (slice(0, HEIGHT - 60), slice(352, 608))
 
-    def render(self, on, **facts):
-        clock = Clock()
-        return Hud(Layers(on), clock).render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(**facts))
+    def render(self, on, hands=(), clock=None, hud=None, **facts):
+        hud = hud or Hud(Layers(on), clock or Clock())
+        return hud.render(np.zeros((480, 640, 3), np.uint8), list(hands), None, _facts(**facts))
 
-    def test_each_view_draws_in_the_right_column_only_when_on(self):
-        for name, facts in (("skeleton3d", dict(skeleton3d=SKELETON)), ("mannequin", dict(mannequin=SIZES)),
-                            ("face3d", dict(face3d=tuple((0.45 + i % 7 * 0.015, 0.3 + i // 7 * 0.02, 0.0)
-                                                         for i in range(136)))),
-                            ("hands3d", dict(hands3d=(("hand_0", tuple((i * 0.004, -i * 0.004, 0.0)
-                                                                       for i in range(21))),)))):
+    def test_each_view_draws_in_its_column_only_when_on(self):
+        drawn, world = _hand("hand_0")
+        for name, column, facts in (("skeleton3d", self.LEFT, dict(skeleton3d=SKELETON, body=BODY)),
+                                    ("mannequin", self.LEFT, dict(mannequin=SIZES)),
+                                    ("face3d", self.RIGHT, dict(face3d=SURFACE)),
+                                    ("hands3d", self.RIGHT, dict(hands3d=(world,)))):
             with self.subTest(name):
-                off, on = self.render((), **facts), self.render({name}, **facts)
-                self.assertFalse(np.array_equal(off[self.RIGHT_COLUMN], on[self.RIGHT_COLUMN]))
-                left = (slice(0, HEIGHT - 60), slice(0, -264))  # the picture is 960 wide here
-                self.assertTrue(np.array_equal(off[left], on[left]))
+                hands = [drawn] if name == "hands3d" else []
+                off = self.render((), hands, **facts)
+                on = self.render({name}, hands, **facts)
+                self.assertFalse(np.array_equal(off[column], on[column]))
+                self.assertTrue(np.array_equal(off[self.MIDDLE], on[self.MIDDLE]))
 
-    def test_a_view_without_measurements_says_so_and_draws_no_figure(self):
-        missing = self.render({"skeleton3d", "mannequin", "face3d", "hands3d"})
+    def test_a_view_without_measurements_draws_no_figure(self):
         partial = self.render({"mannequin"}, mannequin=(("hip_width_m", 0.31),))  # no shoulders or torso
-        empty = self.render({"mannequin"})
-        self.assertTrue(np.array_equal(partial, empty))
-        self.assertFalse(np.array_equal(missing, self.render(())))
+        self.assertTrue(np.array_equal(partial, self.render({"mannequin"})))
+        # A 3D skeleton without the picture's joints cannot be turned to the picture: no body.
+        self.assertTrue(np.array_equal(self.render({"skeleton3d"}, skeleton3d=SKELETON), self.render({"skeleton3d"})))
+        # Hand points of a hand not in the picture are not drawn.
+        _, world = _hand("gone")
+        self.assertTrue(np.array_equal(self.render({"hands3d"}, hands3d=(world,)), self.render({"hands3d"})))
 
     def test_the_views_turn_with_time(self):
         clock = Clock()
-        hud = Hud(Layers({"skeleton3d"}), clock)
-        first = hud.render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(skeleton3d=SKELETON))
+        hud = Hud(Layers({"face3d"}), clock)
+        first = self.render(None, hud=hud, face3d=SURFACE)
         clock.now += 1.5
-        second = hud.render(np.zeros((480, 640, 3), np.uint8), [], None, _facts(skeleton3d=SKELETON))
-        self.assertFalse(np.array_equal(first[self.RIGHT_COLUMN], second[self.RIGHT_COLUMN]))
+        second = self.render(None, hud=hud, face3d=SURFACE)
+        self.assertFalse(np.array_equal(first[self.RIGHT], second[self.RIGHT]))
+
+    def test_easing_changes_only_the_drawing(self):
+        hud = Hud(Layers({"face3d"}), Clock())
+        facts = _facts(face3d=SURFACE)
+        self.render(None, hud=hud, face3d=SURFACE)
+        moved = tuple((x + 0.05, y, z) for x, y, z in SURFACE)
+        self.render(None, hud=hud, face3d=moved)
+        self.assertEqual(facts.face3d, SURFACE)
+        drawn = hud._eased["face"][1]
+        self.assertTrue((drawn[:, 0] < np.array(moved)[:, 0] * 960).all())  # half way, not all the way
+
+
+class Renderer(unittest.TestCase):
+    def test_the_body_cloud_comes_forward_of_its_bones(self):
+        flat = {name: (x, y) for name, x, y, _ in BODY}
+        solid = {name: (x, y, z) for name, x, y, z, sure in SKELETON if sure}
+        world, bones = hud3d.skeleton(flat, solid)
+        outline = ((0.35, 0.35), (0.65, 0.35), (0.6, 0.85), (0.4, 0.85))
+        cloud = hud3d.body_cloud(outline, flat, world, bones, (960, 720))
+        self.assertGreater(len(cloud), 500)
+        self.assertTrue((cloud[:, 2] <= 1e-9).all())  # the bones are at z 0; the surface is nearer the camera
+        self.assertIsNone(hud3d.body_cloud(None, flat, world, bones, (960, 720)))
+
+    def test_the_skeleton_is_turned_to_the_mirrored_picture(self):
+        flat = {name: (x, y) for name, x, y, _ in BODY}
+        solid = {name: (x, y, z) for name, x, y, z, sure in SKELETON if sure}
+        world, _ = hud3d.skeleton(flat, solid)
+        self.assertLess(world["left_shoulder"][0], world["right_shoulder"][0])  # left on the left, as pictured
+        self.assertEqual(solid["left_shoulder"][0], 0.18)  # the reading itself is untouched
+        self.assertIsNone(hud3d.skeleton({}, solid))
+
+    def test_the_face_surface_is_for_drawing_and_never_recorded(self):
+        from dataclasses import fields
+        from gesture_control.perception import FACE_TRIANGLES
+        from gesture_control.signals import HeadObservation
+        self.assertGreater(len(FACE_TRIANGLES), 800)
+        self.assertLess(max(max(t) for t in FACE_TRIANGLES), 478)
+        # The recorder writes every field of a HeadObservation; the full surface is not one of them.
+        self.assertNotIn("surface", {field.name for field in fields(HeadObservation)})
+
+    def test_shading_stays_in_the_panel(self):
+        panel = np.zeros((200, 200, 3), np.uint8)
+        view = hud3d.View((200, 200), 0.3, (0, 0, 0), 300, distance=1.0)
+        hud3d.shade(panel, view, *hud3d.ellipsoid((0, 0, 0), (0.2, 0.25, 0.2)), (232, 214, 80))
+        lit = panel.any(axis=2)
+        self.assertTrue(lit[100, 100])
+        self.assertFalse(lit[0].any() or lit[-1].any())
 
 
 class InTheApp(unittest.TestCase):

@@ -18,10 +18,11 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from gesture_control import hud3d
 from gesture_control.diagnostics import mode as hand_mode
 from gesture_control.layers import LAYERS, title
 from gesture_control.perception import (
-    FACE_OUTLINES, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
+    FACE_RIGHT, FACE_TRIANGLES, FOREHEAD, HAND_CONNECTIONS, INDEX_MCP, PINKY_MCP, RING_MCP, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS, THUMB_TIP,
     WRIST,
 )
 
@@ -75,7 +76,7 @@ class HudFacts:
     systems: tuple = ()  # (name, running) for the models and services, for the network layer
     outline: Optional[tuple] = None  # the edge of the person's silhouette, (x, y) fractions, from the pose model
     skeleton3d: Optional[tuple] = None  # (name, x, y, z, sure): the pose model's 3D skeleton, metres about the hips
-    face3d: Optional[tuple] = None  # (x, y, z) of each face mesh point: x, y fractions of the picture, z in widths
+    face3d: Optional[tuple] = None  # the face model's 478 points (x, y, z): x, y fractions of the picture, z in widths
     hands3d: tuple = ()  # (track_id, ((x, y, z), ...)): each hand's 21 points in metres about its centre
     mannequin: Optional[tuple] = None  # (field, value) of the named person's measured body profile
 
@@ -97,6 +98,8 @@ class Hud:
         self._frames = 0
         self._specks = None
         self._glyphs = None
+        self._eased = {}  # the 3D views' last drawn points, by what they are
+        self._cloud = (None, None)  # (the silhouette it was made from, the 3D body's point cloud)
 
     def key(self, key):
         """Handle a key press. True when the HUD used it (the layer menu, Tab). q always reaches the app."""
@@ -155,7 +158,8 @@ class Hud:
             _profile(canvas, facts, face_crop, accent)
         if "telemetry" in shown:
             _telemetry(canvas, facts.telemetry)
-        _views(canvas, facts, shown, {state.track_id for _, state, owns in hands if owns}, accent, ink, now)
+        self._views(canvas, facts, shown, {state.track_id: (landmarks, owns) for landmarks, state, owns in hands},
+                    accent, ink, now, frame.shape[1::-1])
 
         _frame_text(canvas, banner, facts, accent, now)
         _feed(canvas, facts.context)
@@ -239,6 +243,41 @@ class Hud:
             for x in range(start, start + side * length, side * 7):
                 if 0 <= x < w - 4:
                     canvas[y, x:x + 4] = DIM if abs(x - start) > length // 2 else ink
+
+    def _views(self, canvas, facts, shown, hands, accent, ink, now, size):
+        """The 3D views that are on, as side panels, turning slowly to show their depth."""
+        on = [view for view in _VIEWS if view[0] in shown]
+        h, w = canvas.shape[:2]
+        turn = _SWING * np.sin(now * 0.45)
+        for column in (0, 1):
+            mine = [view for view in on if view[3] == column]
+            top, room = 96, h - 70 - 96
+            tall = min(room, 430) if len(mine) == 1 else (room - 8) // 2
+            x = 20 if column == 0 else w - 20 - _PANEL_W
+            for _, label, footnote, _, draw in mine:
+                region = canvas[top:top + tall, x:x + _PANEL_W]
+                panel = region.copy()
+                cv2.addWeighted(panel, 0.3, np.full_like(panel, INK), 0.7, 0, dst=panel)
+                draw(self, panel, facts, turn, accent, ink, hands, (canvas.shape[1], canvas.shape[0]))
+                region[:] = panel
+                _brackets(canvas, (x, top, _PANEL_W, tall), WHITE)
+                text(canvas, label, (x + 12, top + 20), WHITE, 11, 600, tracking=2)
+                text(canvas, footnote, (x + 12, top + tall - 10), DIM, 8, 600, tracking=1.2)
+                top += tall + 8
+        if len(self._eased) > 16:  # people come and go: forget what is no longer drawn
+            self._eased.clear()
+
+    def _ease(self, what, points):
+        """The points to draw: eased toward the new reading so the view does not shiver. Display only;
+        the readings themselves are untouched. `points` is an array, or a {name: point} dict."""
+        named = isinstance(points, dict)
+        names = sorted(points) if named else None
+        now = np.array([points[name] for name in names], float) if named else np.asarray(points, float)
+        before = self._eased.get(what)
+        if before is not None and before[0] == names and before[1].shape == now.shape:
+            now = before[1] + 0.5 * (now - before[1])
+        self._eased[what] = (names, now)
+        return dict(zip(names, now)) if named else now
 
     def _surveil(self, canvas):
         """The surveillance layer: a grey, grainy picture. The grain is drawn noise, not the camera's."""
@@ -590,202 +629,190 @@ def _urgent(canvas, context):
 
 
 # --- the 3D views ----------------------------------------------------------------------
-# Each is drawn only from measurements: the models' 3D points and the measured body profile.
-# A model's depth is its estimate from one camera, so every view says so.
+# Side panels drawn by hud3d from measurements only. The body and the measured figure sit on the
+# left, the face and the hands on the right.
+_PANEL_W = 330
 
-def _views(canvas, facts, shown, owners, accent, ink, now):
-    """The 3D views that are on, stacked down the right edge, turning slowly to show their depth."""
-    on = [view for view in _VIEWS if view[0] in shown]
-    if not on:
-        return
-    h, w = canvas.shape[:2]
-    top, gap = 96, 8
-    room = h - 70 - top - gap * (len(on) - 1)
-    weights = sum(view[3] for view in on)
-    turn = np.radians(32 * np.sin(now * 0.5))
-    for name, label, tallest, weight, draw in on:
-        box = (w - 262, top, 242, min(tallest, room * weight // weights))
-        _box(canvas, *box, INK, 0.6)
-        _brackets(canvas, box, WHITE)
-        text(canvas, label, (box[0] + 10, box[1] + 18), WHITE, 11, 600, tracking=2)
-        text(canvas, "DEPTH ESTIMATED", (box[0] + 10, box[1] + box[3] - 9), DIM, 9, 600, tracking=1.5)
-        draw(canvas, box, facts, turn, accent, ink, owners)
-        top += box[3] + gap
+
+def _absent(panel, words):
+    h, w = panel.shape[:2]
+    text(panel, words, (w // 2, h // 2 + 4), DIM, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER, tracking=1.5)
 
 
 def _brackets(canvas, box, colour):
     x, y, w, h = box
     for cx, cy, dx, dy in ((x, y, 1, 1), (x + w - 1, y, -1, 1), (x, y + h - 1, 1, -1), (x + w - 1, y + h - 1, -1, -1)):
-        cv2.line(canvas, (cx, cy), (cx + 10 * dx, cy), colour, 1)
-        cv2.line(canvas, (cx, cy), (cx, cy + 10 * dy), colour, 1)
+        cv2.line(canvas, (cx, cy), (cx + 12 * dx, cy), colour, 1)
+        cv2.line(canvas, (cx, cy), (cx, cy + 12 * dy), colour, 1)
 
 
-def _project(points, turn, box, scale, centre, across=0.5):
-    """3D points (y down) turned about the vertical and seen from a little above: pixels, and depth (larger is farther)."""
-    p = np.asarray(points, float) - centre
-    c, s = np.cos(turn), np.sin(turn)
-    x, z = p[:, 0] * c + p[:, 2] * s, -p[:, 0] * s + p[:, 2] * c
-    tilt = np.radians(12)
-    y, depth = p[:, 1] * np.cos(tilt) + z * np.sin(tilt), z * np.cos(tilt) - p[:, 1] * np.sin(tilt)
-    bx, by, bw, bh = box
-    return np.stack((bx + bw * across + x * scale, by + bh / 2 + 4 + y * scale), 1).round().astype(np.int32), depth
+_SWING = np.radians(35)  # how far the views turn each way
 
 
-def _inside(box, point):
-    x, y, w, h = box
-    return x + 2 < point[0] < x + w - 2 and y + 24 < point[1] < y + h - 18
+def _fit_view(panel, points, turn, *, margin=(64, 36)):
+    """A view that keeps `points` inside the panel, between its title and footnote, at every turn."""
+    h, w = panel.shape[:2]
+    low, high = points.min(axis=0), points.max(axis=0)
+    centre, distance = (low + high) / 2, 3 * max((high - low).max(), 1e-6)
+    seen = np.concatenate([hud3d.View((0, 0), angle, centre, 1.0, distance=distance).place(points)[0]
+                           for angle in (-_SWING, 0.0, _SWING)])
+    left, top = seen.min(axis=0)
+    right, bottom = seen.max(axis=0)
+    scale = min((w - margin[1]) / max(right - left, 1e-9), (h - margin[0]) / max(bottom - top, 1e-9))
+    view = hud3d.View((w, h), turn, centre, scale, distance=distance)
+    view.across = 0.5 - (left + right) / 2 * scale / w
+    view.down = (30 + (h - margin[0]) / 2) / h - (top + bottom) / 2 * scale / h
+    return view
 
 
-def _segments(canvas, box, placed, pairs, colour):
-    for a, b in pairs:
-        if a in placed and b in placed and _inside(box, placed[a]) and _inside(box, placed[b]):
-            line(canvas, placed[a], placed[b], colour(a, b) if callable(colour) else colour)
-
-
-def _absent(canvas, box, words):
-    text(canvas, words, (box[0] + box[2] // 2, box[1] + box[3] // 2 + 4), DIM, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER,
-         tracking=1.5)
-
-
-def _skeleton3d(canvas, box, facts, turn, accent, ink, owners):
-    joints = [joint for joint in facts.skeleton3d or () if joint[0] == "nose" or not joint[0].endswith(_DETAIL)]
-    if not joints:
-        _absent(canvas, box, "NO BODY IN VIEW")
+def _body3d(hud, panel, facts, turn, accent, ink, hands, size):
+    solid = {name: (x, y, z) for name, x, y, z, sure in facts.skeleton3d or () if sure and not name.endswith(_DETAIL)}
+    flat = {name: (x, y) for name, x, y, sure in facts.body or () if sure and not name.endswith(_DETAIL)}
+    for name, x, y, z, sure in facts.skeleton3d or ():  # the head is drawn from the nose
+        if name == "nose" and sure:
+            solid[name] = (x, y, z)
+    for name, x, y, sure in facts.body or ():
+        if name == "nose" and sure:
+            flat[name] = (x, y)
+    built = hud3d.skeleton(flat, hud._ease("skeleton", solid))
+    if built is None:
+        _absent(panel, "NO BODY IN VIEW")
         return
-    # Fitted to the joints the model was sure of: a seated person fills the view as well as a standing one.
-    seen = np.array([joint[1:4] for joint in joints if joint[4]] or [joint[1:4] for joint in joints])
-    low, high = seen.min(axis=0), seen.max(axis=0)
-    centre = (low + high) / 2
-    scale = min((box[3] - 64) / max(high[1] - low[1], 0.4), (box[2] - 40) / max(high[0] - low[0], 0.4))
-    if any(joint[0].endswith("ankle") and joint[4] for joint in joints):  # the floor, when the feet are seen
-        ring = [(0.35 * np.cos(a), high[1], 0.35 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 33)]
-        floor, _ = _project(ring, turn, box, scale, (0.0, centre[1], 0.0))
-        if all(_inside(box, point) for point in floor):
-            cv2.polylines(canvas, [floor], True, DIM, 1, cv2.LINE_AA)
-    pts, _ = _project([joint[1:4] for joint in joints], turn, box, scale, centre)
-    placed = {joint[0]: tuple(int(v) for v in point) for joint, point in zip(joints, pts)}
-    sure = {joint[0]: joint[4] for joint in joints}
-    _segments(canvas, box, placed, POSE_CONNECTIONS, lambda a, b: ink if sure[a] and sure[b] else DIM)
-    neck = _between(placed, "left_shoulder", "right_shoulder")
-    if neck is not None and "nose" in placed and _inside(box, neck) and _inside(box, placed["nose"]):
-        line(canvas, neck, placed["nose"], ink if sure["nose"] else DIM)
-        cv2.circle(canvas, placed["nose"], max(int(0.09 * scale), 4), ink if sure["nose"] else DIM, 1, cv2.LINE_AA)
-    for name, (x, y) in placed.items():
-        if _inside(box, (x, y)) and name != "nose":
-            cv2.rectangle(canvas, (x - 2, y - 2), (x + 2, y + 2), accent if sure[name] else DIM, -1)
+    world, bones = built
+    if hud._cloud[0] is not facts.outline:  # the body model is slower than the camera: one cloud per reading
+        hud._cloud = (facts.outline, hud3d.body_cloud(facts.outline, flat, world, bones, size))
+    cloud = hud._cloud[1]
+    joints = np.array(list(world.values()))
+    view = _fit_view(panel, joints if cloud is None else np.concatenate((cloud, joints)), turn)
+    ground = (joints if cloud is None else cloud)[:, 1].max() + 0.04
+    hud3d.floor(panel, view, ground, 0.6, 0.15, np.multiply(accent, 0.35))
+    hud3d.shadow(panel, view, joints if cloud is None else cloud, ground)
+    if cloud is not None:
+        hud3d.points(panel, view, cloud, accent)
+    hud3d.shade(panel, view, *hud3d.merge(*(hud3d.tube(world[a], world[b], 0.012) for a, b in bones)), ink)
+    hud3d.balls(panel, view, np.array([world[name] for name in world if name not in ("neck", "pelvis", "nose")]),
+                0.016, accent)
 
 
-def _face3d(canvas, box, facts, turn, accent, ink, owners):
+def _face3d(hud, panel, facts, turn, accent, ink, hands, size):
     if not facts.face3d:
-        _absent(canvas, box, "NO FACE IN VIEW")
+        _absent(panel, "NO FACE IN VIEW")
         return
-    h, w = canvas.shape[:2]
-    points = np.array([(x * w, y * h, z * w) for x, y, z in facts.face3d])
-    centre = points.mean(axis=0)
-    scale = min(box[2] * 0.5 / max(np.ptp(points[:, 0]), 1.0), (box[3] - 48) / max(np.ptp(points[:, 1]), 1.0))
-    pts, depth = _project(points, turn, box, scale, centre)
-    placed = {i: (int(x), int(y)) for i, (x, y) in enumerate(pts)}
-    middle = np.median(depth)
-    _segments(canvas, box, placed, FACE_OUTLINES,  # the nearer half bright, the farther dim
-              lambda a, b: ink if depth[a] + depth[b] < 2 * middle else DIM)
+    w, h = size
+    surface = hud._ease("face", np.array(facts.face3d) * (w, h, w))
+    view = _fit_view(panel, surface, turn, margin=(70, 110))
+    hud3d.shade(panel, view, surface, FACE_TRIANGLES, accent, ambient=0.15)
 
 
-def _hands3d(canvas, box, facts, turn, accent, ink, owners):
-    if not facts.hands3d:
-        _absent(canvas, box, "NO HANDS IN VIEW")
+def _hands3d(hud, panel, facts, turn, accent, ink, hands, size):
+    shown = [(track_id, points) for track_id, points in facts.hands3d if track_id in hands]
+    if not shown:
+        _absent(panel, "NO HANDS IN VIEW")
         return
-    spread = 0.08 if len(facts.hands3d) > 1 else 0.0
-    for i, (track_id, points) in enumerate(facts.hands3d):
-        shifted = [(x + (i - (len(facts.hands3d) - 1) / 2) * 2 * spread, y, z) for x, y, z in points]
-        pts, _ = _project(shifted, turn, box, min(box[3] / 0.2, box[2] / 0.36), (0.0, 0.0, 0.0))
-        placed = {j: (int(x), int(y)) for j, (x, y) in enumerate(pts)}
-        colour = accent if track_id in owners else ink
-        _segments(canvas, box, placed, HAND_CONNECTIONS, colour)
-        for point in placed.values():
-            if _inside(box, point):
-                cv2.circle(canvas, point, 2, colour, -1, cv2.LINE_AA)
+    placed = []
+    for i, (track_id, points) in enumerate(shown):
+        image, owns = hands[track_id]
+        solid = np.array(points, float)
+        solid[:, 0] *= hud3d.mirror_sign((image[INDEX_MCP].x, 0), (image[PINKY_MCP].x, 0), solid[INDEX_MCP],
+                                         solid[PINKY_MCP])
+        solid[:, 0] += (i - (len(shown) - 1) / 2) * 0.2
+        placed.append((hud._ease(f"hand {track_id}", solid), accent if owns else ink))
+    view = _fit_view(panel, np.concatenate([solid for solid, _ in placed]), turn, margin=(80, 50))
+    for solid, colour in placed:
+        palm = [solid[j] for j in (WRIST, INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)]
+        hud3d.shade(panel, view, np.array(palm), [(0, 1, 2), (0, 2, 3), (0, 3, 4)], np.multiply(colour, 0.5))
+        hud3d.shade(panel, view, *hud3d.merge(*(hud3d.tube(solid[a], solid[b], 0.006) for a, b in HAND_CONNECTIONS)),
+                    colour)
+        hud3d.balls(panel, view, solid, 0.0065, colour)
 
 
-# Measured fields shown beside the mannequin, in centimetres.
+# The measured sizes beside the figure, in centimetres.
 _SIZES = (("SHOULDERS", "shoulder_width_m"), ("HIPS", "hip_width_m"), ("TORSO", "torso_m"),
           ("UPPER ARM", "upper_arm_m"), ("FOREARM", "forearm_m"), ("THIGH", "thigh_m"), ("SHIN", "shin_m"))
 
 
-def _mannequin(canvas, box, facts, turn, accent, ink, owners):
-    """A figure from the named person's measured sizes, standing. Lengths and widths are measured;
-    the depth of the rings and the standing pose are not."""
+def _mannequin(hud, panel, facts, turn, accent, ink, hands, size):
+    """A standing figure from the named person's measured sizes. Lengths and widths are measured;
+    the pose, the thickness of the limbs and the depth of the body are not."""
     sizes = dict(facts.mannequin or ())
     if "shoulder_width_m" not in sizes or "torso_m" not in sizes:
-        _absent(canvas, box, "NO MEASURED PROFILE")
+        _absent(panel, "NO MEASURED PROFILE")
         return
-    width, torso = sizes["shoulder_width_m"], sizes["torso_m"]
-    shoulders = -torso
-    joints = {"ls": (width / 2, shoulders, 0.0), "rs": (-width / 2, shoulders, 0.0)}
-    hips = sizes.get("hip_width_m", 0.0) / 2
-    joints.update(lh=(hips, 0.0, 0.0), rh=(-hips, 0.0, 0.0))
-    reach = np.radians(12)  # arms a little out from the body: a pose, not a measurement
-    for side, sign in (("l", 1), ("r", -1)):
-        sx, sy, _ = joints[f"{side}s"]
-        if "upper_arm_m" in sizes:
-            elbow = (sx + sign * sizes["upper_arm_m"] * np.sin(reach), sy + sizes["upper_arm_m"] * np.cos(reach), 0.0)
-            joints[f"{side}e"] = elbow
-            if "forearm_m" in sizes:
-                joints[f"{side}w"] = (elbow[0] + sign * sizes["forearm_m"] * np.sin(reach),
-                                      elbow[1] + sizes["forearm_m"] * np.cos(reach), 0.0)
-        if "thigh_m" in sizes:
-            joints[f"{side}k"] = (sign * hips, sizes["thigh_m"], 0.0)
-            if "shin_m" in sizes:
-                joints[f"{side}a"] = (sign * hips, sizes["thigh_m"] + sizes["shin_m"], 0.0)
-    rings = []  # (centre height, width): drawn as ellipses half as deep as wide
+    width, shoulders = sizes["shoulder_width_m"], -sizes["torso_m"]
+    hips = sizes["hip_width_m"] / 2 if "hip_width_m" in sizes else None
+    rings = [(shoulders + width * 0.04, width * 0.9, width * 0.45)]
     if "chest_width_widths" in sizes:
-        rings.append((shoulders + width / 2, sizes["chest_width_widths"] * width))
-    if hips:
-        rings.append((0.0, hips * 2))
-    head_top = shoulders - sizes["head_top_widths"] * width if "head_top_widths" in sizes else None
-    if "neck_width_widths" in sizes:
-        rings.append((shoulders - width * 0.15, sizes["neck_width_widths"] * width))
-    lowest = max(point[1] for point in joints.values())
-    highest = head_top if head_top is not None else shoulders
-    scale = (box[3] - 56) / max(lowest - highest, 0.3)
-    centre = (0.0, (lowest + highest) / 2, 0.0)
-    names = list(joints)
-    pts, _ = _project([joints[name] for name in names], turn, box, scale, centre, across=0.32)
-    placed = {name: tuple(int(v) for v in point) for name, point in zip(names, pts)}
-    neck = (0.0, shoulders, 0.0)
-    _segments(canvas, box, placed, (("ls", "rs"), ("lh", "rh"), ("ls", "le"), ("le", "lw"), ("rs", "re"),
-                                    ("re", "rw"), ("lh", "lk"), ("lk", "la"), ("rh", "rk"), ("rk", "ra")), ink)
-    spine, _ = _project([neck, (0.0, 0.0, 0.0)], turn, box, scale, centre, across=0.32)
-    line(canvas, tuple(int(v) for v in spine[0]), tuple(int(v) for v in spine[1]), DIM)
-    around = np.linspace(0, 2 * np.pi, 25)
-    for height, across in rings:
-        ring, _ = _project([(across / 2 * np.cos(a), height, across / 4 * np.sin(a)) for a in around], turn, box,
-                           scale, centre, across=0.32)
-        if all(_inside(box, point) for point in ring):
-            cv2.polylines(canvas, [ring], True, accent, 1, cv2.LINE_AA)
-    if head_top is not None and "head_width_widths" in sizes:
-        across = sizes["head_width_widths"] * width
-        tall = (shoulders - head_top) * 0.75
-        mid = head_top + tall / 2
-        for a in (0.0, np.pi / 2):  # two outlines of the head, across and front to back
-            ring, _ = _project([(across / 2 * np.cos(t) * np.cos(a), mid + tall / 2 * np.sin(t),
-                                 across / 2 * np.cos(t) * np.sin(a)) for t in around], turn, box, scale, centre,
-                               across=0.32)
-            if all(_inside(box, point) for point in ring):
-                cv2.polylines(canvas, [ring], True, ink, 1, cv2.LINE_AA)
-    for point in placed.values():
-        if _inside(box, point):
-            _diamond(canvas, point, 3, ink, filled=True)
-    x, y, step = box[0] + box[2] - 10, box[1] + 42, min(26, (box[3] - 70) // len(_SIZES))
+        rings.append((shoulders + width / 2, sizes["chest_width_widths"] * width, width * 0.5))
+    if hips is not None:
+        rings.append((0.0, hips * 2, hips * 1.1))
+    parts = [hud3d.loft(rings)] if len(rings) > 1 else []
+    joints = {"ls": (width / 2, shoulders, 0.0), "rs": (-width / 2, shoulders, 0.0)}
+    out = np.radians(12)  # the arms a little away from the body: a pose, not a measurement
+    side_hips = hips if hips is not None else width * 0.35
+    for name, sign in (("l", 1), ("r", -1)):
+        sx, sy, _ = joints[f"{name}s"]
+        for limb, start, end, radius in (("upper_arm_m", f"{name}s", f"{name}e", 0.11),
+                                         ("forearm_m", f"{name}e", f"{name}w", 0.085)):
+            if limb in sizes and start in joints:
+                x, y, _ = joints[start]
+                joints[end] = (x + sign * sizes[limb] * np.sin(out), y + sizes[limb] * np.cos(out), 0.0)
+                parts.append(hud3d.tube(joints[start], joints[end], radius * width / 2, 12))
+        joints[f"{name}h"] = (sign * side_hips, 0.0, 0.0)
+        for limb, start, end, radius in (("thigh_m", f"{name}h", f"{name}k", 0.17), ("shin_m", f"{name}k", f"{name}a", 0.12)):
+            if limb in sizes and start in joints:
+                x, y, _ = joints[start]
+                joints[end] = (x, y + sizes[limb], 0.0)
+                parts.append(hud3d.tube(joints[start], joints[end], radius * width / 2, 12))
+    top = shoulders - sizes["head_top_widths"] * width if "head_top_widths" in sizes else None
+    if top is not None and "head_width_widths" in sizes:
+        across, tall = sizes["head_width_widths"] * width, (shoulders - top) * 0.72
+        parts.append(hud3d.ellipsoid((0.0, top + tall / 2, 0.0), (across / 2, tall / 2, across / 2 * 1.15)))
+        if "neck_width_widths" in sizes:
+            parts.append(hud3d.tube((0.0, shoulders, 0.0), (0.0, top + tall * 0.9, 0.0),
+                                    sizes["neck_width_widths"] * width / 2, 12))
+    vertices, triangles = hud3d.merge(*parts)
+    above = (top - shoulders if top is not None else 0.0) - 0.06  # the width's dimension, over the head
+    outline = np.concatenate((vertices, np.array(list(joints.values())), [(0.0, shoulders + above - 0.03, 0.0)]))
+    h, w = panel.shape[:2]
+    figure = panel[:, :int(w * 0.62)]  # a view of its own, left of the sizes
+    view = _fit_view(figure, outline, turn, margin=(80, 30))
+    hud3d.floor(figure, view, outline[:, 1].max() + 0.02, 0.45, 0.15, np.multiply(accent, 0.35))
+    hud3d.shadow(figure, view, outline, outline[:, 1].max() + 0.02)
+    hud3d.shade(figure, view, vertices, triangles, accent)
+    hud3d.balls(figure, view, np.array([joints[name] for name in joints if name[1] in "ewka"]), width * 0.05, ink)
+    _dimension(figure, view, joints["ls"], joints["rs"], (0.0, above, 0.0), f"{width * 100:.0f}")
+    _dimension(figure, view, (width / 2, shoulders, 0.0), (width / 2, 0.0, 0.0), (width * 0.75, 0.0, 0.0),
+               f"{sizes['torso_m'] * 100:.0f}")
+    x, y, step = w - 12, 44, min(26, (h - 76) // len(_SIZES))
     for i, (label, field) in enumerate(_SIZES):
         value = sizes.get(field)
-        text(canvas, label, (x - 46, y + step * i), DIM, 8, 600, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=1)
-        text(canvas, "--" if value is None else f"{value * 100:.0f} CM", (x, y + step * i), WHITE, 10, 600,
+        text(panel, label, (x, y + step * i), DIM, 8, 600, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=1)
+        text(panel, "--" if value is None else f"{value * 100:.0f} CM", (x, y + step * i + 12), WHITE, 11, 600,
              cv2.PUT_TEXT_ALIGN_RIGHT, font=MONO)
 
 
-# (layer, title, tallest, share of the room, drawing)
-_VIEWS = (("skeleton3d", "3D SKELETON", 300, 3, _skeleton3d), ("mannequin", "MEASURED BODY", 300, 3, _mannequin),
-          ("face3d", "3D FACE", 190, 2, _face3d), ("hands3d", "3D HANDS", 170, 2, _hands3d))
+def _dimension(panel, view, a, b, away, words):
+    """A drawing's dimension line: from a to b, set off by `away`, with end ticks and the length."""
+    ends = np.array((a, b), float) + away
+    pixels, _, _, _ = view.place(np.concatenate((np.array((a, b), float), ends)))
+    (pa, pb, qa, qb) = [tuple(int(v) for v in point) for point in np.round(pixels)]
+    for start, end in ((pa, qa), (pb, qb)):
+        cv2.line(panel, start, end, DIM, 1, cv2.LINE_AA)
+    cv2.line(panel, qa, qb, WHITE, 1, cv2.LINE_AA)
+    for point in (qa, qb):
+        cv2.circle(panel, point, 2, WHITE, -1, cv2.LINE_AA)
+    middle = ((qa[0] + qb[0]) // 2, (qa[1] + qb[1]) // 2)
+    _box(panel, middle[0] - 13, middle[1] - 8, 26, 14, INK, 0.8)
+    text(panel, words, (middle[0], middle[1] + 4), WHITE, 10, 600, cv2.PUT_TEXT_ALIGN_CENTER, font=MONO)
+
+
+# (layer, title, footnote, column, drawing)
+_VIEWS = (
+    ("skeleton3d", "3D BODY", "DEPTH ESTIMATED FROM ONE CAMERA", 0, _body3d),
+    ("mannequin", "MEASURED BODY", "SIZES MEASURED / POSE AND DEPTH ESTIMATED", 0, _mannequin),
+    ("face3d", "3D FACE", "468 POINTS / DEPTH ESTIMATED", 1, _face3d),
+    ("hands3d", "3D HANDS", "21 POINTS A HAND / DEPTH ESTIMATED", 1, _hands3d),
+)
 
 
 # --- drawing pieces --------------------------------------------------------------------

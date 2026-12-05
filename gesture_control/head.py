@@ -41,6 +41,10 @@ class LatestHead:
         """(the newest HeadObservation, the milliseconds it took), or (None, None) before the first."""
         return self._result
 
+    def surface(self):
+        """The face model's newest full surface for the HUD (perception.FaceLandmarker.surface), or None."""
+        return getattr(self._landmarker, "surface", None)
+
     def close(self):
         with self._cond:
             self._running = False
