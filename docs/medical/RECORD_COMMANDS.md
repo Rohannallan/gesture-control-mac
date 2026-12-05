@@ -72,6 +72,54 @@ P12: All of them, one after another, back to upright between each
 ```
 cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record p12 --label P12
 ```
+## Proof takes: breathing and activity (held back until these prove them)
+
+Each in the lab. Sit facing the camera, shoulders in view. Press q at the end. For B03, count
+your breaths during the middle minute and put the number in the command where it says 14.
+When done:
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control.proof_report
+```
+
+B01: Sit still. Breathe in for 3, out for 3, for 75 s (10 a minute)
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record b01 --label B01
+```
+
+B02: Sit still. Breathe in for 1.5, out for 1.5, for 75 s (20 a minute)
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record b02 --label B02
+```
+
+B03: Sit still, breathing normally, 75 s; count your breaths in the middle minute
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record b03 --label B03 --notes "counted 14"
+```
+
+B04: Sit still: breathe normally 30 s, hold your breath about 15 s if comfortable, then normally
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record b04 --label B04
+```
+
+B05: Type and use the mouse normally for 75 s
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record b05 --label B05
+```
+
+A01: Sit completely still for 60 s
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record a01 --label A01
+```
+
+A02: Still 30 s, then shift and fidget 15 s, then still 30 s
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record a02 --label A02
+```
+
+A03: Work normally for 3 minutes
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --vertical lab --record a03 --label A03
+```
 ## Emergencies
 
 RW01: Faints forward onto the desk and stays

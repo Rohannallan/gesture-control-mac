@@ -1,15 +1,17 @@
-"""The HUD: the camera preview drawn as a hacker's heads-up display. The h key switches to the debug view.
+"""The HUD: the camera picture with what Ruby sees laid over it in layers, after Watch Dogs 1.
 
-This module only draws. Every number on the HUD is one the pipeline measured. A missing value
-is drawn as "--", never as a made-up number, and the person card says only what face_id.py
-decided. It runs on the preview (main) thread, so it never delays the cursor. The glitches are
-decoration, and they stop while an urgent card is on screen, so it stays readable.
+Thin lines, wide-spaced capitals, labels on leader lines, a profile card beside the face
+(owner, 5 December 2026; references in the `UI ` folder). Each layer is switched on and off on
+command: l opens the layer menu, Tab cycles the presets, and (later) Ruby. The title, Ruby's
+strip, whether the mouse is controlled and an urgent card are not layers: they always show.
+
+This module only draws. What it shows is what the pipeline measured and what face_id decided;
+a missing value is not drawn, never made up. It runs on the preview (main) thread, so it never
+delays the cursor.
 """
 
-import math
-import random
+import threading
 import time
-from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -17,507 +19,505 @@ from typing import Optional
 import cv2
 import numpy as np
 
-from gesture_control.config import MIDDLE_CLEAR, PINCH_ENTER, SCROLL_ENTER
+from gesture_control.diagnostics import mode as hand_mode
 from gesture_control.perception import (
-    CHIN, FACE_LEFT, FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_TIP, NOSE, POSE_CONNECTIONS,
-    THUMB_TIP, WRIST,
+    FACE_RIGHT, FOREHEAD, HAND_CONNECTIONS, INDEX_TIP, MIDDLE_MCP, MIDDLE_TIP, THUMB_TIP, WRIST,
 )
 
-HEIGHT = 720  # the camera picture is scaled to this height, so the panels have room around the person
-_MONO = Path("/System/Library/Fonts/SFNSMono.ttf")
-FONT = cv2.FontFace(str(_MONO) if _MONO.exists() else "sans")
+HEIGHT = 720  # the camera picture is scaled to this height, so thin lines and small type stay sharp
 
-# Colours, BGR.
+
+def _font(name, fallback):
+    path = Path("/System/Library/Fonts") / name
+    return cv2.FontFace(str(path) if path.exists() else fallback)
+
+
+SANS = _font("SFNS.ttf", "sans")
+MONO = _font("SFNSMono.ttf", "sans")
+
+# Colours, BGR. The owner will retune them: they are all here.
 WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)
-GREY = (150, 150, 150)
-DIM = (70, 70, 70)
-MAGENTA = (214, 43, 255)
-CYAN = (255, 236, 0)
-YELLOW = (59, 255, 245)
-RED = (77, 46, 255)
-GREEN = (140, 255, 60)
+SOFT = (205, 205, 205)
+DIM = (140, 140, 140)
+INK = (18, 18, 18)
+CYAN = (232, 214, 80)  # gesture control
+ORANGE = (40, 110, 255)  # the medical layer and the lab
+RED = (60, 50, 235)
+_MEDICAL = ("medical", "lab")
 
-_BOOT_S = 1.4  # the "establishing link" intro when the window opens
-_GLITCH_S = 0.12
-_GLITCH_GAP_S = (4.0, 9.0)
-_HISTORY = 90  # frames kept for the sparklines
-_PERSON_COLOUR = {"named": GREEN, "checking": CYAN, "unknown": YELLOW, "uncertain": YELLOW, "body_only": YELLOW}
+# --- layers ----------------------------------------------------------------------------
+LAYERS = ("hands", "face", "profile")
+MENU_KEYS = {"h": "hands", "f": "face", "p": "profile"}
+PRESETS = (
+    ("standard", frozenset(LAYERS)),
+    ("minimal", frozenset({"hands"})),
+    ("clear", frozenset()),
+)
+MENU_S = 5.0  # the layer menu closes itself after this long without a key
+TAB = 9
 
 
+class Layers:
+    """Which layers are showing. Keys switch them on the preview thread; Ruby, from hers."""
+
+    def __init__(self, on=PRESETS[0][1]):
+        self._lock = threading.Lock()
+        self._on = set(on)
+        self._preset = 0
+
+    def shown(self):
+        with self._lock:
+            return frozenset(self._on)
+
+    def toggle(self, name):
+        with self._lock:
+            self._on ^= {name}
+            return name in self._on
+
+    def set(self, name, on):
+        with self._lock:
+            (self._on.add if on else self._on.discard)(name)
+
+    def preset(self, name):
+        with self._lock:
+            self._preset = next(i for i, (preset, _) in enumerate(PRESETS) if preset == name)
+            self._on = set(PRESETS[self._preset][1])
+
+    def cycle(self):
+        """Move to the next preset; returns its name."""
+        with self._lock:
+            self._preset = (self._preset + 1) % len(PRESETS)
+            name, on = PRESETS[self._preset]
+            self._on = set(on)
+            return name
+
+    @property
+    def preset_name(self):
+        with self._lock:
+            name, on = PRESETS[self._preset]
+            return name if self._on == on else "custom"
+
+
+# --- what is shown ---------------------------------------------------------------------
 @dataclass(frozen=True)
 class HudFacts:
-    """What the HUD shows besides the hands. Each value is measured, or None when it was not."""
+    """What the HUD shows besides the hands. None where it was not measured."""
 
     vertical: str
-    camera_fps: float
-    processed_fps: float
-    infer_ms: Optional[float]
-    latency_ms: Optional[float]
-    tracks: int
-    clicks: int
-    double_clicks: int
-    mode: str
-    index_ratio: Optional[float]
-    middle_ratio: Optional[float]
-    control: bool
-    clicking: bool
-    drag: bool
-    intent: tuple  # (name, score) pairs, scores from intent.py's rules
+    fps: float
+    ruby: str  # "listening", "off" or "unavailable"
+    handedness: tuple = ()  # (track_id, "Left" or "Right") for each hand in view
+    face: Optional[tuple] = None  # the five face key points (perception.NOSE ...) as (x, y) fractions
+    face_mesh: Optional[tuple] = None  # the face's outlines, (x, y) fractions
+    person: Optional[object] = None  # face_id.Person, or None when face recognition is off
+    posture: Optional[str] = None
     yaw: Optional[float] = None
     pitch: Optional[float] = None
-    roll: Optional[float] = None
-    distance: Optional[float] = None
-    face: Optional[tuple] = None  # the five face points (perception.NOSE ...) as (x, y) fractions
-    person: Optional[str] = None  # who is in view, in face_id's words
-    person_state: Optional[str] = None
-    person_score: Optional[float] = None
-    posture: Optional[str] = None
     recording: Optional[tuple] = None  # (name, frames, dropped)
     context: tuple = ()  # the lines below the debug lines: Ruby, the lab, the medical layer, cards
 
 
-def finite(value):
-    """The value, or None when it is missing or not a number."""
-    return value if value is not None and math.isfinite(value) else None
-
-
 class Hud:
-    """Draws one frame at a time. Its state (sparklines, glitch timing, the clock) is the preview's own."""
+    """Draws one frame at a time. Its own state (the menu, the grade) belongs to the preview."""
 
-    def __init__(self, clock=time.monotonic, rng=None):
+    def __init__(self, layers, clock=time.monotonic):
+        self.layers = layers
         self._clock = clock
-        self._start = clock()
-        self._rng = rng or random.Random()
-        self._next_glitch = self._start + self._rng.uniform(*_GLITCH_GAP_S)
-        self._glitch_until = 0.0
-        self._last_control = None
-        self._infer = deque(maxlen=_HISTORY)
-        self._latency = deque(maxlen=_HISTORY)
+        self._menu_until = 0.0
         self._grade_mask = None
 
-    def render(self, frame, hands, banner, facts, body=None):
-        """Return the HUD picture for one camera frame.
+    def key(self, key):
+        """Handle a key press. True when the HUD used it (the layer menu, Tab)."""
+        now = self._clock()
+        if key == TAB:
+            self.layers.cycle()
+            return True
+        if now < self._menu_until:
+            if key in (27, ord("l")):
+                self._menu_until = 0.0
+            elif chr(key) in MENU_KEYS:
+                self.layers.toggle(MENU_KEYS[chr(key)])
+                self._menu_until = now + MENU_S
+            return True
+        if key == ord("l"):
+            self._menu_until = now + MENU_S
+            return True
+        return False
+
+    def render(self, frame, hands, banner, facts):
+        """The HUD picture for one camera frame. The frame itself is left alone.
 
         hands: (landmarks, HandState, owns_cursor) per hand, as diagnostics.draw_overlay takes them.
         banner: diagnostics.control_banner's (text, colour), or None when the controls are hidden.
-        body: the pose observation to draw, or None.
         """
         now = self._clock()
+        shown = self.layers.shown()
+        accent = ORANGE if facts.vertical in _MEDICAL else CYAN
         scale = HEIGHT / frame.shape[0]
         canvas = cv2.resize(frame, (round(frame.shape[1] * scale), HEIGHT), interpolation=cv2.INTER_LINEAR)
         self._grade(canvas)
-        if facts.infer_ms is not None:
-            self._infer.append(facts.infer_ms)
-        self._latency.append(facts.latency_ms)
-        if self._last_control is not None and facts.control != self._last_control:
-            self._glitch_until = now + 2 * _GLITCH_S  # a flicker says the mode changed
-        self._last_control = facts.control
-        urgent = any(line.startswith("URGENT") for line in facts.context)
+        face_crop = _crop_face(canvas, facts.face) if "profile" in shown else None
 
-        if body is not None:
-            _body(canvas, body)
-        _face(canvas, facts, now)
-        for landmarks, state, owns in hands:
-            _hand(canvas, landmarks, state, owns, now)
-        self._title(canvas, facts, now)
-        _status(canvas, banner, facts, now)
-        self._telemetry(canvas, facts)
-        _gesture(canvas, facts)
-        _feed(canvas, facts)
-        _keys(canvas)
-        if urgent:
+        if "face" in shown:
+            _face(canvas, facts)
+        if "hands" in shown:
+            sides = dict(facts.handedness)
+            for landmarks, state, owns in hands:
+                _hand(canvas, landmarks, state, owns, sides.get(state.track_id), accent)
+        if "profile" in shown:
+            _profile(canvas, facts, face_crop, accent)
+
+        _frame_text(canvas, banner, facts, accent, now)
+        _feed(canvas, facts.context)
+        _layer_line(canvas, shown, self.layers.preset_name)
+        if now < self._menu_until:
+            _menu(canvas, shown, self.layers.preset_name, accent)
+        if any(words.startswith("URGENT") for words in facts.context):
             _urgent(canvas, facts.context)
-        else:
-            self._glitch(canvas, now)
-        if now - self._start < _BOOT_S:
-            _boot(canvas, (now - self._start) / _BOOT_S)
         return canvas
 
-    # --- the picture ---------------------------------------------------------------------
     def _grade(self, canvas):
-        """Mute the colours and add scanlines and a vignette, so the neon reads on top."""
+        """A little darker and less saturated, with a soft vignette, so thin white lines read."""
         h, w = canvas.shape[:2]
         if self._grade_mask is None or self._grade_mask.shape[:2] != (h, w):
             ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
-            r = np.hypot((xs - w / 2) / (w / 2), (ys - h / 2) / (h / 2))
-            vignette = np.clip(1.15 - 0.45 * r * r, 0.35, 1.0)
-            scan = np.where(ys.astype(int) % 3 == 0, 0.78, 1.0)
-            self._grade_mask = cv2.merge([(255 * vignette * scan).astype(np.uint8)] * 3)
+            r2 = ((xs - w / 2) / (w / 2)) ** 2 + ((ys - h / 2) / (h / 2)) ** 2
+            self._grade_mask = cv2.merge([(255 * np.clip(0.86 - 0.22 * r2, 0.5, 1.0)).astype(np.uint8)] * 3)
         grey = cv2.cvtColor(cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
-        cv2.addWeighted(canvas, 0.55, grey, 0.45, -8, dst=canvas)
+        cv2.addWeighted(canvas, 0.75, grey, 0.25, 0, dst=canvas)
         cv2.multiply(canvas, self._grade_mask, dst=canvas, scale=1 / 255)
 
-    def _glitch(self, canvas, now):
-        if now >= self._next_glitch:
-            self._glitch_until = now + _GLITCH_S
-            self._next_glitch = now + self._rng.uniform(*_GLITCH_GAP_S)
-        if now >= self._glitch_until:
-            return
-        h, w = canvas.shape[:2]
-        for _ in range(self._rng.randint(2, 5)):
-            top = self._rng.randrange(0, h - 8)
-            band = canvas[top:top + self._rng.randint(3, 28)]
-            band[:] = np.roll(band, self._rng.randint(-40, 40), axis=1)
-            band[:, :, self._rng.randrange(3)] = 255 - band[:, :, self._rng.randrange(3)] // 2
-        for _ in range(self._rng.randint(3, 8)):
-            x, y = self._rng.randrange(w - 30), self._rng.randrange(h - 12)
-            cv2.rectangle(canvas, (x, y), (x + self._rng.randint(6, 30), y + self._rng.randint(3, 12)),
-                          self._rng.choice((MAGENTA, CYAN, WHITE)), -1)
 
-    # --- the panels ----------------------------------------------------------------------
-    def _title(self, canvas, facts, now):
-        jitter = self._rng.randint(-3, 3) if now < self._glitch_until else 0
-        _slab(canvas, 14, 12, 300, 62)
-        glitch_text(canvas, "GESTURELAYER", (26 + jitter, 44), 26, 800)
-        elapsed = int(now - self._start)
-        clock = f"{elapsed // 3600:02d}:{elapsed % 3600 // 60:02d}:{elapsed % 60:02d}"
-        text(canvas, f"// {facts.vertical.upper()} LINK  ::  UP {clock}", (26, 64), GREY, 12, 600)
-        _pixels(canvas, 270, 22, now)
-
-    def _telemetry(self, canvas, facts):
-        x, y, w = 14, 92, 250
-        rows = (
-            ("CAM", _number(facts.camera_fps, "{:.1f}", "FPS")),
-            ("PROC", _number(facts.processed_fps, "{:.1f}", "FPS")),
-            ("INFER", _number(facts.infer_ms, "{:.1f}", "MS")),
-            ("LATENCY", _number(facts.latency_ms, "{:.0f}", "MS")),
-            ("TRACKS", str(facts.tracks)),
-            ("CLICKS", f"{facts.clicks}  (x2 {facts.double_clicks})"),
-        )
-        height = 34 + 20 * len(rows) + 46
-        panel(canvas, x, y, w, height, "SYS::TELEMETRY", CYAN)
-        for i, (name, value) in enumerate(rows):
-            text(canvas, name, (x + 12, y + 46 + 20 * i), GREY, 13, 600)
-            text(canvas, value, (x + w - 12, y + 46 + 20 * i), WHITE, 13, 700, cv2.PUT_TEXT_ALIGN_RIGHT)
-        top = y + 46 + 20 * len(rows) - 6
-        text(canvas, "INFER", (x + 12, top + 18), DIM, 10, 600)
-        sparkline(canvas, list(self._infer), (x + 52, top + 4, w - 64, 32), CYAN)
+# --- layers ----------------------------------------------------------------------------
+_ROLE = {"point": "POINTER", "PINCH": "CLICK", "HOLD": "HOLD", "DRAG": "DRAG", "SCROLL": "SCROLL"}
 
 
-def _status(canvas, banner, facts, now):
-    """Top right: is this program moving the mouse? The one thing to read at a glance."""
-    right = canvas.shape[1] - 14
-    y = 14
-    if banner is not None:
-        words, _ = banner
-        if words == "MOUSE CONTROL ON":
-            fill, ink = GREEN, BLACK
-        elif words == "MOUSE CONTROL OFF":
-            fill, ink = None, GREY
-        else:
-            fill, ink = (RED if int(now * 3) % 2 else (40, 20, 140)), WHITE
-        (tw, _), _ = _size(words, 15, 800)
-        left = right - tw - 34
-        if fill is None:
-            cv2.rectangle(canvas, (left, y), (right, y + 34), GREY, 1)
-        else:
-            cv2.rectangle(canvas, (left, y), (right, y + 34), fill, -1)
-        cv2.rectangle(canvas, (left + 8, y + 13), (left + 15, y + 20), ink, -1)
-        text(canvas, words, (left + 24, y + 23), ink, 15, 800)
-        y += 42
-        chips = (("CLICK", facts.clicking), ("DRAG", facts.drag))
-        x = right
-        for name, on in reversed(chips):
-            (tw, _), _ = _size(name, 11, 700)
-            x -= tw + 16
-            cv2.rectangle(canvas, (x, y), (x + tw + 12, y + 20), MAGENTA if on else DIM, -1 if on else 1)
-            text(canvas, name, (x + 6, y + 15), BLACK if on else GREY, 11, 700)
-            x -= 6
-        y += 28
-    if facts.recording:
-        name, frames, dropped = facts.recording
-        if int(now * 2) % 2:
-            cv2.circle(canvas, (right - 8, y + 9), 6, RED, -1)
-        words = f"REC {name}  {frames}F" + (f"  DROPPED {dropped}" if dropped else "")
-        text(canvas, words, (right - 22, y + 14), RED, 12, 700, cv2.PUT_TEXT_ALIGN_RIGHT)
-
-
-def _gesture(canvas, facts):
-    w = 250
-    x, y = canvas.shape[1] - 14 - w, 128
-    panel(canvas, x, y, w, 300, "GESTURE::LINK", MAGENTA)
-    mode = facts.mode.upper()
-    colour = MAGENTA if mode.startswith(("PINCH", "HOLD", "DRAG")) else CYAN if mode.startswith("SCROLL") else WHITE
-    glitch_text(canvas, mode.split(" (")[0], (x + 12, y + 58), 24, 800, colour)
-    if " (" in mode:
-        text(canvas, "(" + mode.split(" (", 1)[1], (x + 12, y + 76), GREY, 11, 600)
-    top = y + 96
-    _meter(canvas, x + 12, top, w - 24, "INDEX", facts.index_ratio, ((PINCH_ENTER, MAGENTA), (MIDDLE_CLEAR, DIM)))
-    _meter(canvas, x + 12, top + 40, w - 24, "MIDDLE", facts.middle_ratio, ((SCROLL_ENTER, CYAN), (MIDDLE_CLEAR, DIM)))
-    text(canvas, "INTENT", (x + 12, top + 88), GREY, 11, 700)
-    for i, (name, score) in enumerate(facts.intent):
-        row = top + 104 + 17 * i
-        text(canvas, name.upper(), (x + 12, row + 9), GREY, 10, 600)
-        segments(canvas, x + 76, row, w - 128, finite(score), MAGENTA if name == "click" else CYAN)
-        text(canvas, _number(score, "{:.2f}"), (x + w - 12, row + 9), WHITE, 10, 700, cv2.PUT_TEXT_ALIGN_RIGHT)
-
-
-def _meter(canvas, x, y, w, name, ratio, marks):
-    """A finger's distance from the thumb, in hand sizes, with the thresholds marked."""
-    ratio = finite(ratio)
-    text(canvas, name, (x, y + 10), GREY, 11, 700)
-    text(canvas, _number(ratio, "{:.2f}"), (x + w, y + 10), WHITE, 11, 700, cv2.PUT_TEXT_ALIGN_RIGHT)
-    segments(canvas, x, y + 16, w, None if ratio is None else min(ratio, 1.0), WHITE)  # 1 hand size fills it
-    for value, colour in marks:
-        mx = x + round(w * value)
-        cv2.line(canvas, (mx, y + 13), (mx, y + 30), colour, 2)
-
-
-def _feed(canvas, facts):
-    """Bottom left: what Ruby, the lab and the medical layer say, and who is in view."""
-    lines = [line for line in facts.context if not line.startswith(("URGENT", "  "))][-6:]
-    if facts.person is not None and facts.face is None:
-        lines.insert(0, f"Person: {facts.person}")
-    if not lines:
-        return
-    w, h = 470, 36 + 18 * len(lines)
-    x, y = 14, canvas.shape[0] - 40 - h
-    panel(canvas, x, y, w, h, "FEED", YELLOW)
-    for i, line in enumerate(lines):
-        text(canvas, "> " + _fit(line, w - 24, 12), (x + 12, y + 46 + 18 * i), WHITE, 12, 600)
-
-
-def _keys(canvas):
-    h, w = canvas.shape[:2]
-    strip = canvas[h - 26:h]
-    strip[:] = strip // 4
-    cv2.line(canvas, (0, h - 26), (w, h - 26), DIM, 1)
-    keys = "[M] MOUSE   [C] CLICK   [D] DRAG   [X] DETAIL   [H] DEBUG VIEW   [R] RESET   [Q] QUIT"
-    text(canvas, keys, (14, h - 9), GREY, 11, 600)
-
-
-def _urgent(canvas, context):
-    """An urgent card, large and steady in the middle. Nothing glitches while it shows."""
-    start = next(i for i, line in enumerate(context) if line.startswith("URGENT"))
-    card = [context[start]] + [line for line in context[start + 1:] if line.startswith("  ")]
-    h, w = canvas.shape[:2]
-    width = min(w - 120, 720)
-    wrapped = []
-    for line in card:
-        wrapped.extend(wrap(line.strip(), width - 40, 15))
-    height = 60 + 24 * len(wrapped)
-    x, y = (w - width) // 2, max(90, (h - height) // 2)
-    region = canvas[y:y + height, x:x + width]
-    region[:] = region // 6
-    cv2.rectangle(canvas, (x, y), (x + width, y + height), RED, 2)
-    cv2.rectangle(canvas, (x, y), (x + width, y + 34), RED, -1)
-    text(canvas, wrapped[0], (x + 20, y + 24), WHITE, 17, 800)
-    for i, line in enumerate(wrapped[1:]):
-        text(canvas, line, (x + 20, y + 64 + 24 * i), WHITE, 15, 600)
-
-
-def _boot(canvas, progress):
-    h, w = canvas.shape[:2]
-    canvas[:] = (canvas.astype(np.float32) * (0.25 + 0.75 * progress)).astype(np.uint8)
-    glitch_text(canvas, "ESTABLISHING LINK", (w // 2, h // 2 - 10), 30, 800, align=cv2.PUT_TEXT_ALIGN_CENTER)
-    segments(canvas, w // 2 - 160, h // 2 + 12, 320, progress, MAGENTA)
-
-
-# --- the person ------------------------------------------------------------------------
-def _hand(canvas, landmarks, state, owns, now):
+def _hand(canvas, landmarks, state, owns, side, accent):
     if len(landmarks) < 21:
         return
     h, w = canvas.shape[:2]
     pts = [(int(p.x * w), int(p.y * h)) for p in landmarks]
-    bone = CYAN if owns else GREY
+    colour = accent if owns else WHITE
+    _mesh(canvas, pts, tuple(c // 2 for c in colour))
     for a, b in HAND_CONNECTIONS:
-        cv2.line(canvas, pts[a], pts[b], bone, 3, cv2.LINE_AA)
-        cv2.line(canvas, pts[a], pts[b], WHITE if owns else DIM, 1, cv2.LINE_AA)
-    for i, (px, py) in enumerate(pts):
-        side = 4 if i in (THUMB_TIP, INDEX_TIP, MIDDLE_TIP, 16, 20) else 2
-        cv2.rectangle(canvas, (px - side, py - side), (px + side, py + side), WHITE if owns else GREY, -1)
+        line(canvas, pts[a], pts[b], colour)
+    for point in pts:
+        cv2.circle(canvas, point, 2, colour, -1, cv2.LINE_AA)
     facts = state.facts
-    if facts.pinched:
-        cv2.line(canvas, pts[THUMB_TIP], pts[INDEX_TIP], MAGENTA, 4, cv2.LINE_AA)
-    if facts.scrolling:
-        cv2.line(canvas, pts[THUMB_TIP], pts[MIDDLE_TIP], CYAN, 4, cv2.LINE_AA)
-    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-    box = (min(xs) - 18, min(ys) - 18, max(xs) + 18, max(ys) + 18)
-    brackets(canvas, box, MAGENTA if owns else GREY, 14, 2)
-    tag = f"{state.track_id.upper()} :: {'CURSOR' if owns else 'AUX'}"
-    _tag(canvas, tag, (box[0], box[1] - 6), MAGENTA if owns else DIM)
     if owns:
-        reticle(canvas, pts[INDEX_TIP if not facts.pinched else THUMB_TIP], now, MAGENTA if facts.pinched else YELLOW)
-    text(canvas, "WRIST", (pts[WRIST][0] + 8, pts[WRIST][1] + 16), bone, 10, 700)
+        _diamond(canvas, pts[THUMB_TIP if facts.pinched else INDEX_TIP], 9, accent, filled=facts.pinched)
+    elif facts.scrolling:
+        line(canvas, pts[THUMB_TIP], pts[MIDDLE_TIP], accent)
+    words = hand_mode(facts, state.seen, state.holding, state.dragging).split(" (")[0]
+    role = _ROLE.get(words, "STANDBY") if owns or facts.scrolling else "STANDBY"
+    which = (side or "hand").upper()
+    outward = 1 if pts[WRIST][0] > w / 2 else -1
+    callout(canvas, pts[MIDDLE_MCP], (f"{which} /", role), colour, outward)
 
 
-def _face(canvas, facts, now):
-    """The person card. Without a face in view it is not drawn (the feed says who is there)."""
-    if facts.face is None:
+def _mesh(canvas, pts, colour):
+    """The hand's points joined into triangles: the wireframe look, from the 21 points alone."""
+    h, w = canvas.shape[:2]
+    subdiv = cv2.Subdiv2D((0, 0, w, h))
+    for x, y in pts:
+        subdiv.insert((float(min(max(x, 0), w - 1)), float(min(max(y, 0), h - 1))))
+    for x1, y1, x2, y2, x3, y3 in subdiv.getTriangleList():
+        corners = np.array(((x1, y1), (x2, y2), (x3, y3)), np.int32)
+        cv2.polylines(canvas, [corners], True, colour, 1, cv2.LINE_AA)
+
+
+def _face(canvas, facts):
+    h, w = canvas.shape[:2]
+    points = facts.face_mesh or facts.face
+    if not points:
+        return
+    for x, y in points:
+        point = (int(x * w), int(y * h))
+        cv2.circle(canvas, point, 2, INK, -1, cv2.LINE_AA)
+        cv2.circle(canvas, point, 1, WHITE, -1, cv2.LINE_AA)
+    if facts.face:
+        right, top = facts.face[FACE_RIGHT], facts.face[FOREHEAD]
+        anchor = (int(right[0] * w), int((right[1] + top[1]) / 2 * h))
+        callout(canvas, anchor, ("HEAD /", "TRACKED"), WHITE, 1)
+
+
+_HEADLINE = {
+    "checking": "Checking identity…",
+    "unknown": "Unknown person. Not enrolled.",
+    "uncertain": "Face unclear.",
+    "body_only": "Face not visible.",
+    "no_face": "No one in view.",
+}
+
+
+def _profile(canvas, facts, face_crop, accent):
+    """The Watch Dogs 1 card: name, one headline, a few dim rows. Only what face_id decided."""
+    person = facts.person
+    if person is None or facts.face is None:
         return
     h, w = canvas.shape[:2]
-    pts = [(int(x * w), int(y * h)) for x, y in facts.face]
-    xs = [pts[i][0] for i in (FACE_LEFT, FACE_RIGHT, NOSE)]
-    ys = [pts[i][1] for i in (FOREHEAD, CHIN, NOSE)]
-    pad = max(12, (max(xs) - min(xs)) // 5)
-    box = (min(xs) - pad, min(ys) - 2 * pad, max(xs) + pad, max(ys) + pad)
-    colour = _PERSON_COLOUR.get(facts.person_state, WHITE)
-    brackets(canvas, box, colour, 18, 2)
-    for i in (NOSE, FOREHEAD, CHIN, FACE_LEFT, FACE_RIGHT):
-        cv2.rectangle(canvas, (pts[i][0] - 2, pts[i][1] - 2), (pts[i][0] + 2, pts[i][1] + 2), colour, -1)
-    if facts.person_state == "checking":  # a scan line sweeps the face while it is being checked
-        sy = box[1] + int((now * 1.5 % 1.0) * (box[3] - box[1]))
-        cv2.line(canvas, (box[0], sy), (box[2], sy), CYAN, 1)
+    named = person.state == "named"
+    name = person.name.upper() if named else "UNKNOWN"
+    if named:
+        headline = "Face hidden. Followed by body." if person.by_body else "Identity confirmed."
+    else:
+        headline = _HEADLINE.get(person.state, person.state)
+    xs = [x * w for x, _ in facts.face]
+    ys = [y * h for _, y in facts.face]
+    top = int(min(ys) - (max(ys) - min(ys)) * 0.7)
+    centre = int(sum(xs) / len(xs))
+    # The name above the head, with a small marker under it.
+    text(canvas, name, (centre, max(24, top - 14)), WHITE, 13, 500, cv2.PUT_TEXT_ALIGN_CENTER, tracking=1.5)
+    marker = np.array(((centre - 6, top - 6), (centre + 6, top - 6), (centre, top + 2)), np.int32)
+    cv2.fillConvexPoly(canvas, marker, WHITE, cv2.LINE_AA)
 
-    card_w = 230
-    rows = [
-        ("POSTURE", facts.posture or "--"),
-        ("YAW/PIT", f"{_number(facts.yaw, '{:+.0f}')} / {_number(facts.pitch, '{:+.0f}')}"),
-        ("ROLL", _number(facts.roll, "{:+.0f}", "DEG")),
-        ("DIST", _number(facts.distance, "{:.2f}", "FH")),
-    ]
-    if facts.person_score is not None:
-        rows.insert(0, ("MATCH", f"{facts.person_score:.2f}"))
-    card_h = 58 + 17 * len(rows)
-    # Beside the face, on whichever side has room; below the side panels where it would cover them.
-    cx = box[2] + 30 if box[2] + 30 + card_w <= w - 14 else box[0] - 30 - card_w
-    cx = int(min(max(cx, 14), w - 14 - card_w))
-    cy = max(box[1] - 10, 96)
-    if cx < 270:
-        cy = max(cy, 300)
-    if cx + card_w > w - 270:
-        cy = max(cy, 440)
-    cy = int(min(cy, h - 60 - card_h))
-    anchor = (box[2], box[1]) if cx > box[2] else (box[0], box[1])
-    cv2.line(canvas, anchor, (cx if cx > box[2] else cx + card_w, cy + 10), colour, 1, cv2.LINE_AA)
-    region = canvas[cy:cy + card_h, cx:cx + card_w]
-    region[:] = region // 5
-    cv2.rectangle(canvas, (cx, cy), (cx + card_w, cy + 34), colour, -1)
-    name = (facts.person or "--").upper()
-    text(canvas, _fit(name, card_w - 20, 15), (cx + 10, cy + 23), BLACK, 15, 800)
-    text(canvas, "PROFILE // LOCAL ONLY", (cx + 10, cy + 50), GREY, 10, 600)
-    for i, (label, value) in enumerate(rows):
-        row = cy + 70 + 17 * i
-        text(canvas, label, (cx + 10, row), GREY, 11, 600)
-        text(canvas, _fit(str(value).upper(), card_w - 100, 11), (cx + card_w - 10, row), WHITE, 11, 700,
-             cv2.PUT_TEXT_ALIGN_RIGHT)
+    rows = []
+    if person.score is not None:
+        rows.append(f"Match: {person.score:.2f}")
+    if facts.posture:
+        rows.append(f"Posture: {facts.posture}")
+    if facts.yaw is not None and facts.pitch is not None:
+        rows.append(f"Head: yaw {facts.yaw:+.0f}°, pitch {facts.pitch:+.0f}°")
+    head_w = _width(headline, SANS, 17, 600) + 28
+    width = max(head_w, max((_width(row, SANS, 13, 400) for row in rows), default=0) + 20, 170)
+    thumb = 70
+    card_h = 22 + 30 + 22 * len(rows)
+    left = int(max(xs)) + 50
+    if left + thumb + 6 + width > w - 12:
+        left = int(min(xs)) - 50 - thumb - 6 - width
+    left = int(min(max(left, 12), w - 12 - thumb - 6 - width))
+    y = int(min(max(sum(ys) / len(ys), 70), h - 60 - max(card_h, thumb)))
+    x = left + thumb + 6
+
+    if face_crop is not None:
+        canvas[y:y + thumb, left:left + thumb] = cv2.resize(face_crop, (thumb, thumb))
+        cv2.rectangle(canvas, (left, y), (left + thumb, y + thumb), WHITE, 1)
+    _box(canvas, x, y, _width(name, SANS, 13, 600) + 20, 22, INK)
+    text(canvas, name, (x + 10, y + 16), WHITE, 13, 600)
+    y += 24
+    cv2.rectangle(canvas, (x, y), (x + head_w, y + 28), WHITE, -1)
+    cv2.rectangle(canvas, (x, y), (x + 4, y + 28), accent, -1)
+    pointer = np.array(((x - 9, y + 14), (x, y + 6), (x, y + 22)), np.int32)
+    cv2.fillConvexPoly(canvas, pointer, WHITE, cv2.LINE_AA)
+    text(canvas, headline, (x + 14, y + 20), INK, 17, 600, shadow=False)
+    y += 30
+    for row in rows:
+        _box(canvas, x, y, _width(row, SANS, 13, 400) + 20, 20, INK, 0.7)
+        text(canvas, row, (x + 10, y + 15), SOFT, 13, 400)
+        y += 22
 
 
-def _body(canvas, body):
+def _crop_face(canvas, face):
+    """The face as the camera shows it now, for the card. Shown only, never kept."""
+    if not face:
+        return None
     h, w = canvas.shape[:2]
-    placed = {j.name: (int(j.landmark.x * w), int(j.landmark.y * h)) for j in body.joints if j.landmark is not None}
-    for a, b in POSE_CONNECTIONS:
-        if a in placed and b in placed:
-            cv2.line(canvas, placed[a], placed[b], WHITE, 1, cv2.LINE_AA)
-    for name, (px, py) in placed.items():
-        cv2.rectangle(canvas, (px - 3, py - 3), (px + 3, py + 3), MAGENTA, -1)
-        if name.endswith(("shoulder", "hip")):
-            text(canvas, name.replace("_", " ").upper(), (px + 8, py - 6), WHITE, 9, 700)
+    xs = [x * w for x, _ in face]
+    ys = [y * h for _, y in face]
+    side = max(max(xs) - min(xs), max(ys) - min(ys)) * 1.5
+    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys) - side * 0.1
+    x0, y0 = int(max(cx - side / 2, 0)), int(max(cy - side / 2, 0))
+    x1, y1 = int(min(cx + side / 2, w)), int(min(cy + side / 2, h))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    return canvas[y0:y1, x0:x1].copy()
+
+
+# --- always shown ----------------------------------------------------------------------
+def _frame_text(canvas, banner, facts, accent, now):
+    h, w = canvas.shape[:2]
+    cv2.rectangle(canvas, (22, 22), (34, 34), WHITE, -1)
+    text(canvas, "GESTURELAYER", (46, 34), WHITE, 16, 500, tracking=3)
+    text(canvas, "LOCAL / LIVE", (w - 22, 34), WHITE, 13, 500, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=2)
+    text(canvas, facts.vertical.upper(), (w - 22, 54), accent, 12, 500, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=2)
+    y = 80
+    if banner is not None:  # is this program moving the mouse? never a layer
+        words = banner[0]
+        if words == "MOUSE CONTROL ON":
+            colour = accent
+        elif words == "MOUSE CONTROL OFF":
+            colour = DIM
+        else:
+            colour = RED if int(now * 3) % 2 else WHITE
+        right = w - 22
+        width = _width(words, SANS, 12, 600, 2)
+        cv2.rectangle(canvas, (right - width - 18, y - 9), (right - width - 10, y - 1), colour, -1)
+        text(canvas, words, (right, y), colour, 12, 600, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=2)
+        y += 22
+    if facts.recording:
+        name, _, dropped = facts.recording
+        words = f"REC {name}" + (f"  DROPPED {dropped}" if dropped else "")
+        if int(now * 2) % 2:
+            cv2.circle(canvas, (w - 22 - _width(words, SANS, 12, 600, 2) - 12, y - 5), 4, RED, -1)
+        text(canvas, words, (w - 22, y), RED, 12, 600, cv2.PUT_TEXT_ALIGN_RIGHT, tracking=2)
+    # Ruby, bottom centre: a small sound mark and her state.
+    words = {"listening": "RUBY · LISTENING", "off": "RUBY · OFF"}.get(facts.ruby, "RUBY · UNAVAILABLE")
+    total = _width(words, SANS, 14, 500, 2.5) + 50
+    x = (w - total) // 2
+    for i, bar in enumerate((4, 9, 14, 7, 16, 10, 5, 12, 6)):
+        cv2.line(canvas, (x + 4 * i, h - 40 - bar // 2), (x + 4 * i, h - 40 + bar // 2),
+                 WHITE if facts.ruby == "listening" else DIM, 1, cv2.LINE_AA)
+    text(canvas, words, (x + 50, h - 35), WHITE, 14, 500, tracking=2.5)
+    text(canvas, f"{facts.fps:.0f} FPS / ON DEVICE", (w - 22, h - 35), WHITE, 12, 500, cv2.PUT_TEXT_ALIGN_RIGHT,
+         tracking=2)
+
+
+def _feed(canvas, context):
+    """What Ruby, the lab and the medical layer say, bottom left. Not a layer: it can be about safety."""
+    lines = [words for words in context if not words.startswith(("URGENT", "  "))][-4:]
+    h, w = canvas.shape[:2]
+    for i, words in enumerate(lines):
+        y = h - 70 - 20 * (len(lines) - 1 - i)
+        _box(canvas, 18, y - 14, min(_width(words, SANS, 13, 400) + 16, w // 2), 19, INK, 0.55)
+        text(canvas, _fit(words, w // 2 - 16, 13), (26, y), SOFT, 13, 400)
+
+
+def _layer_line(canvas, shown, preset):
+    h = canvas.shape[0]
+    names = " · ".join(name.upper() for name in LAYERS if name in shown) or "NONE"
+    text(canvas, f"LAYERS {names}   ({preset.upper()})", (22, h - 35), DIM, 11, 500, tracking=1.5)
+    text(canvas, "L LAYERS   TAB PRESET   H DEBUG", (22, h - 18), DIM, 10, 500, tracking=1.5)
+
+
+def _menu(canvas, shown, preset, accent):
+    rows = [(key.upper(), name.upper(), name in shown) for key, name in MENU_KEYS.items()]
+    x, y = 22, 96
+    _box(canvas, x - 8, y - 22, 250, 40 + 24 * len(rows) + 44, INK, 0.75)
+    text(canvas, "LAYERS", (x + 4, y), WHITE, 13, 600, tracking=3)
+    for i, (key, name, on) in enumerate(rows):
+        row = y + 30 + 24 * i
+        text(canvas, key, (x + 4, row), accent, 13, 600, font=MONO)
+        text(canvas, name, (x + 34, row), WHITE if on else DIM, 13, 500, tracking=2)
+        text(canvas, "ON" if on else "OFF", (x + 226, row), accent if on else DIM, 12, 600,
+             cv2.PUT_TEXT_ALIGN_RIGHT, tracking=1)
+    row = y + 30 + 24 * len(rows) + 10
+    text(canvas, f"TAB  PRESET: {preset.upper()}", (x + 4, row), SOFT, 11, 500, tracking=1.5)
+    text(canvas, "ESC  CLOSE", (x + 4, row + 18), SOFT, 11, 500, tracking=1.5)
+
+
+def _urgent(canvas, context):
+    """An urgent card, large and in the middle, over every layer."""
+    start = next(i for i, words in enumerate(context) if words.startswith("URGENT"))
+    title = context[start].split(":", 1)[-1].strip()
+    steps = [words.strip() for words in context[start + 1:] if words.startswith("  ")]
+    h, w = canvas.shape[:2]
+    width = min(w - 160, 640)
+    wrapped = [part for step in steps for part in wrap(step, width - 30, 15)]
+    x, y = (w - width) // 2, max(110, (h - (70 + 24 * len(wrapped))) // 2)
+    _box(canvas, x, y, 110, 24, RED)
+    text(canvas, "URGENT", (x + 12, y + 17), WHITE, 13, 700, tracking=3)
+    y += 27
+    cv2.rectangle(canvas, (x, y), (x + width, y + 36), WHITE, -1)
+    cv2.rectangle(canvas, (x, y), (x + 5, y + 36), RED, -1)
+    text(canvas, _fit(title, width - 30, 20), (x + 18, y + 26), INK, 20, 700, shadow=False)
+    y += 39
+    _box(canvas, x, y, width, 12 + 24 * len(wrapped), INK, 0.85)
+    for i, words in enumerate(wrapped):
+        text(canvas, words, (x + 15, y + 24 + 24 * i), WHITE, 15, 400)
 
 
 # --- drawing pieces --------------------------------------------------------------------
-def text(canvas, words, org, colour, size=13, weight=600, align=cv2.PUT_TEXT_ALIGN_LEFT):
-    cv2.putText(canvas, words, (int(org[0]), int(org[1])), colour, FONT, size, weight, align)
+_scratch = np.zeros((1, 1, 3), np.uint8)
+_advances = {}
 
 
-def glitch_text(canvas, words, org, size, weight, colour=WHITE, align=cv2.PUT_TEXT_ALIGN_LEFT):
-    """Text with a cyan and a magenta ghost either side: the split-channel look."""
-    x, y = org
-    text(canvas, words, (x - 2, y), CYAN, size, weight, align)
-    text(canvas, words, (x + 2, y + 1), MAGENTA, size, weight, align)
-    text(canvas, words, (x, y), colour, size, weight, align)
+def _advance(char, font, size, weight):
+    key = (char, id(font), size, weight)
+    if key not in _advances:
+        _advances[key] = cv2.putText(_scratch, char, (0, 0), WHITE, font, size, weight)[0][0]
+    return _advances[key]
 
 
-def _size(words, size, weight):
-    box = cv2.getTextSize((0, 0), words, (0, 0), FONT, size, weight)
-    return (box[2], box[3]), 0
+def _width(words, font, size, weight, tracking=0.0):
+    return int(sum(_advance(c, font, size, weight) for c in words) + tracking * max(len(words) - 1, 0))
+
+
+def text(canvas, words, org, colour, size=13, weight=500, align=cv2.PUT_TEXT_ALIGN_LEFT, *, tracking=0.0,
+         font=SANS, shadow=True):
+    """Text with a soft dark edge so it reads on any background. `tracking` spaces the letters out.
+
+    Set letter by letter: OpenCV's own layout drops the space after a colon.
+    """
+    x, y = int(org[0]), int(org[1])
+    if align != cv2.PUT_TEXT_ALIGN_LEFT:
+        width = _width(words, font, size, weight, tracking)
+        x -= width if align == cv2.PUT_TEXT_ALIGN_RIGHT else width // 2
+    cursor = x
+    for char in words:
+        if char != " ":
+            if shadow:
+                cv2.putText(canvas, char, (int(cursor) + 1, y + 1), INK, font, size, weight)
+            cv2.putText(canvas, char, (int(cursor), y), colour, font, size, weight)
+        cursor += _advance(char, font, size, weight) + tracking
+
+
+def line(canvas, a, b, colour):
+    """A thin line with a dark edge, so it shows on light and dark backgrounds alike."""
+    cv2.line(canvas, a, b, INK, 3, cv2.LINE_AA)
+    cv2.line(canvas, a, b, colour, 1, cv2.LINE_AA)
+
+
+def callout(canvas, anchor, lines, colour, side):
+    """A small square on the point, a leader line out and up, and the label on its shelf.
+
+    side: 1 to put the label to the right of the point, -1 to the left; it flips when there is no room.
+    """
+    h, w = canvas.shape[:2]
+    ax, ay = int(anchor[0]), int(anchor[1])
+    width = max(_width(words, SANS, 13, 500, 1.5) for words in lines) + 10
+    if not 14 <= ax + side * (50 + width) <= w - 14:
+        side = -side
+    elbow = (ax + side * 50, int(min(max(ay - 40, 24 + 17 * len(lines)), h - 60)))
+    end_x = elbow[0] + side * width
+    cv2.rectangle(canvas, (ax - 4, ay - 4), (ax + 4, ay + 4), INK, 3)
+    cv2.rectangle(canvas, (ax - 4, ay - 4), (ax + 4, ay + 4), colour, 1)
+    line(canvas, (ax + side * 4, ay - 4), elbow, colour)
+    line(canvas, elbow, (end_x, elbow[1]), colour)
+    left = min(elbow[0], end_x) + 5
+    for i, words in enumerate(reversed(lines)):
+        text(canvas, words, (left, elbow[1] - 7 - 17 * i), colour, 13, 500, tracking=1.5)
+
+
+def _diamond(canvas, centre, size, colour, *, filled):
+    """The Watch Dogs 1 target mark."""
+    x, y = centre
+    corners = np.array(((x, y - size), (x + size, y), (x, y + size), (x - size, y)), np.int32)
+    cv2.polylines(canvas, [corners], True, INK, 3, cv2.LINE_AA)
+    if filled:
+        cv2.fillConvexPoly(canvas, corners, colour, cv2.LINE_AA)
+    cv2.polylines(canvas, [corners], True, colour, 1, cv2.LINE_AA)
+    cv2.circle(canvas, centre, 1, colour, -1)
+
+
+def _box(canvas, x, y, w, h, colour, opacity=1.0):
+    """A filled box; below full opacity the picture shows through."""
+    x0, y0 = max(int(x), 0), max(int(y), 0)
+    x1, y1 = min(int(x + w), canvas.shape[1]), min(int(y + h), canvas.shape[0])
+    if x1 <= x0 or y1 <= y0:
+        return
+    region = canvas[y0:y1, x0:x1]
+    if opacity >= 1.0:
+        region[:] = colour
+    else:
+        cv2.addWeighted(region, 1 - opacity, np.full_like(region, colour), opacity, 0, dst=region)
 
 
 def _fit(words, width, size):
     """Shorten to fit `width` pixels, with an ellipsis."""
-    if _size(words, size, 600)[0][0] <= width:
+    if _width(words, SANS, size, 400) <= width:
         return words
-    while words and _size(words + "…", size, 600)[0][0] > width:
+    while words and _width(words + "…", SANS, size, 400) > width:
         words = words[:-1]
     return words + "…"
 
 
 def wrap(words, width, size):
-    lines, line = [], ""
+    lines, current = [], ""
     for word in words.split():
-        trial = f"{line} {word}".strip()
-        if line and _size(trial, size, 600)[0][0] > width:
-            lines.append(line)
-            line = word
+        trial = f"{current} {word}".strip()
+        if current and _width(trial, SANS, size, 400) > width:
+            lines.append(current)
+            current = word
         else:
-            line = trial
-    return lines + [line] if line else lines
-
-
-def _slab(canvas, x, y, w, h):
-    region = canvas[y:y + h, x:x + w]
-    region[:] = region // 4
-
-
-def panel(canvas, x, y, w, h, title, accent):
-    """A dark see-through box with corner brackets and a solid title tab."""
-    _slab(canvas, x, y, w, h)
-    brackets(canvas, (x, y, x + w, y + h), accent, 12, 2)
-    (tw, _), _ = _size(title, 11, 800)
-    cv2.rectangle(canvas, (x, y), (x + tw + 16, y + 20), accent, -1)
-    text(canvas, title, (x + 8, y + 15), BLACK, 11, 800)
-    for i in range(4):  # a row of pixels after the title, a signature of the style
-        px = x + tw + 24 + 9 * i
-        cv2.rectangle(canvas, (px, y + 8), (px + 5, y + 13), accent if i % 2 == 0 else DIM, -1)
-
-
-def brackets(canvas, box, colour, length, thickness):
-    x0, y0, x1, y1 = (int(v) for v in box)
-    for cx, cy, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
-        cv2.line(canvas, (cx, cy), (cx + dx * length, cy), colour, thickness)
-        cv2.line(canvas, (cx, cy), (cx, cy + dy * length), colour, thickness)
-
-
-def _tag(canvas, words, org, colour):
-    (tw, th), _ = _size(words, 11, 800)
-    x, y = int(org[0]), int(org[1])
-    cv2.rectangle(canvas, (x, y - 16), (x + tw + 12, y + 2), colour, -1)
-    text(canvas, words, (x + 6, y - 2), BLACK, 11, 800)
-
-
-def _pixels(canvas, x, y, now):
-    """A small block of flickering pixels, the logo corner."""
-    beat = int(now * 6)
-    for row in range(4):
-        for col in range(4):
-            on = (row * 4 + col + beat) % 5 in (0, 2)
-            cv2.rectangle(canvas, (x + 7 * col, y + 7 * row), (x + 7 * col + 5, y + 7 * row + 5),
-                          MAGENTA if on else DIM, -1)
-
-
-def segments(canvas, x, y, w, value, colour):
-    """A bar made of blocks. `value` from 0 to 1; None draws an empty bar."""
-    count = max(1, w // 8)
-    lit = 0 if value is None else round(max(0.0, min(1.0, value)) * count)
-    for i in range(count):
-        cv2.rectangle(canvas, (x + 8 * i, y), (x + 8 * i + 5, y + 10), colour if i < lit else DIM, -1)
-
-
-def sparkline(canvas, values, area, colour):
-    x, y, w, h = area
-    values = [v for v in values if v is not None]
-    if len(values) < 2:
-        return
-    top = max(max(values), 1e-6)
-    step = w / (len(values) - 1)
-    points = np.array([(x + i * step, y + h - h * v / top) for i, v in enumerate(values)], np.int32)
-    cv2.polylines(canvas, [points], False, colour, 1, cv2.LINE_AA)
-    text(canvas, f"{top:.0f}", (x + w, y + 8), DIM, 9, 600, cv2.PUT_TEXT_ALIGN_RIGHT)
-
-
-def reticle(canvas, point, now, colour):
-    """Turning arcs around the point that drives the cursor."""
-    angle = (now * 120) % 360
-    for start in (0, 120, 240):
-        cv2.ellipse(canvas, point, (15, 15), angle, start, start + 70, colour, 2, cv2.LINE_AA)
-    x, y = point
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        cv2.line(canvas, (x + 20 * dx, y + 20 * dy), (x + 26 * dx, y + 26 * dy), colour, 2)
-
-
-def _number(value, pattern, unit=""):
-    value = finite(value)
-    if value is None:
-        return "--"
-    return pattern.format(value) + (f" {unit}" if unit else "")
+            current = trial
+    return lines + [current] if current else lines

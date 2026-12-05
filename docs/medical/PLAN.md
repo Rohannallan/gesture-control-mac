@@ -163,6 +163,24 @@ identity rules: nobody is named from a body.
 - Not yet: naming someone from the body alone (needs a second person's takes), and more than one
   person (M6).
 
+**F: more of the person and the room (owner, 5 December 2026).** "Can we map out even more stuff
+about the person and also the surroundings?" Built one by one; all measurements, none acted on.
+- F1 the face in detail, medical layer only: the outlines of face, lips, eyes, brows and irises
+  (136 of 478 points) and the 52 expression scores, at no cost; how open each eye and the mouth
+  are, and how level the mouth is against the eyes (the face-symmetry groundwork for M5). The
+  control path still may not read eyes or expressions (tests/test_head.py).
+- F2 how light the picture is, on every frame: so "too dark to see" can be told from "nobody
+  there" once a recording in the dark sets the level.
+- F3 people and things: MediaPipe's object detector twice a second on its own thread; how many
+  people, which things, which are in a hand. Low sightings happen ("spoon" at 0.3): a rule sets
+  its own level from recordings.
+- F4 breathing movement and F5 activity, built and held back (BREATHING_PROVEN, ACTIVITY_PROVEN):
+  shown in the lab marked unproven, read by nothing else, until the proof takes B01 to B05 and
+  A01 to A03 (`gesture_control/proof_report.py`) show they work. The posture takes could not:
+  each was too short and full of moving into position. Breathing never says "not breathing";
+  activity never counts an unseen second as still.
+- Not built: heart rate from skin colour (unreliable with a webcam; later, if at all).
+
 **C: camera setup and distance** (owner, 5 December 2026), when an external camera arrives:
 measure how large the person is in the picture and say which features work from there; use a
 higher-resolution camera by cutting out the person for the face and hand models; enrol faces

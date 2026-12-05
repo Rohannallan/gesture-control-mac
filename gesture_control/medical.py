@@ -4,6 +4,8 @@ Measurements become observations (observations.py), observations and hand signs 
 scene (assist.py). The scene decides; this module only feeds it. Nothing here posts input.
 """
 
+from gesture_control.activity import ActivityWatcher
+from gesture_control.breathing import BreathingWatcher
 from gesture_control.drop import DropWatcher
 from gesture_control.face_signs import face_signs
 from gesture_control.hand_signs import SignWatcher
@@ -21,6 +23,8 @@ class MedicalWatch:
         self.drop = DropWatcher()
         self.posture = PostureWatcher()  # named, shown; no rule acts on it yet
         self.face = None  # the newest FaceSigns, shown; no rule acts on them yet
+        self.breathing = BreathingWatcher()  # unproven: shown in the lab only (BREATHING_PROVEN)
+        self.activity = ActivityWatcher()  # unproven: shown in the lab only (ACTIVITY_PROVEN)
 
     def reset(self):
         self.observations.reset()
@@ -28,6 +32,8 @@ class MedicalWatch:
         self.drop.reset()
         self.posture.reset()
         self.face = None
+        self.breathing.reset()
+        self.activity.reset()
 
     def frame(self, scene, now, raw, derived, *, armed, person=None):
         """Feed one frame to `scene` (a SandboxAssist). Returns what Ruby says.
@@ -45,6 +51,8 @@ class MedicalWatch:
         dropped = self.drop.update(now, raw, face_visible)
         self.posture.update(now, raw.body is not None, derived.body)
         self.face = face_signs(raw.head, raw.camera.width, raw.camera.height)
+        self.breathing.update(now, raw)
+        self.activity.update(now, raw)
         lines = list(scene.step(now, armed=armed, present=observations.in_view, collapse=collapse,
                                 shaking=observations.observed("hands_fast"), arms=observations.observed("arms_up"),
                                 lean=observations.observed("shoulders_tilted"), drop=dropped))

@@ -177,6 +177,24 @@ POSTURE_HOLD_S = 1.0
 # recorded: MediaPipe's own example level, not yet checked on recordings.
 OBJECTS_INTERVAL_S = 0.5
 OBJECT_MIN_SCORE = 0.3
+# Breathing movement (medical F4). UNPROVEN: built on the owner's request and held back. Its
+# levels are first guesses, to be set from the proof takes (B01 to B05 in RECORD_COMMANDS.md);
+# until BREATHING_PROVEN is True it is shown in the lab marked unproven and nothing else reads it.
+# The shoulders' height, in shoulder-widths, over the last BREATHING_WINDOW_S; a rate only when
+# they moved less than BREATHING_STILL_WIDTHS (standard deviation, the slow drift taken out) and
+# the strongest rhythm between 6 and 42 a minute stands BREATHING_MIN_STRENGTH times above the
+# band's middle.
+BREATHING_PROVEN = False
+BREATHING_WINDOW_S = 30.0
+BREATHING_STILL_WIDTHS = 0.05
+BREATHING_MIN_STRENGTH = 4.0
+# Activity (medical F5). UNPROVEN, held back like breathing: shown in the lab marked unproven,
+# read by nothing else, until ACTIVITY_PROVEN. A second counts as moving when the middle of the
+# shoulders moved faster than ACTIVITY_MOVING_WIDTHS_S shoulder-widths a second in it: a first
+# guess, to be set from the proof takes (A01 to A03). ACTIVITY_HISTORY_S of seconds are kept.
+ACTIVITY_PROVEN = False
+ACTIVITY_MOVING_WIDTHS_S = 0.3
+ACTIVITY_HISTORY_S = 3600
 # Keeping a name while the face is hidden (body continuity). The body seen with the face is
 # followed until both shoulders have been out of view for more than CONTINUITY_GAP_S. In the
 # owner's takes the pose model lost the shoulders for at most 0.1 s while sitting, up to 2.07 s

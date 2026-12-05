@@ -44,6 +44,8 @@ from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
 from gesture_control.derive import body_signals
+from gesture_control.activity import describe as describe_activity
+from gesture_control.breathing import describe as describe_breathing
 from gesture_control.face_signs import describe as describe_face
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
@@ -986,6 +988,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
                 lines.append(describe_face(medical.face))
                 lines.append(describe_surroundings(surroundings(raw)))
+                lines.append(describe_breathing(medical.breathing.reading()))
+                lines.append(describe_activity(medical.activity.reading()))
                 lines.append(f"Light: brightness {raw.camera.brightness:.2f}, contrast {raw.camera.contrast:.2f}")
                 if named is not None and profiles is not None:
                     lines.append(describe_profile(named, profiles.profile(named)))
