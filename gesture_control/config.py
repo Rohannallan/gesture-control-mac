@@ -177,6 +177,16 @@ POSTURE_HOLD_S = 1.0
 # recorded: MediaPipe's own example level, not yet checked on recordings.
 OBJECTS_INTERVAL_S = 0.5
 OBJECT_MIN_SCORE = 0.3
+# A closer look at each hand (owner, 5 December 2026: a mouse and a remote in his hand went
+# unnamed). The detector also looks at a square around each hand, OBJECT_HAND_ZOOM times the
+# hand's size and at least OBJECT_CROP_MIN_PX, so a held thing fills more of its picture.
+# Kept only if gesture_control/object_check.py shows it finds held things the full picture misses.
+OBJECT_HAND_ZOOM = 2.5
+OBJECT_CROP_MIN_PX = 160
+# Ruby says a thing plainly at OBJECT_SURE_SCORE or more, and "it might be" below it.
+OBJECT_SURE_SCORE = 0.5
+# "What am I holding" waits at most this long for a look taken after the question.
+OBJECT_ASK_WAIT_S = 2.5
 # Breathing movement (medical F4). UNPROVEN: built on the owner's request and held back. Its
 # levels are first guesses, to be set from the proof takes (B01 to B05 in RECORD_COMMANDS.md);
 # until BREATHING_PROVEN is True it is shown in the lab marked unproven and nothing else reads it.

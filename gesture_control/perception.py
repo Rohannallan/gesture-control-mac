@@ -13,7 +13,9 @@ import numpy as np
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
-from gesture_control.config import MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE, OBJECT_MIN_SCORE
+from gesture_control.config import (
+    MAX_HANDS, MIN_DETECTION_CONFIDENCE, MIN_TRACKING_CONFIDENCE, OBJECT_CROP_MIN_PX, OBJECT_HAND_ZOOM, OBJECT_MIN_SCORE,
+)
 from gesture_control.signals import (
     BodyJoint, BodyObservation, HeadObservation, Landmark, ObjectSighting, ObjectsObservation, to_ns,
 )
@@ -237,22 +239,51 @@ class ObjectDetector:
         ))
         self._last_ms = 0
 
-    def detect(self, frame_bgr, stamp):
-        """What is in a BGR frame captured at `stamp` seconds; an empty tuple when nothing is."""
-        self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        result = self._detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
+    def detect(self, frame_bgr, stamp, hands=()):
+        """What is in a BGR frame captured at `stamp` seconds; an empty tuple when nothing is.
+
+        `hands`: (left, top, right, bottom) boxes, normalized, of the hands in the frame. Each is
+        also looked at closely (hand_crop), and what is found there is given in frame terms."""
         height, width = frame_bgr.shape[:2]
-        seen = []
+        seen = list(self._look(frame_bgr, stamp, 0, 0, width, height, width, height))
+        for box in hands:
+            left, top, right, bottom = hand_crop(box, width, height)
+            seen += self._look(frame_bgr[top:bottom, left:right], stamp, left, top, right - left, bottom - top,
+                               width, height)
+        return ObjectsObservation(to_ns(stamp), tuple(seen))
+
+    def _look(self, picture, stamp, left, top, across, down, width, height):
+        # Video mode rejects a timestamp that does not increase: each look of one frame is a millisecond on.
+        self._last_ms = max(int(stamp * 1000), self._last_ms + 1)
+        rgb = cv2.cvtColor(np.ascontiguousarray(picture), cv2.COLOR_BGR2RGB)
+        result = self._detector.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), self._last_ms)
+        scale_x, scale_y = across / picture.shape[1], down / picture.shape[0]
         for detection in result.detections:
             best, box = detection.categories[0], detection.bounding_box
-            seen.append(ObjectSighting(best.category_name, round(float(best.score), 3),
-                                       round(box.origin_x / width, 4), round(box.origin_y / height, 4),
-                                       round(box.width / width, 4), round(box.height / height, 4)))
-        return ObjectsObservation(to_ns(stamp), tuple(seen))
+            yield ObjectSighting(best.category_name, round(float(best.score), 3),
+                                 round((left + box.origin_x * scale_x) / width, 4),
+                                 round((top + box.origin_y * scale_y) / height, 4),
+                                 round(box.width * scale_x / width, 4), round(box.height * scale_y / height, 4))
 
     def close(self):
         self._detector.close()
+
+
+def hand_box(landmarks):
+    """(left, top, right, bottom), normalized, around a hand's points."""
+    xs, ys = [point.x for point in landmarks], [point.y for point in landmarks]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def hand_crop(box, width, height):
+    """The square in pixels, inside the frame, around a hand box: OBJECT_HAND_ZOOM times its size."""
+    left, top, right, bottom = box
+    side = max((right - left) * width, (bottom - top) * height) * OBJECT_HAND_ZOOM
+    side = int(min(max(side, OBJECT_CROP_MIN_PX), width, height))
+    cx, cy = (left + right) / 2 * width, (top + bottom) / 2 * height
+    x0 = int(min(max(cx - side / 2, 0), width - side))
+    y0 = int(min(max(cy - side / 2, 0), height - side))
+    return x0, y0, x0 + side, y0 + side
 
 
 def _outline(mask):

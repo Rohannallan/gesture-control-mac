@@ -25,13 +25,13 @@ class LatestModel:
         self._thread = threading.Thread(target=self._loop, name=name, daemon=True)
         self._thread.start()
 
-    def offer(self, frame, stamp):
-        """Hand over a camera frame taken at `stamp` seconds. Returns at once."""
+    def offer(self, frame, stamp, *more):
+        """Hand over a camera frame taken at `stamp` seconds, and anything more `detect` takes. Returns at once."""
         if self.error is not None or stamp - self._offered_stamp < self._interval:
             return
         self._offered_stamp = stamp
         with self._cond:
-            self._job = (frame.copy(), stamp)
+            self._job = (frame.copy(), stamp, more)
             self._cond.notify()
 
     def latest(self):
@@ -51,10 +51,10 @@ class LatestModel:
                 self._cond.wait_for(lambda: self._job is not None or not self._running)
                 if not self._running:
                     return
-                (frame, stamp), self._job = self._job, None
+                (frame, stamp, more), self._job = self._job, None
             started = time.perf_counter()
             try:
-                observation = self._landmarker.detect(frame, stamp)
+                observation = self._landmarker.detect(frame, stamp, *more)
             except Exception as error:  # a model failure ends this model's tracking, not the session
                 self.error = error
                 self._result = (None, None)

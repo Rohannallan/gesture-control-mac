@@ -40,7 +40,7 @@ import cv2
 from gesture_control import identity
 from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
 from gesture_control.config import (
-    CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+    CAMERA_GIVE_UP_S, CAMERA_STALL_S, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -63,8 +63,8 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, available_voices
 from gesture_control.lab import MODES
 from gesture_control.lab_view import render_lab
 from gesture_control.output import QuartzMouseOutput, ensure_event_access
-from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker
-from gesture_control.surroundings import describe as describe_surroundings, surroundings
+from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker, hand_box
+from gesture_control.surroundings import describe as describe_surroundings, holding_reply, seen_reply, surroundings
 from gesture_control.pipeline import Pipeline
 from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
 from gesture_control.ruby import (
@@ -573,6 +573,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     camera_active = False
     person = None  # who is in view, from face identity; None when it is off
     asked_who = None  # (request, when) while "who do you see" waits for a fresh look
+    asked_what = None  # (request, command, when, the look before) while "what am I holding" waits for a fresh look
 
     def current_state():
         nonlocal revision, control_state
@@ -654,7 +655,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def shortcuts():
         """Apply pending controls and return True if Ruby asked to stop the session."""
-        nonlocal tracked_stop, asked_who
+        nonlocal tracked_stop, asked_who, asked_what
         if hotkey is not None and vertical not in CURSOR_STILL:
             for _ in range(hotkey.pressed()):
                 toggle("control")
@@ -724,6 +725,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:  # answered from a fresh look in step(), not from the remembered name
                     face_identity.ask()
                     asked_who = (request, time.perf_counter())
+                    continue
+            elif command in (Command.HOLDING, Command.SEE):
+                if objects_tracker is None or objects_tracker.error is not None:
+                    outcome, text = "blocked", "I can't look at things right now: the object model isn't running."
+                else:  # answered in step(), from a look taken after the question
+                    asked_what = (request, command, time.perf_counter(), objects_tracker.latest()[0])
                     continue
             elif command is Command.ENROL:
                 name = (request.argument if request else None) or live_assist.owner
@@ -854,7 +861,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
-        nonlocal visible_hands, camera_active, person, asked_who
+        nonlocal visible_hands, camera_active, person, asked_who, asked_what
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -889,10 +896,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         if body_tracker and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
             body_tracker.offer(frame, stamp)
-        if objects_tracker and vertical is not Vertical.CONTROL:
-            objects_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
+        looking = objects_tracker is not None and (vertical is not Vertical.CONTROL or asked_what is not None)
+        if looking:  # after the hands, so the detector can look closer at each
+            objects_tracker.offer(frame, stamp, tuple(hand_box(hand.image_landmarks) for hand in detections))
         now = last_frame_t = time.perf_counter()
         metrics.infer_ms.append((now - t0) * 1000)
         metrics.frame(now, seq)
@@ -903,7 +911,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                  brightness=brightness, contrast=contrast)
         head_seen, head_ms = head.latest() if head else (None, None)
         body_seen = body_tracker.latest()[0] if body_tracker else None
-        objects_seen = objects_tracker.latest()[0] if objects_tracker and vertical is not Vertical.CONTROL else None
+        objects_seen = objects_tracker.latest()[0] if looking else None
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
                              metrics.infer_ms[-1], head_ms, body_seen, objects_seen)
         if transforms is not None:
@@ -914,6 +922,18 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             transform_ready = transform_token is not None
         result = pipeline.step(raw, transform_ready=transform_ready)
         send(result.commands, transform_token)
+        if asked_what is not None:
+            request, command, asked_at, before = asked_what
+            waited = time.perf_counter() - asked_at
+            if (objects_seen is not None and objects_seen is not before) or waited >= OBJECT_ASK_WAIT_S:
+                asked_what = None
+                found = surroundings(raw) if objects_seen is not before else None
+                text = holding_reply(found, raw.hands) if command is Command.HOLDING else seen_reply(found)
+                if ruby is not None:
+                    if request is not None:
+                        ruby.reply_action(request, "applied", text, current_state())
+                    else:
+                        ruby.reply(text)
         if face_identity is not None:
             # Without the face tracker, every check decides for itself whether a face is there.
             holds = continuity.update(to_seconds(last_ns), raw)
