@@ -15,7 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
 from pathlib import Path
 
+from gesture_control.cameras import missing_words, other, remember, remembered, spoken, which_words
 from gesture_control.cards import CARDS, urgent_report
+from gesture_control.capture import present as cameras_present
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
@@ -62,6 +64,12 @@ class Command(Enum):
     THEME = "play my theme"  # the owner's theme song (theme.py); played here, in Ruby's process
     THEME_OFF = "stop the music"
     LAYER = "change what the screen shows"  # a HUD layer or preset (layers.py); the request is the argument
+    # Which camera has gesture control (cameras.py). Owner, 6 December 2026: he moves it to the
+    # camera that faces him; the Mac's camera is the default.
+    CAMERA_KREO = "give the kreo gesture control"
+    CAMERA_MAC = "give the mac camera gesture control"
+    CAMERA_SWAP = "swap the cameras"
+    CAMERA_WHICH = "which camera are you using"
 
 
 @dataclass(frozen=True)
@@ -199,6 +207,28 @@ def _phrases():
         phrases[phrase] = Command.THEME_OFF
     for phrase in ("bye bye", "goodbye", "good bye", "good by", "by by", "bye by", "bye", "go to sleep"):
         phrases[phrase] = Command.SLEEP
+    # Whisper writes Kreo as Creo or Krio too. "the" is optional (_known_command).
+    names = {Command.CAMERA_KREO: ("kreo", "creo", "krio", "kreo webcam", "kreo camera", "creo camera", "webcam",
+                                   "external camera", "usb camera"),
+             Command.CAMERA_MAC: ("mac camera", "mac s camera", "macbook camera", "built in camera",
+                                  "laptop camera", "mac", "mac s own camera", "mac own camera")}
+    for command, cameras in names.items():
+        for name in cameras:
+            for form in ("use {}", "switch to {}", "change to {}", "move to {}", "go to {}", "use {} for gesture control",
+                         "give {} gesture control", "give {} access to gesture control", "give {} control",
+                         "give gesture control to {}", "move gesture control to {}", "switch gesture control to {}",
+                         "put gesture control on {}", "gesture control on {}", "let {} have gesture control",
+                         "hand gesture control to {}", "give {} the gesture control", "give {} the controls"):
+                phrases[form.format(name)] = command
+    for phrase in ("swap the cameras", "swap cameras", "switch cameras", "switch the cameras", "change cameras",
+                   "change the camera", "switch camera", "switch the camera", "use the other camera",
+                   "switch to the other camera", "other camera", "give the other camera gesture control"):
+        phrases[phrase] = Command.CAMERA_SWAP
+    for phrase in ("which camera are you using", "what camera are you using", "which camera", "which camera is on",
+                   "which camera is gesture control on", "which camera has gesture control",
+                   "which cameras are connected", "what cameras are connected", "is the webcam connected",
+                   "is the kreo connected", "which camera are you looking through"):
+        phrases[phrase] = Command.CAMERA_WHICH
     return phrases
 
 
@@ -271,7 +301,13 @@ _MODEL_CONTROL = {
     "WATCH": Command.WATCH,
     "THEME": Command.THEME,
     "THEME_OFF": Command.THEME_OFF,
+    "CAMERA_KREO": Command.CAMERA_KREO,
+    "CAMERA_MAC": Command.CAMERA_MAC,
+    "CAMERA_SWAP": Command.CAMERA_SWAP,
+    "CAMERA_WHICH": Command.CAMERA_WHICH,
 }
+# Camera choices need no session: with nothing running Ruby keeps the choice for the next one.
+_CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP, Command.CAMERA_WHICH}
 # Ruby plays and stops the theme herself, at once, whatever is running. "I am here" said to
 # someone else must not start music, so the theme needs her name even inside a session.
 _THEME_ACTIONS = {Command.THEME, Command.THEME_OFF}
@@ -714,6 +750,19 @@ def describe_status(status):
             f"I can see {visible}, in {mode} mode. Mouse control is {mouse}.")
 
 
+def idle_camera(command, present=None):
+    """Ruby's answer to a camera command with nothing running: the choice is kept for the next session."""
+    present = cameras_present() if present is None else present
+    control = remembered()
+    if command is Command.CAMERA_WHICH:
+        return which_words(control, present, running=False)
+    choice = {Command.CAMERA_KREO: "kreo", Command.CAMERA_MAC: "mac"}.get(command) or other(control)
+    if choice not in present:
+        return missing_words(choice, present)
+    remember(choice)
+    return f"Done, sir. Gesture control will use {spoken(choice)} when it starts."
+
+
 def controller_stamp(status):
     if status.get("gesture_layer") == "stopped":
         return ("idle",)
@@ -845,6 +894,13 @@ class RubyListener:
                 return self.launch.two_hand
             if command == Command.STATUS:
                 self.speak_status(request.turn if request else None)
+                continue
+            if command in _CAMERA_ACTIONS:
+                words = idle_camera(command)
+                if request:
+                    self.action_result(request.turn, "applied", words, self.gesture_status())
+                else:
+                    self.speak(words)
                 continue
             if command is Command.URGENT:  # its card was spoken when it was heard
                 continue
@@ -1462,6 +1518,10 @@ class RubyListener:
             if action in _THEME_ACTIONS and directed and not (_NEGATION.search(phrase) or _MENTION.search(phrase)):
                 self._theme_action(action)
                 return
+            if action in _CAMERA_ACTIONS and directed and not (_NEGATION.search(phrase) or _MENTION.search(phrase)):
+                self._commands.append(CommandRequest(action, turn))  # answered from the real cameras
+                self._condition.notify_all()
+                return
             if action is Command.REPORT:
                 self._commands.append(CommandRequest(action, turn))
                 self._condition.notify_all()
@@ -1484,7 +1544,7 @@ class RubyListener:
                     speech = "Say my name and tell me what to change."
                 elif stamp is None or stamp != controller_stamp(self.gesture_status()):
                     speech = "I can't verify the current controls. Try asking again."
-                elif stamp == ("idle",) and action not in _LAUNCHES:
+                elif stamp == ("idle",) and action not in _LAUNCHES | _CAMERA_ACTIONS:
                     speech = "Gesture control is off."
                 else:
                     # Her own offer is the question, so one yes carries it out. A reply that

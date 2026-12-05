@@ -1,0 +1,151 @@
+"""Which camera has gesture control: chosen, remembered, switched safely, and said by Ruby (C1)."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from v0_harness import CLICK, DEVICES, OPEN, STALL, hand, run_v0, script
+from test_vertical import _session
+
+from gesture_control import cameras, capture
+from gesture_control.ruby import Command, _known_command, idle_camera
+
+
+def _held_drag_then(key_or_action, cameras_connected):
+    """Control and drag on, a pinch held into a drag, then `key_or_action` mid-drag with the pinch still
+    held for 25 frames (0.83 s): less than HAND_GONE_S and HAND_SETTLE_S together, the time a hand
+    on the new camera needs before it can press."""
+    frames = script((10, hand(**OPEN)), (30, hand(**CLICK)), (25, hand(**CLICK)), (10, hand(**OPEN)))
+    run = run_v0(frames, {0: "m", 1: "d", 39: key_or_action}, cameras=cameras_connected)
+    return run
+
+
+class Remembered(unittest.TestCase):
+    def test_the_choice_is_kept_and_a_bad_or_missing_file_means_the_macs_camera(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "camera.json"
+            self.assertEqual(cameras.remembered(path), "mac")
+            cameras.remember("kreo", path)
+            self.assertEqual(cameras.remembered(path), "kreo")
+            path.write_text('{"control": "phone"}', encoding="utf-8")
+            self.assertEqual(cameras.remembered(path), "mac")
+            path.write_text("not json", encoding="utf-8")
+            self.assertEqual(cameras.remembered(path), "mac")
+
+    def test_the_camera_flag_is_remembered_once_the_camera_opens(self):
+        run = run_v0(script((5, hand(**OPEN))), argv=["--camera", "kreo"], cameras=["mac", "kreo"])
+        self.assertEqual(run.opened, ["kreo"])
+        self.assertIn("Camera: Kreo Owl Camera (kreo)", run.output)
+
+    def test_without_the_flag_the_remembered_camera_opens(self):
+        with mock.patch("gesture_control.app.remembered", return_value="kreo"):
+            run = run_v0(script((5, hand(**OPEN))), cameras=["mac", "kreo"])
+        self.assertEqual(run.opened, ["kreo"])
+
+
+class SwitchMidSession(unittest.TestCase):
+    """The k key, or Ruby, gives gesture control to the other camera (owner, 6 December 2026)."""
+
+    def test_a_held_drag_is_let_go_and_the_new_camera_cannot_click_at_once(self):
+        run = _held_drag_then("k", ["mac", "kreo"])
+        self.assertEqual(run.opened, ["mac", "kreo"])
+        self.assertIn("Gesture control is on the Kreo webcam now, sir.", run.output)
+        buttons = run.buttons
+        self.assertEqual(buttons.count(("down", 1)), 1)  # the one drag, before the switch
+        self.assertEqual(buttons[-1], ("up", 1))  # let go at the switch, and nothing pressed after it
+
+    def test_once_the_hand_has_settled_on_the_new_camera_a_click_works(self):
+        frames = script((10, hand(**OPEN)), (40, hand(**OPEN)), (4, hand(**CLICK)), (10, hand(**OPEN)))
+        run = run_v0(frames, {0: "m", 12: "k"}, cameras=["mac", "kreo"])
+        self.assertEqual(run.opened, ["mac", "kreo"])
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
+
+    def test_rubys_commands_move_gesture_control_and_say_which_camera(self):
+        # Spaced beyond the half second after each switch, when the preview shows no frame.
+        run, replies = _session(["--unified"], {2: ["CAMERA_KREO"], 25: ["CAMERA_WHICH"], 27: ["CAMERA_SWAP"],
+                                                50: ["CAMERA_MAC"]},
+                                frames=script((70, hand(**OPEN))), cameras=["mac", "kreo"])
+        self.assertEqual(run.opened, ["mac", "kreo", "mac"])
+        for said in ("Gesture control is on the Kreo webcam now, sir.",
+                     "Gesture control is using the Kreo webcam at 30.0 frames a second, sir. "
+                     "Connected: the Mac's camera and the Kreo webcam.",
+                     "Gesture control is on the Mac's camera now, sir.",
+                     "Gesture control is already on the Mac's camera, sir."):
+            self.assertIn(said, replies)
+
+    def test_switching_to_a_camera_that_is_not_connected_changes_nothing(self):
+        run = _held_drag_then("k", ["mac"])
+        self.assertEqual(run.opened, ["mac"])
+        self.assertIn("The Kreo webcam isn't connected, sir. Connected: the Mac's camera.", run.output)
+        self.assertEqual(run.buttons, [("down", 1), ("up", 1)])  # the drag ran its course, released by the hand
+
+    def test_unplugging_the_camera_in_use_moves_gesture_control_to_the_other(self):
+        connected = ["mac", "kreo"]
+        frames = script((10, hand(**OPEN)), (40, STALL), (20, hand(**OPEN)))
+        run = run_v0(frames, {0: "m", 3: lambda: connected.remove("kreo")}, argv=["--camera", "kreo"],
+                     cameras=connected)
+        self.assertEqual(run.opened, ["kreo", "mac"])
+        self.assertIn("The Kreo webcam was unplugged, sir. Gesture control is on the Mac's camera now.", run.output)
+        self.assertNotIn("No camera frames arriving", run.output)
+
+    def test_unplugged_with_no_other_camera_the_session_ends_as_before(self):
+        connected = ["kreo"]
+        frames = script((10, hand(**OPEN)), (40, STALL), (20, hand(**OPEN)))
+        run = run_v0(frames, {3: lambda: connected.remove("kreo")}, argv=["--camera", "kreo"], cameras=connected)
+        self.assertIn("The Kreo webcam was unplugged, sir, and no other camera is connected.", run.output)
+        self.assertIn("No camera frames arriving", run.output)
+
+
+class CameraWatch(unittest.TestCase):
+    def test_plugging_in_and_unplugging_are_noticed_once_each(self):
+        connected = [DEVICES["mac"]]
+        with mock.patch.object(capture, "connected", lambda: list(connected)), \
+                mock.patch.object(capture, "CAMERA_POLL_S", 3600):
+            watch = capture.CameraWatch()
+            connected.append(DEVICES["kreo"])
+            watch.poll()
+            watch.poll()
+            self.assertEqual(watch.changes(), [("kreo", True)])
+            connected.remove(DEVICES["kreo"])
+            watch.poll()
+            self.assertEqual(watch.changes(), [("kreo", False)])
+            self.assertEqual(watch.changes(), [])
+            watch.running = False
+
+
+class RubyWords(unittest.TestCase):
+    def test_her_phrases_for_each_camera(self):
+        for phrase, command in (("give the kreo gesture control", Command.CAMERA_KREO),
+                                ("give kreo access to gesture control", Command.CAMERA_KREO),
+                                ("use the webcam", Command.CAMERA_KREO),
+                                ("switch to creo", Command.CAMERA_KREO),
+                                ("move gesture control to the mac camera", Command.CAMERA_MAC),
+                                ("use the built in camera", Command.CAMERA_MAC),
+                                ("swap the cameras", Command.CAMERA_SWAP),
+                                ("which camera are you using", Command.CAMERA_WHICH),
+                                ("is the webcam connected", Command.CAMERA_WHICH)):
+            self.assertIs(_known_command(phrase), command, phrase)
+
+    def test_with_nothing_running_the_choice_is_kept_for_the_next_session(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(cameras, "CHOICE_PATH", Path(folder) / "camera.json"):
+            path = Path(folder) / "camera.json"
+            with mock.patch("gesture_control.ruby.remembered", lambda: cameras.remembered(path)), \
+                    mock.patch("gesture_control.ruby.remember", lambda choice: cameras.remember(choice, path)):
+                both = {"mac": "MacBook Air Camera", "kreo": "Kreo Owl Camera"}
+                self.assertEqual(idle_camera(Command.CAMERA_KREO, both),
+                                 "Done, sir. Gesture control will use the Kreo webcam when it starts.")
+                self.assertEqual(cameras.remembered(path), "kreo")
+                self.assertEqual(idle_camera(Command.CAMERA_WHICH, both),
+                                 "Gesture control will use the Kreo webcam when it starts, sir. "
+                                 "Connected: the Mac's camera and the Kreo webcam.")
+                self.assertEqual(idle_camera(Command.CAMERA_SWAP, both),
+                                 "Done, sir. Gesture control will use the Mac's camera when it starts.")
+                self.assertEqual(idle_camera(Command.CAMERA_KREO, {"mac": "MacBook Air Camera"}),
+                                 "The Kreo webcam isn't connected, sir. Connected: the Mac's camera.")
+                self.assertEqual(cameras.remembered(path), "mac")  # a missing camera is never chosen
+
+
+if __name__ == "__main__":
+    unittest.main()

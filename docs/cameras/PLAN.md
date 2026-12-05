@@ -7,7 +7,16 @@ Owner's request, 6 December 2026:
 3. switch easily between the Kreo and the Mac's camera, back and forth, and a combined mode;
 4. give Ruby complete access to both cameras.
 
-Step 1 is done (commit a9c9f78). This plan covers 2 to 4. Nothing below it is built yet.
+Step 1 is done (commit a9c9f78). This plan covers 2 to 4.
+
+Owner's decisions, 6 December 2026:
+- Gesture control goes to whichever camera faces him, in single and combined mode alike: the
+  Mac's camera by default, the Kreo when he is turned towards it and asks Ruby.
+- The AGENTS.md rule below is approved, and the choice is remembered.
+- The Kreo's resolution and wide angle are to be used much more, and depth from measured
+  distance is wanted later (C5).
+
+C1 is built (see "Order of work").
 
 ## What each camera is (measured 6 December 2026)
 
@@ -42,9 +51,9 @@ stays a separate view.
 | `kreo` | Kreo, 640x480 at 60 | the same camera |
 | `both` | one camera (the **control** camera), 640x480 | the other (the **watch** camera), at 1080p |
 
-In `both`, which camera does which is a setting. The proposed default is **control = Mac's camera,
-watch = Kreo**: the cursor stays on the camera it was tuned on, and the Kreo can be placed for the
-side view. Swapping them is one command.
+In `both`, gesture control goes to one camera and the other watches. The default is **control =
+Mac's camera, watch = Kreo**. The owner moves gesture control to the camera that faces him ("give
+the Kreo gesture control"), and the other takes over watching.
 
 **How to switch:**
 
@@ -58,10 +67,9 @@ side view. Swapping them is one command.
   pressed. Hand tracks start fresh on the new camera, because the same hand is somewhere else in a
   different picture.
 - **A key in the preview window** (for example `v`) cycles mac → kreo → both.
-- **Unplugged mid-session:** in `kreo`, the cursor stalls, then the program stops after
-  `CAMERA_GIVE_UP_S` as today, and Ruby says the Kreo was disconnected. In `both`, the session
-  carries on with the remaining camera in the single mode, and Ruby says so. It never switches
-  quietly.
+- **Unplugged mid-session:** gesture control moves to the other camera and Ruby says so. With
+  no other camera the session ends as it always has when the camera stops, and she says that
+  too. It never switches quietly.
 
 ## Ruby's access (job 4)
 
@@ -90,17 +98,13 @@ side view. Swapping them is one command.
 
 Multi-camera was out of V2 scope. Proposed text:
 
-> Two cameras (owner, 6 December 2026): the Mac's camera and a USB webcam, chosen by name, never
-> by number. Each camera's measurements keep their own source and timestamps; the two views are
-> never fused into one picture or 3D. One camera moves the cursor at a time, at 640x480. Identity
-> is checked per camera, and only a confirmed face links the two views to one person. A camera
-> that goes missing is reported, never silently replaced.
+Added to AGENTS.md on 6 December 2026 (see "Two cameras" there).
 
 ## Order of work
 
 Each phase gets its own commit and tests.
 
-1. **C1 Switching (job 3, single camera):**
+1. **C1 Switching (job 3, single camera). Built 6 December 2026:**
    - `--camera` remembered between runs;
    - Ruby's switch commands and the window key;
    - a safe mid-session switch;
@@ -121,7 +125,11 @@ Each phase gets its own commit and tests.
    Measured: cursor frames and hand-model time with both running (a simulated second stream kept
    the cursor at 30 frames a second at about 0.9 of one core), and heat on the fanless Air over a
    long session.
-4. **C4 Evidence:**
+4. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
+   the medical layer already measures (shoulder width in the person's body profile), and later
+   from the two cameras together, once calibrated. Its own recorded experiment, read by nothing
+   until it is shown to work.
+5. **C4 Evidence:**
    - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
    - side-view recordings for the medical layer;
    - your face enrolled through the Kreo.

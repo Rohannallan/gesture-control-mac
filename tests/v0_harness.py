@@ -8,6 +8,7 @@ these tests describe what V0 actually does, not what a spec says it should do.
 import contextlib
 import io
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -24,7 +25,7 @@ from gesture_control import app as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
-from gesture_control import capture, config, mapping, perception, recording  # noqa: E402
+from gesture_control import cameras as camera_choice, capture, config, mapping, perception, recording  # noqa: E402
 from gesture_control.assist import _QuietPlaces  # noqa: E402
 from gesture_control.sender import SimulatedSender  # noqa: E402
 from gesture_control.signals import to_seconds  # noqa: E402
@@ -34,14 +35,21 @@ DISPLAY_W, DISPLAY_H = 1000, 800  # fake primary display, so results don't depen
 FPS = 30.0
 
 
-class _BuiltInCamera:
-    """The Mac's own camera, as capture.connected lists it."""
+class _Device:
+    """A camera as capture.connected lists it."""
+
+    def __init__(self, name, kind):
+        self.name, self.kind = name, kind
 
     def localizedName(self):
-        return "MacBook Air Camera"
+        return self.name
 
     def deviceType(self):
-        return capture.AV.AVCaptureDeviceTypeBuiltInWideAngleCamera
+        return self.kind
+
+
+DEVICES = {"mac": _Device("MacBook Air Camera", capture.AV.AVCaptureDeviceTypeBuiltInWideAngleCamera),
+           "kreo": _Device("Kreo Owl Camera", capture.AV.AVCaptureDeviceTypeExternal)}
 DT = 1 / FPS
 RECORDINGS = Path(__file__).parent / "fixtures" / "recordings"
 
@@ -83,6 +91,7 @@ class Run:
     preview: object = None  # the last preview image, as drawn
     shown: object = None  # the last image handed to the window
     senders: list = field(default_factory=list)  # the production senders the app made; nothing leaves the Mac
+    opened: list = field(default_factory=list)  # the cameras opened, in order ("mac", "kreo")
 
     def of(self, *kinds):
         return [e for e in self.events if e.kind in kinds]
@@ -127,7 +136,7 @@ class _Awake:
 
 def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, expect_error=False, head=None,
            shortcut=(), shortcut_available=True, stuck_preview_s=None, mode_requests=None, contacts=None,
-           faces=None, hud=False):
+           faces=None, hud=False, cameras=None):
     """Feed `frames` through gesture_v0.main() and return what it posted.
 
     frames: list of (time_seconds, landmarks). landmarks is None for "no hand", else 21
@@ -151,7 +160,11 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             messages a real contact or asks for the Mac's location.
     faces:  a stand-in for LatestIdentity. Without one, face recognition is off, as it is when
             its model files are missing. A test never reads or writes the real Keychain.
+    cameras: the cameras connected, as a list of DEVICES keys (default: the Mac's only). A key
+            callable may change the list, as plugging one in or out does. The remembered camera
+            choice is kept in a temporary folder, never the real one.
     """
+    cameras = ["mac"] if cameras is None else cameras
     keys = dict(keys or {})
     mode_requests = dict(mode_requests or {})
     if "q" not in keys.values():
@@ -184,6 +197,7 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
 
         def __init__(self, choice, device, *mode):
             self.name = device.localizedName()
+            run.opened.append(choice)
 
         def release(self):
             pass
@@ -305,7 +319,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     )
     fake_time = types.SimpleNamespace(perf_counter=lambda: clock[0], sleep=lambda s: None)
     out = io.StringIO()
+    choice_dir = tempfile.TemporaryDirectory()  # the remembered camera never touches the real one
     with contextlib.ExitStack() as stack:
+        stack.callback(choice_dir.cleanup)
         for target, name, value in [
             (g, "time", fake_time),
             (g, "LatestFrame", FakeLatestFrame),
@@ -327,8 +343,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
             (g, "LatestIdentity", (lambda *args, **kwargs: faces) if faces else g.LatestIdentity),
             (capture, "_permitted", lambda: True),
-            (capture, "connected", lambda: [_BuiltInCamera()]),
+            (capture, "connected", lambda: [DEVICES[name] for name in cameras]),
             (capture, "Camera", FakeCapture),
+            (camera_choice, "CHOICE_PATH", Path(choice_dir.name) / "camera.json"),
             (g.cv2, "imshow", lambda name, image: setattr(run, "shown", image)),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),

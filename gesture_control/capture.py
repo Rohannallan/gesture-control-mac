@@ -18,7 +18,7 @@ import Quartz
 
 import cv2
 
-from gesture_control.config import CAMERA_FIRST_FRAME_S, CAMERAS, DEFAULT_CAMERA
+from gesture_control.config import CAMERA_FIRST_FRAME_S, CAMERA_POLL_S, CAMERAS, DEFAULT_CAMERA
 
 _AUTHORIZED, _NOT_DETERMINED = AV.AVAuthorizationStatusAuthorized, AV.AVAuthorizationStatusNotDetermined
 PERMISSION_HINT = ("Grant Camera permission to your terminal app\n"
@@ -58,6 +58,11 @@ def find(choice, devices):
 def which(devices):
     """{choice: macOS name} for the known cameras among `devices`."""
     return {choice: device.localizedName() for choice in CAMERAS if (device := find(choice, devices)) is not None}
+
+
+def present():
+    """The known cameras connected now, by choice: {"mac", "kreo"}."""
+    return set(which(connected()))
 
 
 def mode(device, width, height, fps):
@@ -178,6 +183,36 @@ def open_camera(choice=DEFAULT_CAMERA):
         there = ", ".join(device.localizedName() for device in devices) or "none"
         raise CameraUnavailable(f"{spoken[0].upper()}{spoken[1:]} is not connected. Cameras now: {there}.")
     return Camera(choice, device, width, height, fps)
+
+
+class CameraWatch:
+    """Notices the known cameras being plugged in or unplugged, asking macOS every CAMERA_POLL_S."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.present = present()
+        self._pending = []
+        self.running = True
+        threading.Thread(target=self._loop, name="camera-watch", daemon=True).start()
+
+    def _loop(self):
+        while self.running:
+            time.sleep(CAMERA_POLL_S)
+            self.poll()
+
+    def poll(self):
+        """Ask macOS now. What changed waits in `changes`."""
+        now = present()
+        with self._lock:
+            self._pending += [(choice, True) for choice in sorted(now - self.present)]
+            self._pending += [(choice, False) for choice in sorted(self.present - now)]
+            self.present = now
+
+    def changes(self):
+        """[(choice, plugged in)] since the last call."""
+        with self._lock:
+            changes, self._pending = self._pending, []
+            return changes
 
 
 def describe(cap):

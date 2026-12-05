@@ -94,7 +94,7 @@ class MedicalLayer(unittest.TestCase):
             self.assertIn("The medical layer keeps the cursor still, sir.", Path(bridge, "replies").read_text())
 
 
-def _session(argv, sends, contacts=None, frames=None):
+def _session(argv, sends, contacts=None, frames=None, cameras=None):
     """Run a Ruby session. `sends` is {frame: [command names]}. Returns (run, replies)."""
     with tempfile.TemporaryDirectory() as bridge:
         commands = Path(bridge) / "commands"
@@ -111,7 +111,7 @@ def _session(argv, sends, contacts=None, frames=None):
             return send
 
         run = run_v0(frames or _pinch(), argv=[*argv, "--ruby-session", bridge], contacts=path,
-                     keys={frame: writer(names) for frame, names in sends.items()})
+                     keys={frame: writer(names) for frame, names in sends.items()}, cameras=cameras)
         replies = Path(bridge, "replies")
         return run, replies.read_text(encoding="utf-8") if replies.exists() else ""
 

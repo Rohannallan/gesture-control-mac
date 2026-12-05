@@ -97,13 +97,23 @@ AVFoundation and libdispatch bindings (the camera, read through macOS's own came
 
 ### Choosing the camera
 
-`--camera mac` (the default) uses the Mac's own camera; `--camera kreo` uses a Kreo Owl USB
-webcam. Cameras are chosen by name, never by number, and a camera that is not connected stops
-the program with a message naming the cameras there are; another one is never used in its
-place. Both run at 640x480, the size the cursor was tuned at: the Mac's camera at 30 frames a
-second, the Kreo at 60. The cameras are listed in `CAMERAS` in `gesture_control/config.py`.
-With Ruby, `--ruby --camera kreo` makes her wake-up look and her sessions use the Kreo; if it
-is missing she says so aloud.
+Gesture control runs on one camera at a time: the Mac's own (`mac`, the default) or a Kreo Owl
+USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the Mac's camera at
+30 frames a second, the Kreo at 60. The cameras are listed in `CAMERAS` in
+`gesture_control/config.py`.
+
+- **Choosing.** `--camera kreo` or `--camera mac`. The choice is remembered (in
+  `~/Library/Application Support/GestureLayer/camera.json`), so the next run starts on it.
+- **Switching while it runs.** Press `k` in the preview window, or ask Ruby: "Ruby, give the
+  Kreo gesture control", "use the Mac camera", "swap the cameras", "which camera are you
+  using?". With nothing running she keeps the choice for the next session. A switch lets go of
+  anything held, and for half a second no picture is used, so on the new camera the hand comes
+  into view and settles like any hand before it can click. It takes about 0.2 s to the Kreo and
+  0.4 s to the Mac's camera.
+- **Cameras by name.** A camera is found by its name, never by a number. One that is not
+  connected is said, never replaced by another: a missing camera stops the program at start,
+  and Ruby says so at wake-up. Plugging a camera in or out mid-session is said aloud; if the
+  camera in use is unplugged, gesture control moves to the other one and Ruby says so.
 
 ### macOS permissions
 
@@ -183,7 +193,7 @@ Known limits:
 - **Half-second wait on entry.** A hand that has just come into view cannot click or scroll
   for its first half second.
 - **Hand leaving mid-drag.** After about a quarter of a second out of view the drag is dropped.
-- **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the camera runs
+- **Response time.** A pinch is recognised 70–100 ms after it closes, at best: the Mac's camera runs
   at 30 frames per second and a pinch must be seen on two frames. On the Kreo at 60 frames a
   second the two frames take half as long; the gestures have not been re-tuned on 60-frame
   recordings yet.

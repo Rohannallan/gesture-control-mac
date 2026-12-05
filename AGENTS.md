@@ -179,6 +179,22 @@ Drop or decimate lower-priority work before adding pointer latency.
 - No dead code and no commented-out code.
 - If unsure whether to add an abstraction: do not add it yet.
 
+## Two cameras
+
+Owner, 6 December 2026 (`docs/cameras/PLAN.md`). This replaces "multi-camera" in the V2 out-of-scope list.
+
+- The Mac's camera and a USB webcam are found by name, never by number. A camera that is
+  missing is said, never silently replaced.
+- One camera moves the cursor at a time, at 640x480, the size the cursor was tuned at.
+  Gesture control goes to the camera the owner chooses.
+- A switch lets go of anything held. The hand on the new camera must come into view and settle
+  before it can click.
+- Each camera's measurements keep their own source and timestamps.
+- The two views are not fused into one picture or into 3D. The exception is a depth experiment
+  the owner asked for, which has its own recordings and is read by nothing until it is shown to
+  work.
+- Identity is checked per camera. Only a confirmed face links the two views to one person.
+
 ## V4 medical rules
 
 These come from the owner's medical scope (`docs/medical/SCOPE.md`, 4 December 2026) and the

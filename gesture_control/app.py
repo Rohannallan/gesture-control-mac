@@ -38,9 +38,12 @@ from pathlib import Path
 import cv2
 
 from gesture_control import identity
-from gesture_control.capture import CameraUnavailable, LatestFrame, describe, light, open_camera
+from gesture_control.cameras import missing_words, other, remember, remembered, spoken, which_words
+from gesture_control.capture import (
+    CameraUnavailable, CameraWatch, LatestFrame, describe, light, open_camera, present,
+)
 from gesture_control.config import (
-    CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
+    CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, HAND_GONE_S, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -207,11 +210,9 @@ _VERTICAL_REPLY = {
 _OPEN_INCIDENT = "An alert is open, sir. Tell me you're okay first, or say that you need help."
 
 
-def session_arguments(name, *, record, vertical, label=None, notes=None, camera=DEFAULT_CAMERA):
-    """The GestureLayer process Ruby starts for one vertical."""
+def session_arguments(name, *, record, vertical, label=None, notes=None):
+    """The GestureLayer process Ruby starts for one vertical. It uses the remembered camera (cameras.py)."""
     arguments = ["--record" if record else "--analyze", name]
-    if camera != DEFAULT_CAMERA:
-        arguments.append(f"--camera={camera}")
     if label is not None:
         arguments.append(f"--label={label}")
     if notes is not None:
@@ -298,8 +299,9 @@ def main(argv=None):
     parser.add_argument("--vertical", choices=[item.value for item in Vertical], default=Vertical.CONTROL.value,
                         help="control, medical (camera on, cursor still), combined, or lab "
                              "(the medical sandbox: cursor still, alerts simulated)")
-    parser.add_argument("--camera", choices=list(CAMERAS), default=DEFAULT_CAMERA,
-                        help=f"which camera to use, by name (default: {DEFAULT_CAMERA}); never another one in its place")
+    parser.add_argument("--camera", choices=list(CAMERAS),
+                        help=f"which camera has gesture control, by name; remembered for the next runs "
+                             f"(first time: {DEFAULT_CAMERA}). Never another one in its place")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
@@ -440,7 +442,9 @@ def run_ruby(args, base_name):
             number = 1
             announce = args.ruby_woken
             # Her hearing loads while she looks, so the look costs no extra wait.
-            person, warning = wake_look(args.camera) if announce else (None, None)
+            if args.camera:
+                remember(args.camera)
+            person, warning = wake_look(remembered()) if announce else (None, None)
             if warning:
                 ruby.speak(warning)
             owner = load_contacts(CONTACTS_PATH)[0]
@@ -461,7 +465,7 @@ def run_ruby(args, base_name):
                     name = datetime.now().strftime("gesture-%Y%m%d-%H%M%S-%f")
                 record_path = RECORDINGS_DIR / name
                 arguments = session_arguments(name, record=bool(args.record), vertical=vertical,
-                                              label=args.label, notes=args.notes, camera=args.camera)
+                                              label=args.label, notes=args.notes)
                 try:
                     status = run_terminal_session(ruby, ROOT, record_path, arguments,
                                                   two_hand=two_hand, vertical=vertical)
@@ -497,12 +501,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
               "  Grant it to your terminal app in System Settings > Privacy & Security > Accessibility,\n"
               "  then restart the terminal.")
 
+    camera_choice = args.camera or remembered()  # which camera has gesture control
     try:
-        cap = open_camera(args.camera)
+        cap = open_camera(camera_choice)
     except CameraUnavailable as error:
         raise SystemExit(str(error))
-    print(f"Camera: {cap.name} ({args.camera}), {CAMERAS[args.camera][2][0]}x{CAMERAS[args.camera][2][1]} "
-          f"at {cap.fps} frames a second.", flush=True)
+    if args.camera:
+        remember(camera_choice)
+    print(f"Camera: {cap.name} ({camera_choice}), {CAMERAS[camera_choice][2][0]}x{CAMERAS[camera_choice][2][1]} "
+          f"at {cap.fps} frames a second. The k key moves gesture control to the other camera.", flush=True)
+    watch = CameraWatch()
 
     landmarker = HandLandmarker(MODEL_PATH)
     models = {"hand_landmarker": MODEL_PATH}
@@ -567,6 +575,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     had_hand = False
     seq, last_frame_t = 0, time.perf_counter()
+    blind_until = float("-inf")  # after a camera switch: frames before this count as none (switch_camera)
     last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
     # The pipeline, recorder, metrics and output belong to the processing thread. The main
@@ -812,6 +821,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                             recorder.toggle(last_ns or 0, name)
                         print(f"{name} {'ON' if getattr(pipeline, name) else 'off'}", flush=True)
                         outcome, text = "applied", done
+            elif command is Command.CAMERA_WHICH:
+                outcome, text = "applied", which_words(camera_choice, watch.present, cap.fps)
+            elif command in (Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP):
+                choice = {Command.CAMERA_KREO: "kreo", Command.CAMERA_MAC: "mac"}.get(command) or other(camera_choice)
+                outcome, text = switch_camera(choice)
             elif command in (Command.TWO_HAND_ON, Command.TWO_HAND_OFF):
                 requested = command is Command.TWO_HAND_ON
                 already = requested == pipeline.two_hand
@@ -858,9 +872,68 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 action = "pressed" if command.key_down else "released"
                 print(f"Wispr Flow: Fn {action} by {command.track_id}", flush=True)
 
+    def announce(text):
+        print(text, flush=True)
+        if ruby is not None:
+            ruby.reply(text)
+
+    def switch_camera(choice):
+        """Give gesture control to another camera: (outcome, what Ruby says).
+
+        Nothing stays pressed across the change, and for HAND_GONE_S no frame is used: the hand
+        has left view, so on the new camera it comes into view and settles like any hand, and
+        cannot click straight away.
+        """
+        nonlocal cap, frames, camera_choice, source_name, nominal_fps, seq, blind_until, last_frame_t, last_ns
+        if choice == camera_choice:
+            return "already_set", f"Gesture control is already on {spoken(choice)}, sir."
+        there = present()
+        if choice not in there:
+            return "blocked", missing_words(choice, there)
+        send(pipeline.shutdown())
+        try:
+            fresh = open_camera(choice)
+        except CameraUnavailable as error:
+            return "blocked", f"I couldn't open {spoken(choice)}, sir. {str(error).splitlines()[0]}"
+        old_cap = cap
+        frames.running = False
+        cap, camera_choice = fresh, choice
+        source_name, nominal_fps = describe(cap)
+        frames, seq = LatestFrame(cap), 0
+        last_frame_t = time.perf_counter()
+        last_ns = to_ns(last_frame_t)
+        result = pipeline.stall(last_ns)  # the hand is gone from this moment, not from the next frame
+        if recorder:
+            recorder.stall(result)
+        send(result.commands)
+        blind_until = last_frame_t + HAND_GONE_S
+        old_cap.release()
+        remember(choice)
+        print(f"Camera: {cap.name} ({choice}), at {cap.fps} frames a second.", flush=True)
+        return "applied", f"Gesture control is on {spoken(choice)} now, sir."
+
+    def cameras_changed():
+        """Say what was plugged in or unplugged. Gesture control leaves an unplugged camera for the other."""
+        for choice, plugged in watch.changes():
+            if plugged:
+                hint = "" if choice == camera_choice else " Ask me to give it gesture control to use it."
+                announce(f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} is connected, sir.{hint}")
+            elif choice != camera_choice:
+                announce(f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} was unplugged, sir.")
+            elif other(choice) in watch.present:
+                outcome, _ = switch_camera(other(choice))
+                announce(f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} was unplugged, sir. "
+                         + (f"Gesture control is on {spoken(other(choice))} now." if outcome == "applied"
+                            else f"I couldn't move gesture control to {spoken(other(choice))}."))
+            else:
+                announce(f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} was unplugged, sir, "
+                         "and no other camera is connected.")
+
     def key_pressed(key):
         if key in TOGGLE_KEYS:
             toggle(TOGGLE_KEYS[key])
+        elif key == ord("k"):
+            announce(switch_camera(other(camera_choice))[1])
         elif key == ord("r"):
             metrics.reset()
         elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
@@ -876,10 +949,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if shortcuts():
             stopped_by_voice = True
             return False
+        cameras_changed()
         awake.set(vertical in WATCHING)
+        if frame is not None and stamp <= blind_until:
+            frame = None  # from the camera given up, or the first moment of the new one
         if frame is None:
             now = time.perf_counter()
             if now - last_frame_t >= CAMERA_GIVE_UP_S:
+                watch.poll()  # an unplugged camera hands gesture control to the other one
+                cameras_changed()
+                if time.perf_counter() - last_frame_t < CAMERA_GIVE_UP_S:
+                    return None
                 print("No camera frames arriving (camera permission?).")
                 if vertical in WATCHING and ruby is not None:
                     ruby.reply(_BLIND_END)
@@ -1255,6 +1335,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                   + (f" ({recorder.dropped} records dropped)" if recorder.dropped else "")
                   + (f"\nRecording stopped early: {recorder.error}" if recorder.error else ""))
         frames.running = False
+        watch.running = False
         time.sleep(0.05)
         cap.release()
         landmarker.close()

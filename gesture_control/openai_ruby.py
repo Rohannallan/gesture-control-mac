@@ -44,7 +44,8 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
                "call him sir, and never invent system state or say a change has already happened.")
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
-          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", *model_labels(), "NONE")
+          "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "CAMERA_KREO", "CAMERA_MAC", "CAMERA_SWAP",
+          "CAMERA_WHICH", *model_labels(), "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -66,6 +67,11 @@ STATUS reads him the current state. REPORT reads him the analysis of his latest 
 SLEEP ends the conversation and sends you back to listening for your name.
 THEME plays his theme song at once, when he asks for it in any words: that he is here, that it is
 time to get started, or that he wants hyping up. THEME_OFF stops the music.
+Two cameras can run gesture control: the Mac's own camera (the default) and the Kreo webcam,
+which he places where he likes. CAMERA_KREO gives gesture control to the Kreo, CAMERA_MAC to the
+Mac's camera, CAMERA_SWAP to the other one: he asks in any words, for example when the other
+camera faces him better. CAMERA_WHICH says which camera is in use and which are connected. Never
+say which camera is in use or connected yourself: the controller answers from the real cameras.
 The screen shows what you see in layers: """ + ", ".join(LAYERS) + """. SHOW_ and HIDE_ followed by a
 layer's name (or ALL) switch one; PRESET_ followed by """ + ", ".join(name.upper() for name, _ in PRESETS) + """
 switches to a preset. They change only the screen, so when he asks, they happen at once: say so

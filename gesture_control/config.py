@@ -20,6 +20,9 @@ DEFAULT_CAMERA = "mac"
 # Opening waits for the first picture, as OpenCV did, so the loop does not count the wait as
 # stalls: the Mac's camera took 0.9 s to send one, the Kreo 0.2 s. None by then: an error.
 CAMERA_FIRST_FRAME_S = 5.0
+# How often a session asks macOS which cameras are connected, to say when one is plugged in or
+# unplugged: 3 ms each time, on its own thread.
+CAMERA_POLL_S = 2.0
 # The camera delivers a frame every 33 ms. If none arrives for CAMERA_STALL_S the wait is
 # treated as a frame with no hand, and again every CAMERA_STALL_S after that, so a held drag
 # or scroll ends through its normal grace period and does not stay stuck. Long enough that a

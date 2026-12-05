@@ -220,9 +220,3 @@ class RubyLooksThroughTheChosenCamera(unittest.TestCase):
         self.assertIsNone(person)
         self.assertEqual(warning, "I couldn't look through the Kreo webcam, sir. "
                                   "The Kreo webcam is not connected. Cameras now: MacBook Air Camera.")
-
-    def test_rubys_sessions_keep_the_chosen_camera(self):
-        self.assertEqual(g.session_arguments("take", record=False, vertical=g.Vertical.CONTROL, camera="kreo"),
-                         ["--unified", "--analyze", "take", "--camera=kreo"])
-        self.assertEqual(g.session_arguments("take", record=False, vertical=g.Vertical.CONTROL),
-                         ["--unified", "--analyze", "take"])
