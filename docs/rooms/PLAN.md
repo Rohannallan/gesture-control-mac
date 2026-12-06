@@ -68,6 +68,13 @@ R1 to R4 run in the lab first; R5 moves them to production.
 
 ## R1 as built (6 December 2026)
 
+**Off unless asked (owner, 6 December 2026):** "This entire thing is optional and should only
+activate when I ask Ruby, or else the default is what we already had." A room name alone changes
+nothing. "Ruby, watch the other room" (or "watch grandmother's room") turns it on for this session
+only; "stop watching the other room" goes back to exactly what was on before (one camera, or the
+usual second angle). Nothing about it is remembered for the next session. Turning it off is
+refused while that room has a real (production) alert open.
+
 - `gesture_control/rooms.py`: a camera is given a room name with
   `.venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"` (`--clear` takes it away).
   Without a name, the second camera stays a second angle on the owner, as before.

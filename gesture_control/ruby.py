@@ -75,6 +75,8 @@ class Command(Enum):
     CAMERA_WHICH = "which camera are you using"
     CAMERA_BOTH = "use both cameras"
     CAMERA_ONE = "use one camera"
+    ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
+    ROOMS_OFF = "stop watching the other room"
 
 
 @dataclass(frozen=True)
@@ -267,6 +269,14 @@ def _phrases():
                    "turn off the second camera", "stop the second camera", "stop watching with the other camera",
                    "turn off the other camera", "stop using both cameras", "single camera"):
         phrases[phrase] = Command.CAMERA_ONE
+    for phrase in ("watch the other room", "watch both rooms", "watch the rooms", "turn on rooms", "rooms on",
+                   "start watching the other room", "watch grandmother s room", "watch my grandmother s room",
+                   "watch grandma s room", "watch my grandma s room", "watch her room"):
+        phrases[phrase] = Command.ROOMS_ON
+    for phrase in ("stop watching the other room", "stop watching the rooms", "turn off rooms", "rooms off",
+                   "stop watching grandmother s room", "stop watching my grandmother s room",
+                   "stop watching grandma s room", "stop watching my grandma s room", "stop watching her room"):
+        phrases[phrase] = Command.ROOMS_OFF
     return phrases
 
 
@@ -346,6 +356,8 @@ _MODEL_CONTROL = {
     "CAMERA_WHICH": Command.CAMERA_WHICH,
     "CAMERA_BOTH": Command.CAMERA_BOTH,
     "CAMERA_ONE": Command.CAMERA_ONE,
+    "ROOMS_ON": Command.ROOMS_ON,
+    "ROOMS_OFF": Command.ROOMS_OFF,
 }
 # Camera choices need no session: with nothing running Ruby keeps the choice for the next one.
 _CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP, Command.CAMERA_WHICH,

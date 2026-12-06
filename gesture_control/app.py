@@ -643,6 +643,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     # on the owner: its own medical layer and body model. Kept while its camera is off if an
     # incident there is open, so the check-in keeps counting.
     other_room = room_body = None
+    rooms_on = False  # only when he asks Ruby, for this session; otherwise as before (owner, 6 December 2026)
+    watched_before_rooms = False  # whether a second angle was on when he asked, to go back to it
     last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
     # The pipeline, recorder, metrics and output belong to the processing thread. The main
@@ -986,6 +988,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = switch_camera(choice)
             elif command in (Command.CAMERA_BOTH, Command.CAMERA_ONE):
                 outcome, text = set_both(command is Command.CAMERA_BOTH)
+            elif command in (Command.ROOMS_ON, Command.ROOMS_OFF):
+                outcome, text = set_rooms(command is Command.ROOMS_ON)
             elif command in (Command.TWO_HAND_ON, Command.TWO_HAND_OFF):
                 requested = command is Command.TWO_HAND_ON
                 already = requested == pipeline.two_hand
@@ -1055,7 +1059,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         there = present()
         if choice not in there:
             return "blocked", missing_words(choice, there)
-        room_name = room_names().get(choice)
+        room_name = room_names().get(choice) if rooms_on else None
         if room_name and room_body is None and POSE_MODEL_PATH.exists():
             room_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-room")
         try:
@@ -1148,6 +1152,43 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             remember(camera_choice, both=on)
         return outcome, text
 
+    def set_rooms(on):
+        """Ruby's "watch the other room" and "stop watching the other room". (outcome, what Ruby says)."""
+        nonlocal rooms_on, other_room, watched_before_rooms
+        names = room_names()
+        if on == rooms_on:
+            return "already_set", ("I'm already watching the other room, sir." if on
+                                   else "I'm not watching another room, sir.")
+        if on:
+            named = [choice for choice in names if choice != camera_choice]
+            if not named:
+                return "blocked", (f"{spoken(camera_choice)[0].upper()}{spoken(camera_choice)[1:]} has gesture "
+                                   "control, sir. Give it to the other camera first." if camera_choice in names
+                                   else "No camera has a room name yet, sir. In Terminal: python -m "
+                                        "gesture_control.rooms kreo, then the room's name.")
+            if other(camera_choice) not in present():
+                return "blocked", missing_words(other(camera_choice), present())
+            rooms_on, watched_before_rooms = True, watcher is not None
+            stop_watching()
+            outcome, text = start_watching()
+            if outcome != "applied":
+                rooms_on = False
+                if watched_before_rooms:
+                    start_watching()
+                return outcome, text
+            when = "" if vertical in WATCHING else " I'll watch it while the lab or the medical layer runs."
+            return "applied", f"Watching {names[named[0]]} through {spoken(named[0])} now, sir.{when}"
+        if other_room is not None and other_room.live.phase != "idle":
+            return "blocked", f"There's an open alert in {other_room.name}, sir. I'll keep watching it."
+        rooms_on = False
+        if other_room is not None:  # a lab check-in there ends with the room: nothing real was open
+            other_room.close()
+            other_room = None
+        stop_watching()
+        if watched_before_rooms:
+            start_watching()  # back to the usual second angle on him
+        return "applied", "I've stopped watching the other room, sir."
+
     def switch_camera(choice):
         """Give gesture control to another camera: (outcome, what Ruby says).
 
@@ -1158,7 +1199,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         nonlocal cap, frames, camera_choice, source_name, nominal_fps, seq, blind_until, last_frame_t, last_ns
         if choice == camera_choice:
             return "already_set", f"Gesture control is already on {spoken(choice)}, sir."
-        if room_names().get(choice):
+        if rooms_on and room_names().get(choice):
             return "blocked", (f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} watches {room_names()[choice]}, sir. "
                                "Take its room name away first to give it gesture control.")
         there = present()

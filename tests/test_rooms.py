@@ -10,6 +10,7 @@ from v0_harness import OPEN, hand, run_v0, script
 
 from gesture_control import app
 from gesture_control.assist import COLLAPSE_HOLD_S
+from gesture_control.ruby import Command, CommandRequest
 from gesture_control.rooms import RoomWatch, main, name_room, room_names
 from gesture_control.sender import SimulatedSender
 
@@ -43,6 +44,16 @@ class Names(unittest.TestCase):
             self.assertEqual(main(["phone", "Kitchen"]), 2)
 
 
+class Asking(unittest.TestCase):
+    def test_ruby_hears_watch_and_stop_watching_the_room(self):
+        from gesture_control.ruby import _known_command
+        for phrase in ("watch the other room", "watch grandmother s room", "rooms on"):
+            self.assertIs(_known_command(phrase), Command.ROOMS_ON)
+        for phrase in ("stop watching the other room", "stop watching grandma s room", "rooms off"):
+            self.assertIs(_known_command(phrase), Command.ROOMS_OFF)
+        self.assertIs(_known_command("watch me"), Command.WATCH)
+
+
 class EachRoomIsItsOwn(unittest.TestCase):
     def test_an_incident_in_one_room_leaves_the_other_alone(self):
         desk, gran = _room(), _room()
@@ -74,24 +85,58 @@ class EachRoomIsItsOwn(unittest.TestCase):
         self.assertEqual(_room().blind(5.0, lab=True), [])
 
 
+def _run(frames, asks, argv, keys=None):
+    """Run a session with Ruby: `asks` {frame: Command} go through the session's command file.
+    Returns (run, everything said: printed and replied)."""
+    with tempfile.TemporaryDirectory() as bridge:
+        commands = Path(bridge) / "commands"
+        commands.touch()
+
+        def asker(command, turn):
+            def ask():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(CommandRequest(command, turn).encode() + "\n")
+            return ask
+
+        keys = dict(keys or {})
+        keys.update({frame: asker(command, turn) for turn, (frame, command) in enumerate(asks.items(), 1)})
+        run = run_v0(frames, keys, argv=[*argv, "--ruby-session", bridge], cameras=["mac", "kreo"])
+        replies = Path(bridge) / "replies"
+        said = run.output + (replies.read_text(encoding="utf-8") if replies.exists() else "")
+    return run, said
+
+
 class InTheApp(_Both):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.object(app, "room_names", return_value={"kreo": GRAN})
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (mock.patch.object(app, "room_names", return_value={"kreo": GRAN}),):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_the_rooms_camera_never_takes_gesture_control(self):
-        run = run_v0(script((20, hand(**OPEN))), {3: "k"}, argv=["--both-cameras", "--vertical", "lab"],
-                     cameras=["mac", "kreo"])
-        self.assertIn(f"The Kreo webcam watches {GRAN}, sir. Take its room name away first", run.output)
-        self.assertEqual(run.opened, ["mac"])
-
-    def test_the_room_is_on_the_screen_and_said_when_it_stops(self):
-        _Watcher.fail_at = 6
+    def test_off_unless_asked_a_named_camera_is_the_usual_second_angle(self):
         run = run_v0(script((20, hand(**OPEN))), argv=["--both-cameras", "--vertical", "lab"],
                      cameras=["mac", "kreo"])
-        self.assertIn(f"I've stopped watching {GRAN}, sir.", run.output)
+        self.assertNotIn(GRAN, run.output)
+        self.assertEqual(_Watcher.made, ["kreo"])
+
+    def test_asked_the_room_is_watched_and_said_when_it_stops(self):
+        _Watcher.fail_at = 8
+        _, said = _run(script((20, hand(**OPEN))), {2: Command.ROOMS_ON}, ["--both-cameras", "--vertical", "lab"])
+        self.assertIn(f"Watching {GRAN} through the Kreo webcam now, sir.", said)
+        self.assertIn(f"I've stopped watching {GRAN}, sir.", said)
+
+    def test_asked_the_rooms_camera_never_takes_gesture_control(self):
+        run, said = _run(script((20, hand(**OPEN))), {2: Command.ROOMS_ON},
+                         ["--both-cameras", "--vertical", "lab"], keys={6: "k"})
+        self.assertIn(f"The Kreo webcam watches {GRAN}, sir. Take its room name away first", said)
+        self.assertEqual(run.opened, ["mac"])
+
+    def test_stopping_goes_back_to_what_was_on_before(self):
+        _, said = _run(script((20, hand(**OPEN))), {2: Command.ROOMS_ON, 6: Command.ROOMS_OFF},
+                       ["--vertical", "lab"])
+        self.assertIn(f"Watching {GRAN} through the Kreo webcam now, sir.", said)
+        self.assertIn("I've stopped watching the other room, sir.", said)
+        self.assertEqual((_Watcher.made, _Watcher.closed), (["kreo"], ["kreo"]))  # one camera again, as before
 
     def test_clicks_are_the_same_with_a_room_watched(self):
         from v0_harness import CLICK
