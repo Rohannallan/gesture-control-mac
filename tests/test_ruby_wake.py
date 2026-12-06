@@ -45,7 +45,7 @@ class WakeDetection(unittest.TestCase):
 
         whisper = mock.Mock()
         whisper.start.return_value = True
-        whisper.transcribe.return_value = "Ruby, wake up."
+        whisper.transcribe.return_value = {"text": "Ruby, wake up.", "language": "en"}  # as WhisperProcess answers
         speech = np.zeros(16000, dtype=np.float32)
         with mock.patch("gesture_control.speech_vad.Vad", return_value=mock.Mock(speech=mock.Mock(return_value=speech))), \
                 mock.patch("gesture_control.whisper_ear.WhisperProcess", return_value=whisper), \

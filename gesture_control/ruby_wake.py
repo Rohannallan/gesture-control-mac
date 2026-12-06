@@ -344,7 +344,7 @@ def _confirm_phrase(audio):
         if not whisper.start():
             print("Ruby Wake could not start Whisper to check the phrase.", flush=True)
             return None
-        text = whisper.transcribe((speech * 32768.0).clip(-32768, 32767).astype(np.int16).tobytes())
+        text = whisper.transcribe((speech * 32768.0).clip(-32768, 32767).astype(np.int16).tobytes())["text"]
     finally:
         whisper.close()
     print(f"Wake check heard: {text!r}", flush=True)
