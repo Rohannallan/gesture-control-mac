@@ -212,15 +212,22 @@ OBJECT_SURE_SCORE = 0.7
 OBJECT_ASK_WAIT_S = 2.5
 # Held things (owner, 6 December 2026: "if I take something in hand or show something to Ruby").
 # A square around each hand, HELD_ZOOM times the hand's size and at least HELD_MIN_PX, is cut from
-# the camera's full picture (1920x1080 on the watching camera) and given to the image classifier
-# (1000 kinds), at most every HELD_INTERVAL_S per camera. First guesses, to be set from the owner's
-# held-things check (gesture_control/held_check.py): sure at HELD_SURE_SCORE, "might be" from
-# HELD_MAYBE_SCORE, nothing below.
+# the camera's full picture (1920x1080 on the watching camera), at most every HELD_INTERVAL_S per
+# camera, and fingerprinted by the image embedder (2 ms) to compare with the things he taught
+# (things.py): THING_LOOKS looks each. A close-up is a taught thing at THING_MATCH similarity and
+# THING_MARGIN above his empty hand through the same camera. First guesses: two empty-hand
+# close-ups through one camera were already 0.69 to 0.77 alike (6 December 2026); to be set from
+# gesture_control/held_check.py.
 HELD_ZOOM = 2.0
 HELD_MIN_PX = 160
 HELD_INTERVAL_S = 0.5
-HELD_SURE_SCORE = 0.5
-HELD_MAYBE_SCORE = 0.2
+THING_LOOKS = 8
+THING_MATCH = 0.8
+THING_MARGIN = 0.05
+# A detailed look (vision.py): one close-up, faces blurred, at most VISION_PX a side, to OpenAI,
+# only when asked and only for a thing not taught. Measured 6 December 2026: 120 tokens a look.
+VISION_PX = 512
+VISION_WAIT_S = 20.0
 # The surroundings card shows a newly recognised held thing for THING_CARD_S; Ruby remembers what
 # the cameras saw for ROOM_MEMORY_S, for "where is my phone?".
 THING_CARD_S = 5.0

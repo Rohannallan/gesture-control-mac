@@ -139,7 +139,10 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   profile they agreed to share in alerts, and whether the waits are shorter (owner, 5 December
   2026); never between incidents. It also carries, in words, the things the cameras saw around
   him: the kind, which camera, how long ago, whether in a hand (owner, 6 December 2026). Never a
-  picture, and never a person's name from it. No measurements, landmarks or frames. Gesture control, the medical layer,
+  picture, and never a person's name from it. The one picture: when he asks what he is holding and
+  it is not one of his taught things, Ruby first says she is sending a close-up of his hand to
+  OpenAI, then sends that one close-up, every face in it blurred, at low detail, `store: false`
+  (`gesture_control/vision.py`; owner, 6 December 2026). If faces cannot be looked for, nothing is sent. No measurements, landmarks or frames. Gesture control, the medical layer,
   emergency alerts, the wake word and exact commands never wait for OpenAI, and keep working
   without a connection.
 

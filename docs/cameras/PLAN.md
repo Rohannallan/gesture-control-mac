@@ -157,21 +157,27 @@ Each phase gets its own commit and tests.
    long session.
 4. **C6 The room through both cameras (owner, 6 December 2026). Built:** "If I take something in
    hand or show something to Ruby or ask something from the surroundings, Ruby should recognise it."
-   - Held things (`held.py`): a square around each hand, cut from each camera's full picture (the
-     watching camera's is 1920x1080), goes to MediaPipe's image classifier (EfficientNet-Lite2,
-     1000 kinds: mouse, remote control, mug, bottle, phone...). The object detector's 80 kinds
-     had missed his mouse and remote (docs/experiments/2026-12-05-closer-look-at-hands.md).
+   - Held things (`held.py`, `things.py`): a square around each hand, cut from each camera's full
+     picture (the watching camera's is 1920x1080), is fingerprinted by MediaPipe's image embedder
+     and compared with the things he taught ("Ruby, this is my remote"), per camera and against
+     his empty hand. The object detector's 80 kinds had missed his mouse and remote
+     (docs/experiments/2026-12-05-closer-look-at-hands.md); the 1000-kind image classifier named
+     his hair and collar and was removed (docs/experiments/2026-12-06-classifier-on-hands.md).
+   - A detailed look (`vision.py`): asked "what am I holding?" for a thing not taught, Ruby says
+     she is sending a close-up to OpenAI, blurs every face in it, and sends that one picture
+     (the owner's exception, AGENTS.md; about 120 tokens).
    - Two angles: in combined mode each camera has its own object detector and close-ups.
    - Memory (`room.py`): each kind, last seen where and when, for 30 minutes, in memory only. Ruby's
      conversation model is told it in words (the owner's exception, AGENTS.md), so she can answer
      "is there a cup on my desk?" and "where's my phone?".
-   - The surroundings card: a newly recognised held thing shows by itself for 5 s, silently, with
-     its close-up, how sure, which camera and what else is in view; with one camera, a frame on it.
+   - The surroundings card: one of his taught things in a hand shows by itself for 5 s, silently,
+     with its close-up, the match, which camera and what else is in view; with one camera, a frame
+     on it. A detailed look's answer shows the same way, marked "OpenAI". Nothing guessed pops up.
    - Runs in the medical verticals and in combined mode; in gesture control on one camera only for
      a question, so the cursor's camera carries no more than it must.
-   - Unproven levels (HELD_SURE_SCORE 0.5, HELD_MAYBE_SCORE 0.2): `held_check.py` asks for an empty
-     hand, a mouse, a remote, a phone, a mug, a bottle and a book, counts right names per camera
-     and the highest wrong score, which sets them.
+   - Unproven levels (THING_MATCH 0.8, THING_MARGIN 0.05): `held_check.py` teaches his empty hand
+     and the things he names, then tests each and one untaught thing per camera, and reports right,
+     wrong and none with the similarities that set them.
    - Measured: Kreo controlling at 60 with the Mac's camera watching at 1080p: 58.5 cursor frames a
      second in the lab; one camera in gesture control: 59.6.
 5. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size

@@ -257,22 +257,21 @@ class ObjectDetector:
         self._detector.close()
 
 
-class ThingClassifier:
-    """MediaPipe Image Classifier (EfficientNet-Lite2, 1000 kinds): what one close-up shows."""
+class ThingEmbedder:
+    """MediaPipe Image Embedder (MobileNet-V3 large): a close-up's fingerprint, 1280 numbers of
+    length 1, so two fingerprints' dot product is their similarity (1 the same, 0 unrelated)."""
 
-    def __init__(self, model_path, results=3):
-        self._classifier = vision.ImageClassifier.create_from_options(vision.ImageClassifierOptions(
-            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)), max_results=results))
+    def __init__(self, model_path):
+        self._embedder = vision.ImageEmbedder.create_from_options(vision.ImageEmbedderOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)), l2_normalize=True, quantize=False))
 
-    def classify(self, picture_bgr):
-        """((name, score), ...) for a BGR picture, most likely first."""
+    def embed(self, picture_bgr):
         rgb = cv2.cvtColor(np.ascontiguousarray(picture_bgr), cv2.COLOR_BGR2RGB)
-        result = self._classifier.classify(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-        return tuple((category.category_name, round(float(category.score), 3))
-                     for category in result.classifications[0].categories)
+        result = self._embedder.embed(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+        return np.asarray(result.embeddings[0].embedding, np.float32)
 
     def close(self):
-        self._classifier.close()
+        self._embedder.close()
 
 
 def _outline(mask):

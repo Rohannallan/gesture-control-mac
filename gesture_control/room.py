@@ -9,8 +9,7 @@ so she can answer "is there a cup on my desk?" or "where did I leave my phone?".
 
 from dataclasses import dataclass
 
-from gesture_control.config import HELD_SURE_SCORE, OBJECT_SURE_SCORE, ROOM_MEMORY_S
-from gesture_control.held import SAID
+from gesture_control.config import OBJECT_SURE_SCORE, ROOM_MEMORY_S
 from gesture_control.surroundings import SAID as OBJECT_SAID
 
 
@@ -45,13 +44,13 @@ class Room:
                        held)
 
     def take_held(self, observation, now):
-        """A camera's held-thing close-ups: only sure ones are remembered."""
+        """A camera's held-thing close-ups: only his taught things are remembered, as "his remote"."""
         if observation is None or self._last.get((observation.camera, "held")) is observation:
             return
         self._last[(observation.camera, "held")] = observation
         for thing in observation.things:
-            if thing.score >= HELD_SURE_SCORE:
-                self._note(SAID.get(thing.name, thing.name), observation.camera, now, True, True)
+            if thing.name is not None:
+                self._note(f"his {thing.name}", observation.camera, now, True, True)
 
     def _note(self, name, camera, now, sure, in_hand):
         before = self._seen.get(name)

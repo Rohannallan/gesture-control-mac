@@ -1,116 +1,197 @@
-"""Held things from a close-up of the hand, the room's memory, and the surroundings card (6 Dec 2026)."""
+"""Held things: close-ups matched with his taught things, a detailed look, the room's memory, the card."""
 
+import io
+import json
+import tempfile
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
+from gesture_control import vision
 from gesture_control.app import gesture_status
-from gesture_control.config import HELD_SURE_SCORE, ROOM_MEMORY_S
-from gesture_control.held import HeldLook, HeldObservation, HeldThing, close_up, held_reply
-from gesture_control.held_check import tally
+from gesture_control.config import ROOM_MEMORY_S, THING_LOOKS
+from gesture_control.held import HeldLook, HeldObservation, HeldThing, best, close_up
+from gesture_control.held_check import UNTAUGHT, tally
 from gesture_control.hud import HEIGHT, Hud, HudFacts
 from gesture_control.layers import Layers
+from gesture_control.openai_ruby import name_held_thing
 from gesture_control.room import Room
+from gesture_control.ruby import Command, thing_request
 from gesture_control.signals import Landmark, ObjectSighting, ObjectsObservation
+from gesture_control.things import EMPTY, Teaching, Things
 
 
 def _hand(x=0.5, y=0.5, size=0.1):
     return tuple(Landmark(x + size * (i % 5) / 4 - size / 2, y + size * (i // 5) / 4 - size / 2, 0.0) for i in range(21))
 
 
-class Classifier:
-    def __init__(self, answer):
-        self.answer, self.pictures = answer, []
-
-    def classify(self, picture):
-        self.pictures.append(picture.shape)
-        return (self.answer,)
-
-    def close(self):
-        pass
+def _unit(*values):
+    vector = np.zeros(8, np.float32)
+    vector[:len(values)] = values
+    return vector / np.linalg.norm(vector)
 
 
-def _held(name, score, camera="kreo"):
-    return HeldObservation(1, camera, (HeldThing(name, score, (0.4, 0.4, 0.6, 0.6), np.zeros((96, 96, 3), np.uint8)),))
+REMOTE, EMPTY_HAND, OTHER = _unit(1, 0.2), _unit(0.2, 1), _unit(0, 0, 1)
 
 
-class CloseUp(unittest.TestCase):
-    def test_a_square_twice_the_hand_inside_the_picture(self):
+def _things(folder):
+    things = Things(Path(folder) / "things.json")
+    things.teach("remote", [("kreo", REMOTE)])
+    things.teach(EMPTY, [("kreo", EMPTY_HAND)])
+    return things
+
+
+def _thing(name=None, similarity=None, side=96):
+    picture = np.zeros((96, 96, 3), np.uint8)
+    return HeldThing(name, similarity, (0.4, 0.4, 0.6, 0.6), picture, np.zeros((side, side, 3), np.uint8), REMOTE)
+
+
+class Matching(unittest.TestCase):
+    def test_a_taught_thing_is_named_through_the_camera_it_was_taught_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            things = _things(folder)
+            self.assertEqual(things.match("kreo", REMOTE)[0], "remote")
+            self.assertEqual(things.match("mac", REMOTE), (None, None))  # never taught through the Mac's camera
+            self.assertIsNone(things.match("kreo", OTHER)[0])  # unknown, never guessed
+            self.assertIsNone(things.match("kreo", EMPTY_HAND)[0])  # an empty hand is nothing
+
+    def test_a_thing_too_like_the_empty_hand_is_not_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            things = _things(folder)
+            between = (REMOTE + EMPTY_HAND) / np.linalg.norm(REMOTE + EMPTY_HAND)
+            self.assertIsNone(things.match("kreo", between)[0])
+
+    def test_taught_things_are_kept_and_forgotten(self):
+        with tempfile.TemporaryDirectory() as folder:
+            _things(folder)
+            again = Things(Path(folder) / "things.json")
+            self.assertEqual(again.names(), ["remote"])
+            self.assertTrue(again.has_empty("kreo"))
+            self.assertTrue(again.forget("remote"))
+            self.assertFalse(again.forget("remote"))
+            self.assertEqual(Things(Path(folder) / "things.json").names(), [])
+            self.assertNotIn("picture", (Path(folder) / "things.json").read_text())
+
+    def test_teaching_takes_each_close_up_once_until_enough(self):
+        lesson = Teaching("remote", 0.0)
+        for stamp in range(THING_LOOKS):
+            observation = HeldObservation(stamp, "kreo", (_thing(),))
+            lesson.take(observation)
+            lesson.take(observation)
+        self.assertTrue(lesson.done)
+        self.assertEqual(len(lesson.looks), THING_LOOKS)
+
+
+class CloseUps(unittest.TestCase):
+    def test_a_square_twice_the_hand_cut_from_the_full_picture(self):
         left, top, right, bottom = close_up(_hand(size=0.1), 1920, 1080)
-        self.assertEqual(right - left, bottom - top)
         self.assertAlmostEqual(right - left, 0.1 * 1920 * 2, delta=2)
-        edge = close_up(_hand(0.97, 0.97), 1920, 1080)
-        self.assertEqual((edge[2], edge[3]), (1920, 1080))
+        self.assertEqual(right - left, bottom - top)
+        with tempfile.TemporaryDirectory() as folder:
+            embedder = SimpleNamespace(embed=lambda picture: REMOTE, close=lambda: None)
+            seen = HeldLook(embedder, _things(folder)).detect(np.zeros((1080, 1920, 3), np.uint8), 2.0, (_hand(),), "kreo")
+        self.assertEqual((seen.things[0].name, seen.camera, seen.things[0].picture.shape), ("remote", "kreo", (96, 96, 3)))
 
-    def test_each_hand_is_classified_from_the_full_picture(self):
-        classifier = Classifier(("remote control", 0.81))
-        seen = HeldLook(classifier).detect(np.zeros((1080, 1920, 3), np.uint8), 2.0, (_hand(), _hand(0.2)), "kreo")
-        self.assertEqual(len(classifier.pictures), 2)
-        self.assertAlmostEqual(classifier.pictures[0][0], 384, delta=1)  # sharp: cut from 1080p, not shrunk first
-        self.assertEqual((seen.camera, seen.things[0].name, seen.things[0].picture.shape), ("kreo", "remote control",
-                                                                                           (96, 96, 3)))
-
-    def test_ruby_is_plain_when_sure_and_honest_when_not(self):
-        self.assertEqual(held_reply([_held("remote control", 0.8)], True), "You're holding a remote.")
-        self.assertEqual(held_reply([_held("mouse", 0.3)], True), "It might be a computer mouse, but I'm not sure.")
-        self.assertIn("can't make out", held_reply([_held("band aid", 0.1)], True))
-        self.assertIn("can't see your hands", held_reply([], False))
-        self.assertEqual(held_reply([_held("mouse", 0.3, "mac"), _held("cellular telephone", 0.9)], True),
-                         "You're holding a phone.")  # the surer camera
+    def test_a_taught_thing_from_either_camera_comes_first(self):
+        unknown = HeldObservation(1, "kreo", (_thing(side=512),))
+        known = HeldObservation(1, "mac", (_thing("remote", 0.9, side=200),))
+        self.assertEqual(best([unknown, known]), (known.things[0], "mac"))
+        self.assertEqual(best([unknown, None]), (unknown.things[0], "kreo"))
+        self.assertEqual(best([]), (None, None))
 
 
-class Memory(unittest.TestCase):
-    def test_both_cameras_feed_one_memory_with_where_and_when(self):
+class DetailedLook(unittest.TestCase):
+    def test_one_picture_low_detail_not_stored(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(json.loads(request.data))
+            return io.StringIO(json.dumps({"output": [{"type": "message", "content": [{"text": "a TV remote."}]}]}))
+
+        self.assertEqual(name_held_thing(b"jpeg", "key", opener=opener), "a TV remote")
+        body = sent[0]
+        self.assertFalse(body["store"])
+        image = body["input"][0]["content"][1]
+        self.assertEqual((image["type"], image["detail"]), ("input_image", "low"))
+
+    def test_nothing_is_sent_when_faces_cannot_be_looked_for(self):
+        with mock.patch.object(vision, "name_held_thing") as send:
+            look = vision.DetailedLook(np.zeros((64, 64, 3), np.uint8), Path("/no/such/model.onnx"), "key")
+            for _ in range(100):
+                if look.answer is not None:
+                    break
+                time.sleep(0.01)
+        self.assertEqual(look.answer, "")
+        send.assert_not_called()
+
+    def test_where_the_face_model_saw_the_face_is_blurred_too(self):
+        box = (0.4, 0.2, 0.6, 0.4)  # the close-up, in picture fractions
+        face = vision.face_in_close_up([(0.45, 0.25), (0.5, 0.3)], box, 200)
+        for got, want in zip(face, (50, 50, 50, 50)):
+            self.assertAlmostEqual(got, want, places=4)
+        self.assertIsNone(vision.face_in_close_up([(0.9, 0.9)], box, 200))  # a face outside the close-up
+        picture = np.random.default_rng(1).integers(0, 255, (200, 200, 3), dtype=np.uint8)
+        nobody = SimpleNamespace(detect=lambda frame: (1, None))
+        with mock.patch.object(vision.cv2.FaceDetectorYN, "create", return_value=nobody), \
+                mock.patch.object(Path, "exists", return_value=True):
+            hidden = vision.blur_faces(picture, Path("face.onnx"), (face,))
+        self.assertLess(hidden[50:100, 50:100].std(), picture[50:100, 50:100].std() / 3)
+
+    def test_a_found_face_is_blurred(self):
+        picture = np.random.default_rng(0).integers(0, 255, (200, 200, 3), dtype=np.uint8)
+        detector = SimpleNamespace(detect=lambda frame: (1, np.array([[50, 50, 100, 100] + [0] * 11], np.float32)))
+        with mock.patch.object(vision.cv2.FaceDetectorYN, "create", return_value=detector), \
+                mock.patch.object(Path, "exists", return_value=True):
+            hidden = vision.blur_faces(picture, Path("face.onnx"))
+        self.assertLess(hidden[60:140, 60:140].std(), picture[60:140, 60:140].std() / 3)
+        np.testing.assert_array_equal(hidden[:20, :20], picture[:20, :20])
+
+
+class Words(unittest.TestCase):
+    def test_teaching_and_forgetting_carry_the_name(self):
+        self.assertEqual(thing_request("this is my remote"), (Command.TEACH_THING, "remote"))
+        self.assertEqual(thing_request("this is my empty hand"), (Command.TEACH_THING, EMPTY))
+        self.assertEqual(thing_request("forget my tv remote"), (Command.FORGET_THING, "tv remote"))
+        self.assertIsNone(thing_request("forget my face"))
+
+    def test_his_things_are_remembered_and_told_in_words(self):
         room = Room()
-        hand = SimpleNamespace(image_landmarks=_hand(0.5, 0.5))
-        room.take_objects("mac", ObjectsObservation(1, (ObjectSighting("cup", 0.8, 0.1, 0.1, 0.1, 0.1),
-                                                        ObjectSighting("person", 0.9, 0, 0, 1, 1))), (), 10.0)
-        room.take_objects("kreo", ObjectsObservation(2, (ObjectSighting("cell phone", 0.4, 0.45, 0.45, 0.1, 0.1),)),
-                          (hand,), 100.0)
-        room.take_held(_held("remote control", HELD_SURE_SCORE + 0.1), 105.0)
-        room.take_held(_held("band aid", 0.2), 105.0)  # unsure close-ups are not remembered
+        room.take_objects("mac", ObjectsObservation(1, (ObjectSighting("cup", 0.8, 0.1, 0.1, 0.1, 0.1),)), (), 10.0)
+        room.take_held(HeldObservation(2, "kreo", (_thing("remote", 0.9), _thing())), 105.0)
         words = room.words(106.0, {"mac": "the Mac's camera", "kreo": "the Kreo webcam"}.get)
-        self.assertEqual(words, ["remote: in a hand, through the Kreo webcam, just now",
-                                 "phone (not sure): in a hand, through the Kreo webcam, just now",
+        self.assertEqual(words, ["his remote: in a hand, through the Kreo webcam, just now",
                                  "cup: through the Mac's camera, 2 minutes ago"])
-
-    def test_old_sightings_are_forgotten_and_each_reading_counts_once(self):
-        room = Room()
-        reading = ObjectsObservation(1, (ObjectSighting("cup", 0.8, 0.1, 0.1, 0.1, 0.1),))
-        room.take_objects("mac", reading, (), 0.0)
-        room.take_objects("mac", reading, (), 50.0)  # the same reading on a later frame
-        self.assertEqual(room.seen(1.0)[0].when, 0.0)
-        self.assertEqual(room.seen(ROOM_MEMORY_S + 1), [])
-
-    def test_ruby_is_told_the_words_never_a_picture(self):
+        self.assertEqual(room.seen(ROOM_MEMORY_S + 200), [])
         status = gesture_status(SimpleNamespace(two_hand=False, control=False, clicking=True, drag=False), 0, True,
-                                SimpleNamespace(value="control"), "s1", 1, True,
-                                surroundings_seen=["cup: through the Mac's camera, just now"])
-        self.assertEqual(status["surroundings"], ["cup: through the Mac's camera, just now"])
-        self.assertNotIn("surroundings", gesture_status(SimpleNamespace(two_hand=False, control=False, clicking=True,
-                                                                         drag=False), 0, True,
-                                                         SimpleNamespace(value="control"), "s1", 1, True))
+                                SimpleNamespace(value="control"), "s1", 1, True, surroundings_seen=words)
+        self.assertEqual(status["surroundings"], words)
 
 
 class Card(unittest.TestCase):
     def test_the_card_draws_with_every_layer_off(self):
         frame = np.random.default_rng(0).integers(0, 255, (480, 640, 3), dtype=np.uint8)
         base = dict(vertical="control", fps=29.0, ruby="listening")
-        card = ("REMOTE", ("Sure 0.81", "In your hand", "Through the Kreo webcam"), np.zeros((96, 96, 3), np.uint8),
-                (0.4, 0.4, 0.6, 0.6))
+        card = ("YOUR REMOTE", ("Taught · match 0.91", "In your hand"), np.zeros((96, 96, 3), np.uint8), (0.4, 0.4, 0.6, 0.6))
         plain = Hud(Layers(()), lambda: 0.0).render(frame, [], None, HudFacts(**base))
         shown = Hud(Layers(()), lambda: 0.0).render(frame, [], None, HudFacts(**base, thing=card))
         self.assertFalse(np.array_equal(plain[:HEIGHT - 60], shown[:HEIGHT - 60]))
 
 
 class Check(unittest.TestCase):
-    def test_the_check_counts_right_names_and_the_highest_wrong_score(self):
-        rows = [("a TV remote", "kreo", "remote control", 0.8), ("a TV remote", "kreo", "cellular telephone", 0.4),
-                ("nothing: an empty open hand", "kreo", "band aid", 0.45), ("a TV remote", "mac", "mouse", 0.3)]
-        table, wrong = tally(rows)
-        self.assertEqual(table[("a TV remote", "kreo")], (2, 1, 0.8))
-        self.assertEqual(wrong, {"kreo": 0.45, "mac": 0.3})
+    def test_the_check_counts_right_wrong_and_none(self):
+        rows = [("remote", "kreo", "remote", {"remote": 0.9, EMPTY: 0.7}),
+                ("remote", "kreo", None, {"remote": 0.78, EMPTY: 0.75}),
+                (EMPTY, "kreo", None, {"remote": 0.72, EMPTY: 0.9}),
+                (UNTAUGHT, "kreo", "remote", {"remote": 0.83, EMPTY: 0.6})]
+        outcomes, right, wrong = tally(rows)
+        self.assertEqual(outcomes[("remote", "kreo")], {"right": 1, "none": 1})
+        self.assertEqual(outcomes[(EMPTY, "kreo")], {"right": 1})
+        self.assertEqual(outcomes[(UNTAUGHT, "kreo")], {"wrong": 1})
+        self.assertEqual((sorted(right["kreo"]), wrong["kreo"]), ([0.78, 0.9], 0.83))
 
 
 if __name__ == "__main__":

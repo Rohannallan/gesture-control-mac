@@ -8,9 +8,10 @@ words. The controller state includes an open incident, so she can explain it and
 him: where the alert stands, what the medical layer noticed in words, and who was reached;
 and, only while it is open, the parts of the person's health profile they agreed to share
 (owner, 5 December 2026). It also has, in words, the things the cameras saw around him
-(owner, 6 December 2026): never a picture.
-Audio, camera frames and measurements never go through it, and the medical layer and its
-alerts never wait for it.
+(owner, 6 December 2026). The one picture is name_held_thing's: a close-up of his hand, faces
+blurred, sent by vision.py only when he asks what he holds and only after Ruby has said so.
+Audio, camera frames and measurements otherwise never go through it, and the medical layer
+and its alerts never wait for it.
 
 The model writes its DO line first, then the speech, and the first sentence is spoken
 early only after `DO: NONE`. The controller still confirms and runs the label. Without a
@@ -20,6 +21,7 @@ The key is read from OPENAI_API_KEY, or from the macOS Keychain item named
 KEYCHAIN_SERVICE. Responses are not stored by OpenAI (`store: false`).
 """
 
+import base64
 import json
 import os
 import re
@@ -253,6 +255,39 @@ class OpenAIRuby:
         if spoken:
             answer["spoken"] = spoken
         return answer
+
+
+LOOK_INSTRUCTION = ("This is a close-up of a person's hand from their own camera; any face is blurred. Name the "
+                    "thing the hand holds or shows, in at most six words, starting with 'a' or 'an' (for example: "
+                    "a TV remote). If the hand holds nothing, answer: nothing. If unsure, start with: maybe.")
+LOOK_S = 20.0
+
+
+def name_held_thing(jpeg, key, opener=urllib.request.urlopen, model=MODEL):
+    """What OpenAI says a close-up of a hand shows, in a few words, or None (owner, 6 December 2026).
+
+    One picture, low detail (about 120 tokens), not stored. Only vision.py sends it, after Ruby
+    has said she is sending it."""
+    body = {"model": model, "store": False, "reasoning": {"effort": EFFORT}, "max_output_tokens": 300,
+            "instructions": LOOK_INSTRUCTION,
+            "input": [{"role": "user", "content": [
+                {"type": "input_text", "text": "What is in the hand?"},
+                {"type": "input_image", "detail": "low",
+                 "image_url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}]}]}
+    request = urllib.request.Request(URL, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with opener(request, timeout=LOOK_S) as answer:
+            data = json.load(answer)
+    except urllib.error.HTTPError as error:
+        print(f"The detailed look was refused (HTTP {error.code}).", flush=True)
+        return None
+    except (urllib.error.URLError, OSError, ValueError):
+        print("The detailed look could not reach OpenAI.", flush=True)
+        return None
+    words = " ".join(part.get("text", "") for item in data.get("output", ()) if item.get("type") == "message"
+                     for part in item.get("content", ())).strip().rstrip(".")
+    return words[:80] or None
 
 
 def _events(stream):

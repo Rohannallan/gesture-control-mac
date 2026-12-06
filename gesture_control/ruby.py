@@ -44,6 +44,9 @@ class Command(Enum):
     FORGET_FACE = "forget my face"
     HOLDING = "what am i holding"  # answered from the object detector's next look (surroundings.py)
     SEE = "what do you see"
+    TEACH_THING = "this is my"  # "this is my remote": the thing's name is the argument (things.py)
+    FORGET_THING = "forget my thing"  # "forget my remote": the name is the argument
+    THINGS = "what things do you know"
     HEALTH = "update my health profile"  # opens the local form (health_profile.py) for who is named
     WHO = "who do you see"
     URGENT = "an urgent report"  # a reported acute symptom; its card travels as the argument
@@ -177,6 +180,9 @@ def _phrases():
                    "what am i holding up", "can you see what i m holding", "do you know what i m holding",
                    "what is this in my hand", "what s this in my hand"):
         phrases[phrase] = Command.HOLDING
+    for phrase in ("what things do you know", "which things do you know", "what have i taught you",
+                   "what things have i taught you", "what do you know of mine"):
+        phrases[phrase] = Command.THINGS
     for phrase in ("what do you see", "what can you see", "what is around me", "what s around me",
                    "what is in the room", "what s in the room", "what things do you see"):
         phrases[phrase] = Command.SEE
@@ -285,7 +291,8 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
-            Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE}
+            Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
+            Command.THINGS}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -351,7 +358,7 @@ _LESSON_WINDOW_S = 45.0
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
-                Command.SEE}
+                Command.SEE, Command.TEACH_THING}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
 # "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
 _FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "
@@ -431,6 +438,21 @@ def exit_command(text):
         if action in (Command.STOP, Command.SLEEP) and f" {known} " in padded and len(known) > length:
             found, length = action, len(known)
     return found
+
+
+_TEACH = re.compile(r"(?:this is|this s|that is|that s|it s|it is|remember this as|learn this as|save this as) "
+                    r"my ([a-z]+(?: [a-z]+){0,2})")
+_FORGET_THING = re.compile(r"(?:forget|delete|remove) my ([a-z]+(?: [a-z]+){0,2})")
+_NOT_THINGS = {"face", "health profile", "body profile", "profile", "name", "voice", "theme"}
+
+
+def thing_request(phrase):
+    """(TEACH_THING or FORGET_THING, the thing's name) in "this is my remote", "forget my remote"; or None."""
+    for command, pattern in ((Command.TEACH_THING, _TEACH), (Command.FORGET_THING, _FORGET_THING)):
+        match = pattern.fullmatch(phrase)
+        if match and match[1] not in _NOT_THINGS:
+            return command, match[1]
+    return None
 
 
 def face_name(phrase):
@@ -1460,6 +1482,8 @@ class RubyListener:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
             if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
                 return CommandRequest(asked[0], self._turn, argument=asked[1])
+            if exact is None and (thing := thing_request(phrase)) is not None:  # the thing's name rides along
+                return CommandRequest(thing[0], self._turn, argument=thing[1])
             command = exact or (_known_command(phrase) if _known_command(phrase) is Command.STOP else None)
             if command is None and lesson is not None and not quoted:
                 command = lesson.aliases.get(phrase)
