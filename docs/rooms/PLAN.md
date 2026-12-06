@@ -93,6 +93,24 @@ refused while that room has a real (production) alert open.
 - Not yet: more than two cameras (only the Mac's camera and the Kreo are known by name); the
   room's own speaker and microphone (R2).
 
+## R4 as built, first part: languages for anyone (6 December 2026)
+
+Owner: "It is not just my grandmother. It can be anyone and Ruby needs to adapt. Default can be
+English." He can also switch for himself, and he will write the safety words.
+
+- Hearing (`whisper_serve.py`): each sentence is scored for its language. English when it is
+  sure (Indian English included); Hindi by itself; Telugu only once asked for ("Ruby, speak
+  Telugu"), because Whisper scored every Telugu sample as Hindi. About 0.3 s more per sentence.
+- Asking: "speak Hindi / Telugu / English", in any of the three languages. Remembered.
+- A Hindi or Telugu sentence said to her is a conversation, answered in that language. It changes
+  no control yet.
+- Voice: Kokoro's Hindi voice for Hindi, the Mac's Geeta for Telugu, Kokoro English otherwise.
+- Alerts stay English: a Hindi or Telugu sentence never stops or starts one, and while one is
+  open Ruby says, in English, how to answer it. The words are for the owner to fill in:
+  `docs/languages/SAFETY_WORDS.md`, then recorded and measured.
+- Not yet: a language remembered per person (needs each room's own microphone, R2); her fixed
+  replies (commands, check-ins) in Hindi and Telugu, after the owner's list.
+
 ## Open questions, to settle in their phase
 
 - R2: which speaker and microphone for her room, and how far the USB runs.

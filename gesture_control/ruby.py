@@ -19,6 +19,7 @@ from gesture_control.cameras import missing_words, other, remember, remembered, 
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.capture import present as cameras_present
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
+from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as addressed_in, asked_language
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.openai_ruby import open_dialogue_model
@@ -1193,7 +1194,7 @@ class RubyListener:
         spoken = []
         # One sentence at a time, so her first words do not wait for the whole reply.
         # The next sentence renders while this one plays.
-        chunks = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text)
+        chunks = re.split(r"(?<=[.!?])\s+(?=[A-Z])|(?<=।)\s+", text)
         renderer = self._renderer
         upcoming = None
         try:
@@ -1250,12 +1251,18 @@ class RubyListener:
             changes, reply = {"brief": False}, "I'll give you more detail."
         elif phrase in {"stop calling me sir", "don t call me sir", "drop the sir"}:
             changes, reply = {"name": "", "no_honorific": True}, "Understood."
+        elif (asked := asked_language(phrase)) is not None:
+            changes, reply = {"language": asked}, SWITCHED[asked]
         elif ((match := re.fullmatch(r"call me ([a-z]+(?: [a-z]+){0,2})", phrase))
               and len(match[1]) <= 32 and match[1].split()[0] not in _NOT_NAMES):
             name = match[1].title()
             changes, reply = {"name": name, "no_honorific": False}, f"All right, {name}."
         else:
             return None
+        return self._set_preference_values(changes, reply)
+
+    def _set_preference_values(self, changes, reply):
+        """Save `changes` to her preferences; `reply`, or the words for a failed save."""
         preferences = self._preferences | changes
         try:
             PREFERENCES_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1338,6 +1345,8 @@ class RubyListener:
         try:
             while not self._stop.is_set():
                 now = time.monotonic()
+                expected = self._preferences.get("language")
+                ear.listen = expected if expected in ("hi", "te") else None
                 if self._interrupt.is_set():
                     self._interrupt.clear()
                     interrupted = playback is not None
@@ -1382,6 +1391,10 @@ class RubyListener:
                 if not accept_waveform(ear, data):
                     continue
                 result = json.loads(ear.Result())
+                if result.get("language", "en") != "en" and result.get("text"):
+                    print(f"Heard ({result['language']}): {result['text']}", flush=True)
+                    self._route_spoken(result, parser)
+                    continue
                 heard = correct_hearing(result.get("text") or "")
                 text = corrections.apply(heard) if corrections is not None else heard
                 # An empty sentence is nothing to route, and routing it would end the
@@ -1410,6 +1423,34 @@ class RubyListener:
             elif command:
                 self._commands.append(command)
                 self._condition.notify_all()
+
+    def _route_spoken(self, result, parser):
+        """A sentence heard in Hindi or Telugu (languages.py). It is a conversation with her, or a
+        language change; never a command and never an answer to an alert."""
+        text, language = result["text"], result["language"]
+        with self._condition:
+            if self._muted.is_set():
+                return
+            now = time.monotonic()
+            directed = addressed_in(text) or now < parser._awake_until or now < self._conversation_until
+            if not directed:
+                print("Ignored: not said to Ruby", flush=True)
+                return
+            parser._awake_until = 0.0
+            self._cancel_turn()
+            self._turn_text = text
+            self._conversation_until = now + _CONVERSATION_S
+            if (asked := asked_language(text, language)) is not None:
+                reply = self._set_preference_values({"language": asked}, SWITCHED[asked])
+                self._queue_speech(SpokenReply(reply, self._turn, True))
+                return
+            status = self.gesture_status()
+            if status.get("incident") or any(room.get("incident") for room in status.get("rooms", ())):
+                self._queue_speech(SpokenReply(NOT_FOR_ALERTS, self._turn, True))
+                return
+            self._pending_task = (self._turn, text, f"spoken {language}", True, list(self._history), status,
+                                  dict(self._preferences) | {"reply_language": language})
+            self._condition.notify_all()
 
     def _command_from_transcript(self, result, now, lesson, parser):
         """Route a completed transcript while the listener condition is held."""
@@ -1580,7 +1621,8 @@ class RubyListener:
         speech = "I missed that. Could you say it again?"
         if answer and answer["say"]:
             original = answer["label"]
-            answer = {**answer, "label": _guard_label(phrase, original)}
+            # A Hindi or Telugu sentence is a conversation only: no control is changed from it yet.
+            answer = {**answer, "label": "NONE" if phrase.startswith("spoken ") else _guard_label(phrase, original)}
             speech = answer["say"]
             if answer["label"] == "NONE" and original not in {"NONE", "STATUS"} and (
                     phrase.startswith("quoted ") or _NEGATION.search(phrase) or _MENTION.search(phrase)):

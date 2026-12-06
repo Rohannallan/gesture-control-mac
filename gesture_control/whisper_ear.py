@@ -65,7 +65,7 @@ class ProcessLines:
 
 
 class WhisperProcess:
-    """The Whisper server. `transcribe` returns text, or "" when the server cannot answer."""
+    """The Whisper server. `transcribe` returns {"text", "language"}; the text is "" when the server cannot answer."""
 
     def __init__(self):
         self._process = None
@@ -83,27 +83,30 @@ class WhisperProcess:
             return False
         return True
 
-    def transcribe(self, pcm):
+    def transcribe(self, pcm, listen=None):
+        """`listen`: the language other than English to expect ("hi" or "te"), or None (languages.py)."""
+        nothing = {"text": "", "language": "en"}
         process = self._process
         if process is None or process.poll() is not None:
             if not self.start():
-                return ""
+                return nothing
             process = self._process
         try:
-            process.stdin.write(json.dumps({"pcm": base64.b64encode(pcm).decode("ascii")}) + "\n")
+            process.stdin.write(json.dumps({"pcm": base64.b64encode(pcm).decode("ascii"), "listen": listen}) + "\n")
             process.stdin.flush()
         except OSError:
             self.close()
-            return ""
+            return nothing
         line = self._lines.read(REPLY_S)
         if not line:
             print("Ruby's Whisper did not answer. Restarting it.", flush=True)
             self.close()
-            return ""
+            return nothing
         try:
-            return json.loads(line).get("text", "")
+            heard = json.loads(line)
         except json.JSONDecodeError:
-            return ""
+            return nothing
+        return {"text": heard.get("text", ""), "language": heard.get("language", "en")}
 
     def close(self):
         process, self._process = self._process, None
@@ -131,7 +134,8 @@ class WhisperEar:
         self._jobs = queue.Queue()
         self._done = queue.Queue()
         self._generation = 0
-        self._result = ""
+        self._result = {"text": "", "language": "en"}
+        self.listen = None  # the language besides English to expect, set by Ruby from her preferences
         self.Reset()
         threading.Thread(target=self._work, name="ruby-whisper", daemon=True).start()
 
@@ -161,8 +165,9 @@ class WhisperEar:
                 return True
 
     def Result(self):
-        text, self._result = self._result, ""
-        return json.dumps({"text": text})
+        """{"text", "language"} as JSON: the language each sentence was heard in (languages.py)."""
+        heard, self._result = self._result, {"text": "", "language": "en"}
+        return json.dumps(heard, ensure_ascii=False)
 
     def _step(self, frame):
         probability = self._vad.score(frame.astype(np.float32) / 32768.0)
@@ -195,7 +200,7 @@ class WhisperEar:
             busy = True
             if generation != self._generation:
                 continue
-            self._done.put((generation, self._transcribe(pcm)))
+            self._done.put((generation, self._transcribe(pcm, self.listen)))
 
 
 def open_whisper_ear():

@@ -28,6 +28,8 @@ import re
 import subprocess
 import urllib.error
 import urllib.request
+
+from gesture_control.languages import instruction as language_instruction
 from pathlib import Path
 
 from gesture_control.layers import LAYERS, PRESETS, model_labels
@@ -101,7 +103,8 @@ def model_messages(text, history=(), status=None, preferences=None):
     if state:
         instruction += "\nController state: " + json.dumps(state, sort_keys=True)
     if preferences:
-        instruction += "\nUser preferences: " + json.dumps(preferences, sort_keys=True)
+        instruction += "\nUser preferences: " + json.dumps(preferences, sort_keys=True, ensure_ascii=False)
+        instruction += language_instruction(preferences.get("reply_language") or preferences.get("language"))
     return [{"role": "system", "content": instruction}, *list(history)[-10:],
             {"role": "user", "content": text}]
 

@@ -49,9 +49,9 @@ class WhisperEarTest(unittest.TestCase):
     def test_a_sentence_ends_after_half_a_second_of_quiet(self):
         heard = []
 
-        def transcribe(pcm):
+        def transcribe(pcm, listen=None):
             heard.append(len(pcm) // 2)
-            return "Ruby, start gesture control."
+            return {"text": "Ruby, start gesture control.", "language": "en"}
 
         ear = WhisperEar(transcribe, LoudIsSpeech())
         results = feed(ear, audio(0.5, False) + audio(1.0, True) + audio(END_S - 0.1, False))
@@ -64,7 +64,7 @@ class WhisperEarTest(unittest.TestCase):
         self.assertLess(heard[0], RATE * (1.0 + END_S + PREROLL_S + 0.2))
 
     def test_silence_and_a_click_are_never_sent_to_whisper(self):
-        transcribe = mock.Mock(return_value="Thank you.")
+        transcribe = mock.Mock(return_value={"text": "Thank you.", "language": "en"})
         ear = WhisperEar(transcribe, LoudIsSpeech())
         click = np.zeros(RATE, dtype=np.int16)
         click[100:120] = 2000  # shorter than one 32 ms frame of speech
@@ -75,9 +75,9 @@ class WhisperEarTest(unittest.TestCase):
     def test_the_microphone_does_not_wait_for_whisper(self):
         release = threading.Event()
 
-        def slow(pcm):
+        def slow(pcm, listen=None):
             release.wait(2)
-            return "Ruby, turn off the drag."
+            return {"text": "Ruby, turn off the drag.", "language": "en"}
 
         ear = WhisperEar(slow, LoudIsSpeech())
         started = time.monotonic()
@@ -89,9 +89,9 @@ class WhisperEarTest(unittest.TestCase):
     def test_reset_drops_a_sentence_still_being_written_down(self):
         release = threading.Event()
 
-        def slow(pcm):
+        def slow(pcm, listen=None):
             release.wait(2)
-            return "Ruby, kill the gesture control."
+            return {"text": "Ruby, kill the gesture control.", "language": "en"}
 
         ear = WhisperEar(slow, LoudIsSpeech())
         feed(ear, audio(1.0, True) + audio(END_S + 0.1, False))
@@ -100,12 +100,12 @@ class WhisperEarTest(unittest.TestCase):
         self.assertEqual(settle(ear, [], seconds=0.5), [])
 
     def test_a_long_sentence_is_sent_without_a_pause(self):
-        transcribe = mock.Mock(return_value="a long one")
+        transcribe = mock.Mock(return_value={"text": "a long one", "language": "en"})
         ear = WhisperEar(transcribe, LoudIsSpeech())
         self.assertEqual(settle(ear, feed(ear, audio(whisper_ear.MAX_S + 0.5, True))), ["a long one"])
 
     def test_whisper_rests_when_no_one_speaks_and_comes_back_for_the_next_sentence(self):
-        transcribe = mock.Mock(return_value="Ruby, show me.")
+        transcribe = mock.Mock(return_value={"text": "Ruby, show me.", "language": "en"})
         rest = mock.Mock()
         with mock.patch.object(whisper_ear, "REST_S", 0.1):
             ear = WhisperEar(transcribe, LoudIsSpeech(), rest)

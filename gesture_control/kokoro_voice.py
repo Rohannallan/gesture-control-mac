@@ -1,11 +1,24 @@
-"""Synthesize Ruby's replies with the installed Kokoro model."""
+"""Synthesize Ruby's replies with the installed Kokoro model.
 
+The voice follows the script of the text (languages.py): English in her chosen Kokoro voice,
+Hindi in Kokoro's Hindi voice, Telugu in the Mac's own Telugu voice (Kokoro has none), rendered
+to a file by `say` and played the same way, so stopping and muting work alike.
+"""
+
+import subprocess
+import tempfile
+import wave
 from pathlib import Path
+
+from gesture_control.languages import script
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models" / "kokoro"
 MODEL_FILE = MODEL_DIR / "kokoro-v1.0.int8.onnx"
 VOICE_FILE = MODEL_DIR / "voices-v1.0.bin"
 DEFAULT_VOICE = "af_bella"
+HINDI_VOICE = "hf_alpha"
+TELUGU_VOICE = "Geeta"  # macOS, te_IN, installed with the system
+RATE = 24000
 
 
 def available_voices():
@@ -35,7 +48,12 @@ class KokoroSpeaker:
         self._language = "en-gb" if voice.startswith("b") else "en-us"
 
     def render(self, text):
-        """Generate a fresh PCM waveform for a reply."""
+        """Generate a fresh PCM waveform for a reply: (samples, rate)."""
+        written = script(text)
+        if written == "te":
+            return say_telugu(text)
+        if written == "hi":
+            return self._model.create(text, voice=HINDI_VOICE, lang="hi")
         return self._model.create(text, voice=self._voice, lang=self._language)
 
     def speak(self, text, stop, muted, *, on_start=None, audio=None):
@@ -59,3 +77,19 @@ class KokoroSpeaker:
                 if start == 0 and on_start is not None:
                     on_start()
         return not stop.is_set() and not muted.is_set()
+
+
+def say_telugu(text):
+    """(float32 samples, rate) of `text` in the Mac's Telugu voice. OSError when `say` cannot."""
+    import numpy as np
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "telugu.wav"
+        try:
+            subprocess.run(["say", "-v", TELUGU_VOICE, "-o", str(path), "--file-format=WAVE",
+                            f"--data-format=LEI16@{RATE}", text], check=True, capture_output=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            raise OSError(f"the Mac's Telugu voice did not speak: {error}") from error
+        with wave.open(str(path)) as audio:
+            samples = np.frombuffer(audio.readframes(audio.getnframes()), dtype=np.int16)
+    return samples.astype(np.float32) / 32768.0, RATE
