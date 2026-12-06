@@ -50,3 +50,6 @@ an `audio` file relative to the manifest and the reference `text`. Use mono 16-b
 16 kHz. The supplied synthetic audio exercises the tools and gives a reproducible check.
 A microphone trial is needed to evaluate room noise, accents, wake accuracy, and audible
 turn timing in actual use.
+
+Who Ruby is, the owner's decisions about her, her visual concept and the plan to lower her
+OpenAI cost: `docs/ruby/PERSONALITY.md`.

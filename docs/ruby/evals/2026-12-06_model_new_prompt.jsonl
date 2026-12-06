@@ -1,0 +1,25 @@
+{"case": 1, "expected": "NONE", "label": "NONE", "speech": "Four hundred thirty-two, sir. Multiply sixteen by thirty to get four hundred eighty, then subtract three sixteens, or forty-eight.", "anchors_match": true, "generate_s": 7.659}
+{"case": 2, "expected": "NONE", "label": "NONE", "speech": "Two detected hands means the camera sees both hands. Two-hand mode means GestureLayer is set up to use both for gesture control. Seeing a second hand doesn’t switch the mode. Right now, sir, both hands are detected and two-hand mode is on.", "anchors_match": true, "generate_s": 1.836}
+{"case": 3, "expected": "STATUS", "label": "NONE", "speech": "Yes, sir, pointer control is on.", "anchors_match": true, "generate_s": 1.554}
+{"case": 4, "expected": "REPORT", "label": "REPORT", "speech": "I’ll pull up the latest session findings, sir.", "anchors_match": true, "generate_s": 0.948}
+{"case": 5, "expected": "NONE", "label": "TWO_HAND_OFF", "speech": "Rest that wrist for a few minutes, then use your other hand in one-hand mode so the tired wrist gets a longer break. Shall I switch to one-hand mode, sir?", "anchors_match": true, "generate_s": 1.581}
+{"case": 6, "expected": "NONE", "label": "NONE", "speech": "Show it, break it down, or give them a task, sir. For a pinch-click, you can demonstrate it slowly and have them copy you. Or coach it in steps: touch thumb to index finger, then release. Or give them one large target to click and offer one correction at a time.", "anchors_match": true, "generate_s": 1.973}
+{"case": 7, "expected": "NONE", "label": "NONE", "speech": "Just a quick note to let you know that the test has been cancelled. Thanks for understanding.", "anchors_match": true, "generate_s": 1.671}
+{"case": 8, "expected": "NONE", "label": "NONE", "speech": "I’d call it Form in Motion, sir. It makes movement sound like part of the design, not something added at the end.", "anchors_match": true, "generate_s": 1.346}
+{"case": 9, "expected": "NONE", "label": "NONE", "speech": "I’m listening, Rohan. That’s a good moment.", "anchors_match": true, "generate_s": 1.498}
+{"case": 10, "expected": "NONE", "label": "NONE", "speech": "What’s the one thing you want your audience to take away, sir?", "anchors_match": true, "generate_s": 0.913}
+{"case": 11, "expected": "NONE", "label": "NONE", "speech": "Tomorrow’s presentation starts at nine a.m.", "anchors_match": true, "generate_s": 0.907}
+{"case": 12, "expected": "NONE", "label": "NONE", "speech": "That’s one hundred and fifty-six, sir.", "anchors_match": true, "generate_s": 0.898}
+{"case": 13, "expected": "MOUSE_OFF", "label": "MOUSE_OFF", "speech": "Shall I switch off gesture control of the pointer for the voiceover, sir?", "anchors_match": true, "generate_s": 1.168}
+{"case": 14, "expected": "CLICK_ON", "label": "NONE", "speech": "Click gestures are already on, sir. Pinch to click.", "anchors_match": true, "generate_s": 0.941}
+{"case": 15, "expected": "TWO_HAND_ON", "label": "NONE", "speech": "Two-hand mode is already on, sir, and both hands are detected.", "anchors_match": true, "generate_s": 1.289}
+{"case": 16, "expected": "TWO_HAND_OFF", "label": "TWO_HAND_OFF", "speech": "Shall I switch to one-hand mode, sir?", "anchors_match": true, "generate_s": 0.893}
+{"case": 17, "expected": "DRAG_ON", "label": "DRAG_ON", "speech": "Shall I turn dragging back on, sir?", "anchors_match": true, "generate_s": 1.459}
+{"case": 18, "expected": "STOP", "label": "STOP", "speech": "Shall I stop desktop gesture control, sir?", "anchors_match": true, "generate_s": 0.885}
+{"case": 19, "expected": "SLEEP", "label": "SLEEP", "speech": "Talk later, Rohan.", "anchors_match": true, "generate_s": 0.798}
+{"case": 20, "expected": "NONE", "label": "NONE", "speech": "Do you want me to switch GestureLayer to one-hand mode, sir?", "anchors_match": true, "generate_s": 0.956}
+{"case": 21, "expected": "NONE", "label": "NONE", "speech": "I’ll leave it on, sir.", "anchors_match": true, "generate_s": 1.04}
+{"case": 22, "expected": "NONE", "label": "NONE", "speech": "Rohan: “Ruby, switch to one hand.” Ruby: “Shall I switch to one-hand mode, sir?” Rohan: “Yes.” Ruby, after the controller confirms: “One-hand mode is on.”", "anchors_match": true, "generate_s": 1.205}
+{"case": 23, "expected": "NONE", "label": "NONE", "speech": "Do you want me to stop GestureLayer, sir?", "anchors_match": true, "generate_s": 1.26}
+{"case": 24, "expected": "NONE", "label": "NONE", "speech": "I’ll leave clicking on, sir.", "anchors_match": true, "generate_s": 1.146}
+{"cases": 24, "valid": 24, "label": 20, "anchors_checked": 6, "anchors_matched": 6, "false_mutations": 1, "utterance_s": {"p50": 1.186, "p95": 1.973}, "first_sentence_s": {"p50": 1.115, "p95": 7.381}}
