@@ -50,7 +50,7 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
           "LAB_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "CAMERA_KREO", "CAMERA_MAC", "CAMERA_SWAP",
-          "CAMERA_WHICH", "CAMERA_BOTH", "CAMERA_ONE", "ROOMS_ON", "ROOMS_OFF", *model_labels(), "NONE")
+          "CAMERA_WHICH", "CAMERA_BOTH", "CAMERA_ONE", "ROOMS_ON", "ROOMS_OFF", "HEAT", *model_labels(), "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -81,6 +81,9 @@ his body, face and surroundings; CAMERA_ONE goes back to the camera with gesture
 ROOMS_ON, only when he asks for it, makes the camera he named for a room (such as his grandmother's)
 watch that room's person with a medical layer of its own, for this session; ROOMS_OFF goes back to
 the usual second angle on him. Off unless he asks.
+HEAT reads him how warm and busy his Mac is, when he asks in any words (is it hot, overheating,
+struggling with both cameras). You do not know the temperature yourself: choose HEAT and say only
+a few words, such as "Let me check."
 Controller state "cameras" names the camera with gesture control (or that will have it when it
 starts) and the ones connected; say only what it says, and never guess a camera.
 The screen shows what you see in layers: """ + ", ".join(LAYERS) + """. SHOW_ and HIDE_ followed by a

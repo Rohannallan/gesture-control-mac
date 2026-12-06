@@ -18,6 +18,7 @@ from pathlib import Path
 from gesture_control.cameras import missing_words, other, remember, remembered, remembered_both, spoken, which_words
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.capture import present as cameras_present
+from gesture_control.heat import report as heat_report
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as addressed_in, asked_language
 from gesture_control.layers import label_request, layer_request
@@ -78,6 +79,7 @@ class Command(Enum):
     CAMERA_ONE = "use one camera"
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
+    HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
 
 
 @dataclass(frozen=True)
@@ -278,6 +280,13 @@ def _phrases():
                    "stop watching grandmother s room", "stop watching my grandmother s room",
                    "stop watching grandma s room", "stop watching my grandma s room", "stop watching her room"):
         phrases[phrase] = Command.ROOMS_OFF
+    for phrase in ("how hot is my mac", "how hot is the mac", "is my mac hot", "is the mac hot",
+                   "is my mac overheating", "is the mac overheating", "is my mac heating up", "is my mac getting hot",
+                   "how warm is my mac", "check the heating", "check the heat", "check the heating status",
+                   "what is the heating status", "what s the heating status", "heating status",
+                   "check my mac s temperature", "what is my mac s temperature", "how is my mac doing",
+                   "how busy is my mac", "is my mac okay", "check my mac"):
+        phrases[phrase] = Command.HEAT
     return phrases
 
 
@@ -359,6 +368,7 @@ _MODEL_CONTROL = {
     "CAMERA_ONE": Command.CAMERA_ONE,
     "ROOMS_ON": Command.ROOMS_ON,
     "ROOMS_OFF": Command.ROOMS_OFF,
+    "HEAT": Command.HEAT,
 }
 # Camera choices need no session: with nothing running Ruby keeps the choice for the next one.
 _CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP, Command.CAMERA_WHICH,
@@ -1071,6 +1081,15 @@ class RubyListener:
                     break
         self._queue_speech(SpokenReply(speech, turn, label="STATUS"))
 
+    def _speak_heat(self, turn):
+        """Read how warm and busy the Mac is on a thread of its own (about 0.2 s), then say it."""
+        cameras = self.gesture_status().get("cameras")
+
+        def read():
+            self._queue_speech(SpokenReply(heat_report(cameras), turn, True, label="HEAT"))
+
+        threading.Thread(target=read, name="ruby-heat", daemon=True).start()
+
     def action_result(self, turn, outcome, text, state):
         """Queue a receipt with the state the controller actually reported."""
         label = f"RESULT {outcome} " + json.dumps(state, sort_keys=True)
@@ -1489,6 +1508,15 @@ class RubyListener:
             self._queue_speech(SpokenReply(CARDS[report.card].spoken, self._turn, True, label="URGENT"))
             return CommandRequest(Command.URGENT, self._turn,
                                   argument=f"{report.card}:{'other' if report.about_other else 'self'}")
+        # How warm the Mac is: read and said here, on the Mac, with or without a session (heat.py).
+        if (known is Command.HEAT and not quoted and (directed or now < self._conversation_until)
+                and not (_NEGATION.search(phrase) or _MENTION.search(phrase))):
+            parser._awake_until = 0.0
+            self._cancel_turn()
+            self._turn_text = text
+            self._conversation_until = now + _CONVERSATION_S
+            self._speak_heat(self._turn)
+            return None
         # A layer changes only the screen: done at once, in a session without her name (owner, 5 December 2026).
         layer = layer_request(phrase) if phrase and known is None and not quoted else None
         if (layer is not None and (directed or parser.session)
@@ -1651,6 +1679,9 @@ class RubyListener:
             action = _MODEL_CONTROL.get(answer["label"])
             if answer["label"] == "STATUS":
                 self.speak_status(turn, phrase)
+                return
+            if answer["label"] == "HEAT":
+                self._speak_heat(turn)
                 return
             if action in _THEME_ACTIONS and directed and not (_NEGATION.search(phrase) or _MENTION.search(phrase)):
                 self._theme_action(action)
