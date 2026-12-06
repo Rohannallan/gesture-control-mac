@@ -18,6 +18,8 @@ decisions about it, and what each phase delivers. Section numbers (§) refer to 
      and the automatic call has been validated. The owner wants that phase.
 3. **One person for now, by name.** Ruby recognises the enrolled person in the frame so the
    system can adapt to them. Multi-person monitoring (§13, §14, §18) is delayed.
+   Changed 6 December 2026: one person **per room**, a camera each (docs/rooms/PLAN.md). Several
+   people in the same picture stay delayed.
 4. **External sensors come later**, when the hardware exists. The architecture accepts them now:
    a sensor is a module that produces Measurements with a source and a quality grade (§3, §27).
 5. **S0–S19.** The owner's earlier S0–S19 tests are not in the repository and the owner does not
