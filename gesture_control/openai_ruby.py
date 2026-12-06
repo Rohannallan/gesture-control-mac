@@ -104,7 +104,7 @@ def model_messages(text, history=(), status=None, preferences=None):
         instruction += "\nController state: " + json.dumps(state, sort_keys=True)
     if preferences:
         instruction += "\nUser preferences: " + json.dumps(preferences, sort_keys=True, ensure_ascii=False)
-        instruction += language_instruction(preferences.get("reply_language") or preferences.get("language"))
+        instruction += language_instruction(preferences.get("reply_language") or preferences.get("language", "en"))
     return [{"role": "system", "content": instruction}, *list(history)[-10:],
             {"role": "user", "content": text}]
 

@@ -101,7 +101,9 @@ English." He can also switch for himself, and he will write the safety words.
 - Hearing (`whisper_serve.py`): each sentence is scored for its language. English when it is
   sure (Indian English included); Hindi by itself; Telugu only once asked for ("Ruby, speak
   Telugu"), because Whisper scored every Telugu sample as Hindi. About 0.3 s more per sentence.
-- Asking: "speak Hindi / Telugu / English", in any of the three languages. Remembered.
+- Asking: "speak Hindi / Telugu / English", in any of the three languages, for as long as Ruby is on.
+  English always by default (owner, 6 December 2026): the choice is never saved, so every start is
+  in English.
 - A Hindi or Telugu sentence said to her is a conversation, answered in that language. It changes
   no control yet.
 - Voice: Kokoro's Hindi voice for Hindi, the Mac's Geeta for Telugu, Kokoro English otherwise.

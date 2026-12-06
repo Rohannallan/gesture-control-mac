@@ -103,10 +103,14 @@ class Ruby(unittest.TestCase):
         self.hear("आज मौसम अच्छा है", "hi")
         self.assertIsNone(self.listener._pending_task)
 
-    def test_asking_for_telugu_is_remembered_and_answered_in_telugu(self):
+    def test_she_starts_in_english_and_telugu_asked_for_lasts_while_she_is_on(self):
+        self.assertEqual(self.listener._language, "en")
         self.hear("రూబీ, తెలుగులో మాట్లాడు", "te")
-        self.assertEqual(self.listener._preferences["language"], "te")
+        self.assertEqual(self.listener._language, "te")
         self.assertEqual(self.listener._replies[-1].text, SWITCHED["te"])
+        from gesture_control import ruby
+        self.assertFalse(ruby.PREFERENCES_PATH.exists())  # never saved
+        self.assertEqual(ruby.RubyListener()._language, "en")  # the next time she starts
 
     def test_during_an_alert_she_says_in_english_how_to_answer_and_asks_no_model(self):
         for status in ({"incident": {"phase": "checking on them"}},

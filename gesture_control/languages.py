@@ -3,7 +3,7 @@
 "It can be anyone and Ruby needs to adapt. Default can be English." Each sentence is heard in the
 language it was spoken in (whisper_serve.py): English and Hindi are told apart by themselves;
 Telugu, which Whisper cannot tell from Hindi, is heard once someone asks for it ("Ruby, speak
-Telugu"), which is remembered. Ruby answers a conversation in the language she was spoken to in,
+Telugu"). English always by default: a choice lasts while Ruby is on and is never saved. Ruby answers a conversation in the language she was spoken to in,
 or the one asked for. Her voice follows the script of what she says: Kokoro for English and Hindi,
 the Mac's own Telugu voice (Geeta) for Telugu.
 

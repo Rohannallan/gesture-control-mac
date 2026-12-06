@@ -893,6 +893,9 @@ class RubyListener:
         self._interrupt = threading.Event()
         self._playback_cancel = None
         self._preferences = {}
+        # The language asked for ("speak Telugu"), for as long as she is on: never saved, so she
+        # always starts in English (owner, 6 December 2026).
+        self._language = "en"
         self.status_path = None
         self.launch_request = None
         self.launch = SessionLaunch(Vertical.CONTROL, False)
@@ -1252,17 +1255,14 @@ class RubyListener:
         elif phrase in {"stop calling me sir", "don t call me sir", "drop the sir"}:
             changes, reply = {"name": "", "no_honorific": True}, "Understood."
         elif (asked := asked_language(phrase)) is not None:
-            changes, reply = {"language": asked}, SWITCHED[asked]
+            self._language = asked
+            return SWITCHED[asked]
         elif ((match := re.fullmatch(r"call me ([a-z]+(?: [a-z]+){0,2})", phrase))
               and len(match[1]) <= 32 and match[1].split()[0] not in _NOT_NAMES):
             name = match[1].title()
             changes, reply = {"name": name, "no_honorific": False}, f"All right, {name}."
         else:
             return None
-        return self._set_preference_values(changes, reply)
-
-    def _set_preference_values(self, changes, reply):
-        """Save `changes` to her preferences; `reply`, or the words for a failed save."""
         preferences = self._preferences | changes
         try:
             PREFERENCES_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1345,8 +1345,7 @@ class RubyListener:
         try:
             while not self._stop.is_set():
                 now = time.monotonic()
-                expected = self._preferences.get("language")
-                ear.listen = expected if expected in ("hi", "te") else None
+                ear.listen = self._language if self._language in ("hi", "te") else None
                 if self._interrupt.is_set():
                     self._interrupt.clear()
                     interrupted = playback is not None
@@ -1441,8 +1440,8 @@ class RubyListener:
             self._turn_text = text
             self._conversation_until = now + _CONVERSATION_S
             if (asked := asked_language(text, language)) is not None:
-                reply = self._set_preference_values({"language": asked}, SWITCHED[asked])
-                self._queue_speech(SpokenReply(reply, self._turn, True))
+                self._language = asked
+                self._queue_speech(SpokenReply(SWITCHED[asked], self._turn, True))
                 return
             status = self.gesture_status()
             if status.get("incident") or any(room.get("incident") for room in status.get("rooms", ())):
@@ -1571,7 +1570,7 @@ class RubyListener:
             self._conversation_until = now + _CONVERSATION_S
         self._pending_task = (self._turn, text, "quoted " + phrase if quoted else phrase,
                               directed, list(self._history),
-                              self.gesture_status(), dict(self._preferences))
+                              self.gesture_status(), dict(self._preferences) | {"language": self._language})
         self._condition.notify_all()
         return None
 
