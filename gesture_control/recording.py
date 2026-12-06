@@ -15,6 +15,9 @@ Lines of signals.jsonl.gz, by "record_type":
 - "camera_stall": a moment the camera delivered nothing. Everything but "raw".
 - "toggle": "control", "clicking" or "drag" was flipped after the line above it. Control and
   drag start off, clicking starts on.
+- "camera_place": where this camera was said to be ("view", None when not said) and the named
+  person's calibrated upright on it ("upright", or None), as the medical rules were given them
+  from this line on (views.py). Recordings made before it have none.
 
 Numbers are written in full, so a replay starts from exactly what the live program saw.
 
@@ -96,6 +99,14 @@ class Heard:
 
 
 HEARD = ("report", "okay", "help", "confirm")
+
+
+@dataclass(frozen=True)
+class Placed:
+    """Where the camera was said to be, and the upright the rules read against, from here on."""
+    timestamp_ns: int
+    view: Optional[str]
+    upright: Optional[dict] = None
 
 
 @dataclass(frozen=True)
@@ -242,6 +253,9 @@ class SessionRecorder:
     def heard(self, timestamp_ns, kind, argument=None):
         self._offer("ruby_heard", timestamp_ns, (kind, argument), None)
 
+    def place(self, timestamp_ns, view, upright):
+        self._offer("camera_place", timestamp_ns, (view, upright), None)
+
     def close(self):
         """Write out everything still queued, then the final counts. Safe to call twice."""
         while self._thread.is_alive():
@@ -282,6 +296,8 @@ class SessionRecorder:
                         row["name"] = subject
                     elif kind == "ruby_heard":
                         row["kind"], row["argument"] = subject
+                    elif kind == "camera_place":
+                        row["view"], row["upright"] = subject
                     else:
                         if subject is not None:
                             row["raw"] = encode(subject)
@@ -322,6 +338,9 @@ def _load_session(folder):
                     if row["kind"] not in HEARD:
                         raise ValueError(f"{folder}: unknown request {row['kind']!r}")
                     events.append(Heard(timestamp_ns, row["kind"], row.get("argument")))
+                    continue
+                if kind == "camera_place":
+                    events.append(Placed(timestamp_ns, row["view"], row.get("upright")))
                     continue
                 recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
                 if "lab" in row:

@@ -23,6 +23,7 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as addressed_in, asked_language
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
+from gesture_control.views import place, place_words, views, where_words
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.whisper_ear import open_whisper_ear
@@ -77,6 +78,10 @@ class Command(Enum):
     CAMERA_WHICH = "which camera are you using"
     CAMERA_BOTH = "use both cameras"
     CAMERA_ONE = "use one camera"
+    # Where each camera is (views.py): "the Kreo is on my right" carries "kreo:right".
+    CAMERA_PLACE = "the kreo is on my right"
+    CAMERA_WHERE = "where are the cameras"  # the camera asked about, if one was named, is the argument
+    CALIBRATE = "calibrate the cameras"
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
     HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
@@ -141,6 +146,30 @@ def camera_look(phrase):
     if command not in (Command.WHO, Command.SEE):
         return None
     return command, next(choice for choice, names in _CAMERA_NAMES.items() if match["name"] in names)
+
+
+_CAMERA_NAME = ("(?:the )?(?P<name>" + "|".join(sorted({re.escape(name) for names in _CAMERA_NAMES.values()
+                                                         for name in names}, key=len, reverse=True)) + ")")
+_PLACES = (("front", r"(?:is )?(?:in front(?: of me)?|in the front|facing me|straight ahead)"),
+           ("left", r"(?:is )?(?:on|to|at) (?:my|the) left(?: side)?(?: of me)?"),
+           ("right", r"(?:is )?(?:on|to|at) (?:my|the) right(?: side)?(?: of me)?"),
+           ("high", r"(?:is )?(?:high |up )?(?:up )?in (?:the|a) corner(?: of the room)?|(?:is )?high up"))
+_PLACE = [(view, re.compile(f"{_CAMERA_NAME} (?:{words})")) for view, words in _PLACES]
+_WHERE = re.compile(f"where (?:is|s) {_CAMERA_NAME}")
+
+
+def camera_place(phrase):
+    """(camera, view) in "the Kreo is on my right", or None."""
+    for view, pattern in _PLACE:
+        if match := pattern.fullmatch(phrase):
+            return next(choice for choice, names in _CAMERA_NAMES.items() if match["name"] in names), view
+    return None
+
+
+def camera_where(phrase):
+    """The camera in "where is the Kreo", or None."""
+    match = _WHERE.fullmatch(phrase)
+    return next(choice for choice, names in _CAMERA_NAMES.items() if match["name"] in names) if match else None
 
 
 def _phrases():
@@ -272,6 +301,12 @@ def _phrases():
                    "turn off the second camera", "stop the second camera", "stop watching with the other camera",
                    "turn off the other camera", "stop using both cameras", "single camera"):
         phrases[phrase] = Command.CAMERA_ONE
+    for phrase in ("where are the cameras", "where are my cameras", "where are the cameras placed",
+                   "where did i put the cameras", "where are the cameras sitting"):
+        phrases[phrase] = Command.CAMERA_WHERE
+    for phrase in ("calibrate the cameras", "calibrate the camera", "calibrate cameras", "calibrate me",
+                   "calibrate my posture", "calibrate"):
+        phrases[phrase] = Command.CALIBRATE
     for phrase in ("watch the other room", "watch both rooms", "watch the rooms", "turn on rooms", "rooms on",
                    "start watching the other room", "watch grandmother s room", "watch my grandmother s room",
                    "watch grandma s room", "watch my grandma s room", "watch her room"):
@@ -312,7 +347,7 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
             Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
-            Command.THINGS}
+            Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -381,7 +416,9 @@ _LESSON_WINDOW_S = 45.0
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
-                Command.SEE, Command.TEACH_THING}
+                Command.SEE, Command.TEACH_THING, Command.CALIBRATE}
+# Where the cameras are is kept in a file: told and asked with nothing running too.
+_PLACE_ACTIONS = {Command.CAMERA_PLACE, Command.CAMERA_WHERE}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
 # "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
 _FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "
@@ -859,6 +896,15 @@ def idle_camera(command, present=None):
     return f"Done, sir. Gesture control will use {spoken(choice)} when it starts."
 
 
+def idle_place(request):
+    """Ruby's answer to "the Kreo is on my right" or "where are the cameras" with nothing running."""
+    if request is not None and request.command is Command.CAMERA_PLACE:
+        camera, view = request.argument.split(":", 1)
+        place(camera, view)
+        return place_words(camera, view)
+    return where_words(views(), (request.argument,) if request is not None and request.argument else None)
+
+
 def controller_stamp(status):
     if status.get("gesture_layer") == "stopped":
         return ("idle",)
@@ -999,8 +1045,8 @@ class RubyListener:
             if command == Command.STATUS:
                 self.speak_status(request.turn if request else None)
                 continue
-            if command in _CAMERA_ACTIONS:
-                words = idle_camera(command)
+            if command in _CAMERA_ACTIONS or command in _PLACE_ACTIONS:
+                words = idle_place(request) if command in _PLACE_ACTIONS else idle_camera(command)
                 if request:
                     self.action_result(request.turn, "applied", words, self.gesture_status())
                 else:
@@ -1058,7 +1104,8 @@ class RubyListener:
         if path is None:  # the camera facts too, so "which camera" is answered from them
             return {"gesture_layer": "stopped", "camera": "off",
                     "cameras": {"gesture_control": remembered(), "connected": sorted(cameras_present()),
-                                "watching": other(remembered()) if remembered_both() else None}}
+                                "watching": other(remembered()) if remembered_both() else None,
+                                "places": views()}}
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             age = time.monotonic() - loaded["updated_at"]
@@ -1562,6 +1609,10 @@ class RubyListener:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
             if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
                 return CommandRequest(asked[0], self._turn, argument=asked[1])
+            if (where := camera_place(phrase)) is not None:
+                return CommandRequest(Command.CAMERA_PLACE, self._turn, argument=":".join(where))
+            if (asked := camera_where(phrase)) is not None:
+                return CommandRequest(Command.CAMERA_WHERE, self._turn, argument=asked)
             if exact is None and (thing := thing_request(phrase)) is not None:  # the thing's name rides along
                 return CommandRequest(thing[0], self._turn, argument=thing[1])
             command = exact or (_known_command(phrase) if _known_command(phrase) is Command.STOP else None)

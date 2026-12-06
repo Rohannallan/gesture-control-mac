@@ -269,6 +269,21 @@ POSTURE_SIDE_WIDTHS = 0.13
 # Head low: the ears less than this many shoulder-widths above the shoulders (sitting 0.48 or
 # more; leaning forward median 0.22, head on the desk 0.16).
 POSTURE_HEAD_LOW_WIDTHS = 0.32
+# Where each camera sits (views.py; owner, 6 December 2026). Every pose rule was set from front
+# takes, so it reads only a camera he has said is in front of him. A side view: the shoulder line
+# turned this many degrees or more from facing the camera, in the pose model's 3D points. The
+# owner's front takes P01 to P11 read 4 to 10 degrees (90% under 11.5); the Kreo's side take
+# side_rw01 42 (90% over 27.6). One side take so far: provisional.
+VIEW_SIDE_YAW_DEG = 20.0
+# How long a camera's view is looked at before Ruby says what it looks like, and how long he sits
+# upright for "calibrate the cameras". A reading needs at least VIEW_MIN_READINGS body readings.
+VIEW_CHECK_S = 10.0
+CALIBRATE_S = 10.0
+VIEW_MIN_READINGS = 30
+# The upright the front thresholds above were set at: the owner's P01 (upright at the desk, 5
+# December 2026), middle values. Calibration moves his upright on a camera onto this one, so
+# the thresholds keep their evidence.
+FRONT_UPRIGHT = {"shoulder_tilt_deg": 1.47, "head_offset_widths": -0.02, "head_rise_widths": 0.61}
 # The pose model runs on its own thread, never on the cursor path. The heavy model takes about
 # 12 ms on the owner's Mac (5 December 2026): every second camera frame, about 15 a second, costs
 # about one fifth of one core. Just under two frame times, so camera jitter does not skip a third.

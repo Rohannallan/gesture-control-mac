@@ -25,7 +25,7 @@ from gesture_control import app as g  # noqa: E402
 import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
-from gesture_control import cameras as camera_choice, capture, config, mapping, perception, recording  # noqa: E402
+from gesture_control import cameras as camera_choice, capture, config, mapping, perception, recording, views  # noqa: E402
 from gesture_control.assist import _QuietPlaces  # noqa: E402
 from gesture_control.sender import SimulatedSender  # noqa: E402
 from gesture_control.signals import to_seconds  # noqa: E402
@@ -358,6 +358,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (capture, "Camera", FakeCapture),
             (camera_choice, "CHOICE_PATH", Path(choice_dir.name) / "camera.json"),
             (camera_choice, "FACES_PATH", Path(choice_dir.name) / "face_cameras.json"),
+            (views, "VIEWS_PATH", Path(choice_dir.name) / "camera_views.json"),
+            (g, "KeychainUprights", lambda: types.SimpleNamespace(load=lambda name: {}, save=lambda name, kept: None,
+                                                                   forget=lambda name: None)),
             (g.cv2, "imshow", lambda name, image: setattr(run, "shown", image)),
             (g.cv2, "waitKey", wait_key if stuck_preview_s is None else stuck_wait_key),
             (g.cv2, "destroyAllWindows", lambda: None),

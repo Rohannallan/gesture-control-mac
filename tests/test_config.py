@@ -8,7 +8,7 @@ from v0_harness import ROOT, config, g
 
 from gesture_control import (analysis, body, capture, derive, diagnostics, dictation, dual_pinch, edits, face_id, gestures, head, hotkey, identity, observations, assist, hand_signs, lab_runner, drop, posture_report, body_profile, skeleton, posture, continuity, face_signs, surroundings, breathing, activity, proof_report, health_profile, risk, held, room, held_check, things, vision, rooms, languages, heat,
                              intent, interaction, lab, lab_view, mapping, output,
-                             perception, pipeline, recording, replay, signals, theme, tracking, watch_camera)
+                             perception, pipeline, recording, replay, signals, theme, tracking, views, watch_camera)
 
 TUNING = sorted(name for name in vars(config) if name.isupper())
 
@@ -16,7 +16,7 @@ TUNING = sorted(name for name in vars(config) if name.isupper())
 class SingleSource(unittest.TestCase):
     def test_every_module_uses_the_config_values_themselves(self):
         modules = [g, analysis, body, capture, derive, diagnostics, dictation, dual_pinch, edits, face_id, gestures, head, hotkey, identity, intent, observations, assist, hand_signs, lab_runner, drop, posture_report, body_profile, skeleton, posture, continuity, face_signs, surroundings, breathing, activity, proof_report, health_profile, risk, held, room, held_check, things, vision, rooms, languages, heat,
-                   interaction, lab, lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking, watch_camera]
+                   interaction, lab, lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking, views, watch_camera]
         used = set()
         for module in modules:
             for name in TUNING:

@@ -127,6 +127,14 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
 - **Your face on each camera.** Ruby notes which camera each "remember my face" was learnt
   through. If yours was never learnt through the camera in use, she says so and asks you to face
   it and say "remember my face".
+- **Where each camera is.** "Ruby, the Kreo is on my right" (in front of me, on my left, on my
+  right, high in the corner), "where are the cameras?", or
+  `.venv/bin/python -m gesture_control.views kreo right` (`--clear` to forget). Kept in
+  `camera_views.json` beside `camera.json`. The medical layer's pose rules (lean, collapse, chin up,
+  arms raised, drop, posture, silent signs) were set from the front, so they read only a camera you have said is in
+  front of you; through any other camera, or one whose place you have not said, they are
+  "unavailable". Ruby asks once a session when she sees the camera you are in front of without
+  knowing where it is, or when what she sees disagrees with what you told her.
 
 ### macOS permissions
 
@@ -326,6 +334,7 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Record a lab scenario | `.venv/bin/python -m gesture_control --vertical lab --record rw05-take1 --label RW05` with an ID from `docs/medical/SCENARIOS.md` (or `NORMAL` for ordinary use). Show one hand first, until Ruby has named it: the lab watches poses only after that. Then perform the scenario, never anything dangerous, and press q. What Ruby hears (a symptom, "I'm okay", "send the alert") is saved in the recording as words, never audio, and replayed with it. `.venv/bin/python -m gesture_control.lab_runner` replays every labelled recording and writes `recordings/medical-lab-report.md`. A pose rule or the hand signs reach the medical layer only when you add them to `PROMOTED_RULES` in `gesture_control/config.py`. |
 | Record a posture (medical B) | `.venv/bin/python -m gesture_control --vertical lab --record p03 --label P03`, IDs P01 to P12 in `docs/medical/RECORD_COMMANDS.md`. Hold the posture about 30 s, then q. `.venv/bin/python -m gesture_control.posture_report` writes `recordings/medical-posture-report.md`: each measurement's middle value and range per posture. |
 | Held things and the room (two cameras) | Teach Ruby your things: hold one up and say "Ruby, this is my remote" (and once, "this is my empty hand"). She then knows it in your hand through either camera, and the surroundings card shows it for 5 s. "What am I holding?" for anything you haven't taught: she says she is taking a detailed look and sends one close-up, faces blurred, to OpenAI. "What things do you know?", "forget my remote". Ruby remembers what each camera saw for 30 minutes ("where's my phone?"). A guided teach-and-test session: `.venv/bin/python -m gesture_control.held_check` (GestureLayer closed). |
+| Calibrate the cameras | "Ruby, calibrate the cameras" in the lab or the medical layer, once Ruby knows who you are: sit upright, as you normally do, for 10 s. Ruby keeps your own upright for the camera you are in front of, and the pose rules read your posture from it, not from the upright they were set at. Kept in the Keychain, per person and per camera, and deleted with "forget my face". |
 | Another room (optional, off unless asked) | Name the camera for a room once: `.venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"`. Then, in the lab or the medical layer, "Ruby, watch the other room": that camera watches whoever is in that room with a medical layer of its own, and Ruby tells you on the Mac what happens there. "Stop watching the other room" goes back to what you had. Only for that session. See docs/rooms/PLAN.md. |
 | Hindi and Telugu | English by default. Ruby understands Hindi by herself and answers in Hindi; say "Ruby, speak Telugu" for Telugu (Whisper cannot tell Telugu by itself), "speak English" to go back. Every time Ruby starts she is in English: the choice lasts only while she is on. Alerts are answered in English only until the safety words in docs/languages/SAFETY_WORDS.md are filled in and checked. |
 | How warm the Mac is | "Ruby, is my Mac hot?", "check the heating status", "how busy is my Mac?": macOS's own heat level (cool, warm, hot, very hot), how many cores GestureLayer uses and whether both cameras are on, and power. Read on the Mac, never sent. When it is hot she says what would cool it. |

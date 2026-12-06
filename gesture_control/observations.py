@@ -51,11 +51,14 @@ def _graded(feature, region, value, unit, *, readable=True):
     return Measurement(feature, region, value, unit, Q2)
 
 
-def measure(derived):
+def measure(derived, *, front=True):
     """The measurements in one derived frame, by feature. Raw-landmark signals, never the cursor's.
 
     hands: one (speed, pinching) pair per visible hand. A pinching hand is doing a gesture on
     purpose (§4 context), so it is neither still nor shaking.
+    `front`: the camera is in front of the person. Every sign here was set from front takes
+    (views.py), so from any other view its measurement is unavailable; whether someone is in
+    view still counts.
     """
     head = derived.head
     pitch = head.pitch_deg if head is not None else None
@@ -64,13 +67,17 @@ def measure(derived):
     body = getattr(derived, "body", None)
     tilt = None if body is None else body.shoulder_tilt_deg
     raised = None if body is None else body.arms_raised
+    in_view = pitch is not None or bool(hands) or body is not None
+    if not front:
+        pitch = tilt = raised = None
+        hands = ()
     return {
         "head_pitch": _graded("head_pitch", "head", pitch, "deg"),
         "hands": _graded("hands", "hands", hands or None, "frame widths/s",
                          readable=all(speed is not None for speed, _ in hands)),
         "shoulder_tilt": _graded("shoulder_tilt", "shoulders", tilt, "deg"),
         "arms_raised": _graded("arms_raised", "arms", raised, "bool"),
-        "in_view": Measurement("in_view", "body", pitch is not None or bool(hands) or body is not None, "bool", Q2),
+        "in_view": Measurement("in_view", "body", in_view, "bool", Q2),
     }
 
 

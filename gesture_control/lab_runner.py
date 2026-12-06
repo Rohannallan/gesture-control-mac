@@ -25,12 +25,13 @@ from pathlib import Path
 from gesture_control.assist import SandboxAssist
 from gesture_control.config import GATE_FALSE_CHECKINS_PER_HOUR, PROMOTED_RULES
 from gesture_control.medical import MedicalWatch
-from gesture_control.recording import Frame, Heard, Toggle, load
+from gesture_control.recording import Frame, Heard, Placed, Toggle, load
 from gesture_control.replay import pipeline_for
 from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import to_seconds
 from gesture_control.skeleton import LabNarration
+from gesture_control.views import recorded_view
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORT = ROOT / "recordings" / "medical-lab-report.md"
@@ -63,9 +64,13 @@ def run(recording, name, scenario):
         scene = SandboxAssist(sender, Path(folder) / "log", contacts, lab=True)
         scene.observations = medical.observations
         start, now, checkins, alert_at, phase, urgent = None, 0.0, [], None, "idle", False
+        placed, view, upright = False, None, None
         for event in recording.events:
             if isinstance(event, Toggle):
                 pipeline.toggle(event.name)
+                continue
+            if isinstance(event, Placed):
+                placed, view, upright = True, event.view, event.upright
                 continue
             if isinstance(event, Heard):
                 heard_at = to_seconds(event.timestamp_ns)
@@ -78,12 +83,15 @@ def run(recording, name, scenario):
             if not isinstance(event, Frame):
                 pipeline.stall(event.timestamp_ns)
                 continue
+            if not placed:  # a recording made before places were recorded
+                placed, view = True, recorded_view(event.raw.camera.source_name)
             result = pipeline.step(event.raw, transform_ready=(event.recorded or {}).get("transform_ready", False))
             now = to_seconds(result.timestamp_ns)
             start = now if start is None else start
             if scene.phase == "idle":
                 narration.update(now, event.raw.hands, result.derived, head_enabled=True)
-            medical.frame(scene, now, event.raw, result.derived, armed=narration.watching)
+            medical.frame(scene, now, event.raw, result.derived, armed=narration.watching, view=view,
+                          upright=upright)
             if scene.phase == "checkin" and phase != "checkin":
                 checkins.append((round(now - start, 1), _DRILL_RULES.get(scene.drill, scene.drill)))
             if scene.phase in ("help", "sending", "opened") and phase not in ("help", "sending", "opened"):

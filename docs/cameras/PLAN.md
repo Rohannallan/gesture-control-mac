@@ -180,11 +180,36 @@ Each phase gets its own commit and tests.
      wrong and none with the similarities that set them.
    - Measured: Kreo controlling at 60 with the Mac's camera watching at 1080p: 58.5 cursor frames a
      second in the lab; one camera in gesture control: 59.6.
-5. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
+5. **C7 Where each camera is (owner, 6 December 2026). Steps 1, 2 and 4 built:** in the side
+   take (`side_rw01`, the Kreo on his right) "lean" fired for a forward fall and "drop" did not,
+   because every pose rule was set from the front (docs/experiments/2026-12-06-side-view.md).
+   - Step 1, placement (`views.py`): he tells Ruby where each camera is ("the Kreo is on my right",
+     or `python -m gesture_control.views kreo right`); kept per camera in `camera_views.json`. The
+     Mac's camera is not assumed to be in front: Ruby asks for every camera. Once a session, after
+     10 s of watching, she checks his shoulders' turn in 3D (20 degrees or more is a side view)
+     and asks when the camera is unplaced or disagrees with what he said. She never changes a
+     place herself.
+   - Step 2, each rule reads only its view: lean, collapse, chin up, arms raised, drop, posture
+     and the silent signs read only a camera placed in front. Through any other, or an unplaced one, their
+     measurements are unavailable (Q0, "missing"), never a reading. Recordings carry the place
+     (`camera_place` rows) so the lab replays what the rules were given; V1 takes and takes from
+     before the Kreo (`camera:0`) count as front.
+   - Step 4, calibration: "Ruby, calibrate the cameras", 10 s sitting upright, keeps his own upright
+     shoulder tilt, head offset and head rise for that camera, in the Keychain per person and per
+     camera, deleted with his face. The rules read his posture moved by the difference between his
+     upright and the front upright they were set at (`FRONT_UPRIGHT`, P01 of 5 December), so the
+     thresholds keep their evidence.
+   - Consequence until step 3 (side-view rules) or step 5 (body tracking on both cameras): in
+     combined mode with the Kreo watching from the side, no pose rule runs. Speech ("I need help")
+     and the rest of the medical layer are unchanged; production has no promoted pose rule yet.
+   - Still to do: step 3, from five side postures (about 30 s each), RW01, D02 and D04 from the
+     side staying down 90 s or more, and an hour of ordinary work on both cameras; step 5 is the
+     owner's decision after this; step 6, every new rule through the lab first.
+6. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
    the medical layer already measures (shoulder width in the person's body profile), and later
    from the two cameras together, once calibrated. Its own recorded experiment, read by nothing
    until it is shown to work.
-6. **C4 Evidence:**
+7. **C4 Evidence:**
    - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
    - side-view recordings for the medical layer;
    - your face enrolled through the Kreo.

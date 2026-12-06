@@ -48,7 +48,7 @@ from gesture_control.capture import (
 )
 from gesture_control.config import (
     CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, HAND_GONE_S, WATCH_MODE, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
-    HELD_INTERVAL_S, THING_CARD_S, VISION_WAIT_S,
+    HELD_INTERVAL_S, THING_CARD_S, VISION_WAIT_S, CALIBRATE_S, VIEW_CHECK_S,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -95,6 +95,10 @@ from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFr
 from gesture_control.skeleton import LabNarration, draw_exoskeleton
 from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session, spoken_off
 from gesture_control.vertical import CURSOR_STILL, WATCHING, Vertical, parse_vertical
+from gesture_control.views import (
+    FRONT, KeychainUprights, Look, Uprights, check_words, place as place_camera, place_words, view_line,
+    views as camera_places, where_words,
+)
 
 # Tuning values live in gesture_control/config.py. What stays here is not tuning.
 ROOT = Path(__file__).resolve().parent.parent  # the repository: the model and recordings live beside the package
@@ -597,6 +601,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         print("Face recognition is off: no face models in models/. See README.md (Setup).")
     # Body profiles are for enrolled people only, so they need face recognition (medical B6).
     profiles = BodyProfiles(KeychainBodies(), face_identity.names()) if face_identity is not None else None
+    # Where each camera is, as he said, and each enrolled person's upright on it (views.py).
+    camera_views = camera_places()
+    uprights = Uprights(KeychainUprights(), face_identity.names()) if face_identity is not None else None
 
     def save_profiles():
         try:
@@ -666,6 +673,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     # (request, WHO or SEE, [(camera, its look, offered frames by step)]) while "who do you see
     # through the webcam" waits: one look per camera, each with its own tracker.
     asked_look = None
+    view_looks = {}  # camera -> the Look that checks where it is, once a session (views.py)
+    views_checked = set()  # the cameras whose view Ruby has checked or been told this session
+    calibrating = None  # the Look while "calibrate the cameras" runs
+    placed_in = {}  # recording ("control" or "watch") -> the (view, upright) last written to it
 
     def current_state():
         nonlocal revision, control_state
@@ -678,7 +689,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                               revision, events_allowed, scene().summary(), person, layers,
                               {"gesture_control": camera_choice, "frames_per_second": cap.fps,
                                "connected": sorted(watch.present),
-                               "watching": watcher.choice if watcher is not None else None},
+                               "watching": watcher.choice if watcher is not None else None,
+                               "places": dict(camera_views)},
                               room.words(to_seconds(last_ns or 0), spoken),
                               [other_room.summary(vertical is Vertical.LAB)]
                               if other_room is not None and vertical in WATCHING else None)
@@ -935,8 +947,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     forget_faces(name)
                     if profiles is not None:
                         profiles.forget(name)
+                    if uprights is not None:
+                        uprights.forget(name)
                     KeychainHealth().forget(name)
-                    outcome, text = "applied", f"I've forgotten your face, your body profile and your health profile, {name}."
+                    outcome, text = "applied", (f"I've forgotten your face, your body profile, your calibration and "
+                                                f"your health profile, {name}.")
             elif command is Command.HEALTH:
                 name = person.name if person is not None and person.state == "named" else None
                 if face_identity is None:
@@ -983,6 +998,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             elif command is Command.CAMERA_WHICH:
                 outcome, text = "applied", which_words(camera_choice, watch.present, cap.fps,
                                                        watching=watcher.choice if watcher is not None else None)
+            elif command is Command.CAMERA_PLACE and request is not None and request.argument:
+                choice, view = request.argument.split(":", 1)
+                place_camera(choice, view)
+                camera_views[choice] = view
+                views_checked.add(choice)  # what he said answers her question: she does not ask again
+                outcome, text = "applied", place_words(choice, view)
+            elif command is Command.CAMERA_WHERE:
+                asked = (request.argument,) if request is not None and request.argument else None
+                outcome, text = "applied", where_words(camera_views, asked)
+            elif command is Command.CALIBRATE:
+                outcome, text = start_calibrating()
             elif command in (Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP):
                 choice = {Command.CAMERA_KREO: "kreo", Command.CAMERA_MAC: "mac"}.get(command) or other(camera_choice)
                 outcome, text = switch_camera(choice)
@@ -1051,6 +1077,82 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if face_identity is not None and owner and face_identity.knows(owner) \
                 and looking_through() not in faces_learnt(owner):
             announce(unlearnt_words(looking_through()))
+
+    def named_now():
+        return person.name if person is not None and person.state == "named" else None
+
+    def body_camera():
+        """The camera whose readings the medical layer reads: the watching one in combined mode, but
+        not a room's camera, which has its own."""
+        return watcher.choice if watcher is not None and other_room is None else camera_choice
+
+    def upright_of(name, camera):
+        return uprights.of(name, camera) if uprights is not None else None
+
+    def start_calibrating():
+        """"Calibrate the cameras": the camera that reads his body learns how he sits upright."""
+        nonlocal calibrating
+        if vertical not in WATCHING or body_tracker is None:
+            return "blocked", "I calibrate while the lab or the medical layer watches you, sir."
+        if uprights is None or named_now() is None:
+            return "blocked", ("I need to recognise you first, sir: I keep a calibration only for people "
+                               "whose face I know.")
+        if calibrating is not None:
+            return "already_set", "I'm already calibrating, sir. Keep sitting upright."
+        calibrating = Look(body_camera(), to_seconds(last_ns or 0), person=named_now())
+        return "applied", (f"Sit upright as you usually do and keep still for {CALIBRATE_S:.0f} seconds, sir. "
+                           f"I'm calibrating {spoken(calibrating.camera)}.")
+
+    def look_at_view(now, body, derived_body):
+        """The camera that reads his body: once a session, whether what it shows agrees with where he
+        said it is; and calibration while it runs. Returns what Ruby says."""
+        nonlocal calibrating
+        camera_ = body_camera()
+        said = []
+        if camera_ not in views_checked:
+            check = view_looks.setdefault(camera_, Look(camera_, now))
+            check.add(body, None)
+            if now - check.started >= VIEW_CHECK_S:
+                views_checked.add(camera_)
+                if (words := check_words(camera_, camera_views.get(camera_), check.yaw())) is not None:
+                    said.append(words)
+        if calibrating is None:
+            return said
+        if calibrating.camera != camera_:
+            calibrating = None
+            return [*said, "The cameras changed, so I stopped calibrating, sir. Ask me again."]
+        if named_now() == calibrating.person:  # never another person's readings
+            calibrating.add(body, derived_body)
+        if now - calibrating.started < CALIBRATE_S:
+            return said
+        done, calibrating = calibrating, None
+        upright = done.upright()
+        if upright is None:
+            return [*said, f"I couldn't see you clearly enough through {spoken(done.camera)}, sir, "
+                           "so I didn't keep it. Ask me again when you're in view."]
+        uprights.keep(done.person, done.camera, upright)
+        views_checked.add(done.camera)
+        words = f"Done, sir. I know how you sit upright through {spoken(done.camera)} now."
+        if camera_views.get(done.camera) != FRONT:
+            words += " I'll use it once I have posture rules for where it is."
+        if watcher is not None and other_room is None:
+            words += (f" {spoken(camera_choice)[0].upper()}{spoken(camera_choice)[1:]} doesn't follow your body "
+                      f"while {spoken(watcher.choice)} watches, so I calibrated only {spoken(watcher.choice)}.")
+        if (check := check_words(done.camera, camera_views.get(done.camera), done.yaw())) is not None:
+            words += " " + check
+        return [*said, words]
+
+    def note_place(role, into, camera, timestamp_ns):
+        """Write to a recording where its camera is, and the upright the rules read against, when that
+        changes, so a replay gives the rules what they were given live. A room's camera reads the
+        room's person, never his."""
+        name = (other_room.person.name if other_room.person is not None and other_room.person.state == "named"
+                else None) if role == "watch" and other_room is not None else named_now()
+        now_placed = (camera_views.get(camera), upright_of(name, camera))
+        known = placed_in.get(role)
+        if now_placed != (known[1] if known is not None and known[0] is into else (None, None)):
+            into.place(timestamp_ns, *now_placed)
+        placed_in[role] = (into, now_placed)
 
     def start_watching():
         """Combined mode: the camera without gesture control starts watching. (outcome, what Ruby says)."""
@@ -1388,6 +1490,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if recorder and watch_recorder is None:
                     watch_recorder = start_watch_recording(watch_raw)
                 if watch_recorder:
+                    note_place("watch", watch_recorder, watcher.choice, watch_raw.processed_timestamp_ns)
                     watch_recorder.frame(watch_raw, watch_result)
             if watch_raw is not None:
                 if other_room is None:  # a second angle on the owner; a room's camera is its own room's
@@ -1399,7 +1502,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if watcher is not None and watcher.choice == other_room.camera:
                 if fresh and watch_raw is not None:
                     room_lines = other_room.frame(to_seconds(last_ns), watch_raw, watch_result.derived,
-                                                  reading_.frame, lab=lab_now)
+                                                  reading_.frame, lab=lab_now, view=camera_views.get(other_room.camera),
+                                                  uprights=uprights)
             else:
                 room_lines = other_room.blind(to_seconds(last_ns), lab=lab_now)
                 if not other_room.open_scenes():
@@ -1563,6 +1667,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                       + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1))
                       + "  v voluntary movement  i involuntary movement")
         if recorder:
+            note_place("control", recorder, camera_choice, raw.processed_timestamp_ns)
             recorder.frame(raw, result)
 
         if raw.hands:
@@ -1611,14 +1716,20 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     if profiles.save_due(now):
                         threading.Thread(target=save_profiles, name="body-profiles", daemon=True).start()
                 for line in medical.frame(watching, now, seen_raw, seen_result.derived, armed=narration.watching,
-                                          person=named):
+                                          view=camera_views.get(body_camera()),
+                                          upright=upright_of(named, body_camera()), person=named):
                     say(line)
+                for line in look_at_view(now, seen_raw.body, seen_result.derived.body):
+                    say(line)
+            place_line = view_line(body_camera(), camera_views.get(body_camera()),
+                                   upright_of(named, body_camera()) is not None)
             if vertical is Vertical.LAB:
                 if watching.phase == "idle":
                     lines.append(f"Lab: {narration.latest or 'watching'}")
                 else:
                     lines.append(f"Assist: {watching.phase}")
                 lines.append("Lab alerts are simulated. Nothing is sent.")
+                lines.append(place_line)
                 lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
                 lines.append(describe_face(medical.face))
                 lines.append(describe_surroundings(surroundings(seen_raw)))
@@ -1630,6 +1741,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     lines.append(describe_profile(named, profiles.profile(named)))
             else:
                 lines.extend(overlay_lines(medical.observations, now))
+                lines.append(place_line)
                 if watching.phase != "idle":
                     lines.append(f"Medical: {watching.phase}")
                     lines.append("Call 112 from your phone if you need an ambulance.")

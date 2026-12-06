@@ -222,6 +222,15 @@ end it. Lab only until promoted. On the owner's takes: rw01-3 now alerts at 74.7
 does not trigger it; rw01-2's three drops each opened a check-in that ended when he sat up
 within 30 s. Provisional: more naps (D02) and bending down (D04) are needed.
 
+## Rules read only their own view (owner, 6 December 2026)
+
+Every pose rule above was set from the front; from the Kreo on his right, a forward fall raised
+"lean" and no "drop" (docs/experiments/2026-12-06-side-view.md). Each camera's place is now his
+to say, and lean, collapse, chin up, arms raised, drop, posture and the silent signs read only a
+camera placed in front: through any other, or an unplaced one, they are unavailable, never a
+reading. "Ruby, calibrate the cameras" reads his posture from his own upright on that camera.
+Side-view rules wait for side recordings. Details: docs/cameras/PLAN.md, C7.
+
 ## Faces: more than one look (owner, 4 December 2026)
 
 Remembering a face again adds a look instead of replacing the first. A look is the 8

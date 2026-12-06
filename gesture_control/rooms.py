@@ -73,8 +73,11 @@ class RoomWatch:
     def open_scenes(self):
         return [scene for scene in (self.live, self.lab) if scene.phase != "idle"]
 
-    def frame(self, now, raw, derived, picture, *, lab):
-        """Feed one of the room's camera readings. Returns what Ruby says for this room."""
+    def frame(self, now, raw, derived, picture, *, lab, view, uprights=None):
+        """Feed one of the room's camera readings. Returns what Ruby says for this room.
+
+        `view`: where the room's camera is (views.py), None when not said. `uprights`: the
+        enrolled people's calibrations (views.Uprights), or None."""
         self.seeing = True
         scene = self.scene(lab)
         if self.identity is not None:
@@ -86,7 +89,9 @@ class RoomWatch:
                 self.lab.see(self.person)
         self.narration.update(now, raw.hands, derived, head_enabled=raw.head is not None, advise=False)
         named = self.person.name if self.person is not None and self.person.state == "named" else None
-        return self.medical.frame(scene, now, raw, derived, armed=self.narration.watching, person=named)
+        upright = uprights.of(named, self.camera) if uprights is not None else None
+        return self.medical.frame(scene, now, raw, derived, armed=self.narration.watching, view=view,
+                                  upright=upright, person=named)
 
     def blind(self, now, *, lab):
         """Its camera has stopped. An open check-in keeps counting, the person unavailable, never "fine"."""
