@@ -240,7 +240,7 @@ class CameraFacts(unittest.TestCase):
             _session(["--unified"], {}, frames=script((20, hand(**OPEN))), cameras=["mac", "kreo"])
         self.assertEqual(published[-1]["cameras"],
                          {"gesture_control": "mac", "frames_per_second": 30.0, "connected": ["kreo", "mac"],
-                          "watching": None, "places": {}})
+                          "watching": None, "places": {}, "body_followed_on": "one"})
         self.assertTrue(describe_status(published[-1]).endswith(
             "Gesture control is using the Mac's camera at 30.0 frames a second, sir. "
             "Connected: the Mac's camera and the Kreo webcam."))

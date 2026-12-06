@@ -364,7 +364,7 @@ class LatestIdentity:
                 enrolment.last = now
             else:
                 self._tracker.started(now)
-            self._job = (frame.copy(), now)
+            self._job = (frame.copy(), now, self._tracker)
             self._cond.notify()
         if self._inline:
             self._work()
@@ -380,6 +380,15 @@ class LatestIdentity:
     def take_answer(self):
         with self._cond:
             return self._tracker.take_answer()
+
+    def restart(self):
+        """Another camera's pictures from now on: nobody is named until a face is checked on it. A
+        check still running on the last camera's picture finishes on the tracker it was made for."""
+        with self._cond:
+            asked = self._tracker._asked
+            self._tracker = IdentityTracker()
+            if asked:
+                self._tracker.ask()
 
     def enrol(self, name, now):
         """Start remembering `name`. False if a name is not usable or one is already being learned."""
@@ -443,7 +452,7 @@ class LatestIdentity:
         with self._cond:
             if self._job is None:
                 return
-            frame, _now = self._job
+            frame, _now, tracker = self._job
         try:
             print_, faces = self._read(frame, *self._paths)
         except (cv2.error, OSError) as error:  # a face-model failure ends identity, not the session
@@ -462,9 +471,9 @@ class LatestIdentity:
                     self._enrolment = None
                     finished = (enrolment.name, np.stack(enrolment.prints))
             elif print_ is None:
-                self._tracker.checked(None, None)
+                tracker.checked(None, None)
             else:
-                self._tracker.checked(*_matched(print_, self._enrolled))
+                tracker.checked(*_matched(print_, self._enrolled))
         if finished is not None:
             name, prints = finished
             try:

@@ -92,14 +92,15 @@ def side_by_side(control, watching):
     return np.hstack((control, right)), control.shape[1] / (control.shape[1] + right.shape[1])
 
 
-def placed(hands, facts, split):
+def placed(hands, facts, split, *, facts_left=False):
     """Hands from the control picture and HudFacts from the watching one, moved into their halves of
-    side_by_side's canvas. `split`: its left share; None leaves both as they are."""
+    side_by_side's canvas. `split`: its left share; None leaves both as they are. `facts_left`: the
+    face and body were read from the control picture too (the body followed on both cameras)."""
     if split is None:
         return hands, facts
 
     def right(x):
-        return split + x * (1 - split)
+        return x * split if facts_left else split + x * (1 - split)
 
     def points(pairs):
         return None if pairs is None else tuple((right(x), y) for x, y in pairs)

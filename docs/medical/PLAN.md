@@ -229,7 +229,9 @@ Every pose rule above was set from the front; from the Kreo on his right, a forw
 to say, and lean, collapse, chin up, arms raised, drop, posture and the silent signs read only a
 camera placed in front: through any other, or an unplaced one, they are unavailable, never a
 reading. "Ruby, calibrate the cameras" reads his posture from his own upright on that camera.
-Side-view rules wait for side recordings. Details: docs/cameras/PLAN.md, C7.
+Side-view rules wait for side recordings. "Ruby, track my body on both cameras" gives the camera
+with gesture control its own pose model, off by default, and the rules then read the camera placed
+in front. Details: docs/cameras/PLAN.md, C7.
 
 ## Faces: more than one look (owner, 4 December 2026)
 

@@ -328,6 +328,9 @@ def main(argv=None):
     parser.add_argument("--both-cameras", action=argparse.BooleanOptionalAction, default=None,
                         help="combined mode: the other camera watches the body, face and surroundings at 1080p "
                              "while this one has gesture control; remembered for the next runs")
+    parser.add_argument("--body-on-both", action="store_true",
+                        help="combined mode: track the body on the camera with gesture control too, for this run "
+                             "(default: only the watching camera)")
     parser.add_argument("--ruby", action="store_true", help="start Ruby's local voice controls with the camera off")
     parser.add_argument("--ruby-woken", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--ruby-voice", metavar="NAME", help=f"local Kokoro voice (default: {DEFAULT_VOICE})")
@@ -568,6 +571,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["pose_landmarker"] = POSE_MODEL_PATH
     else:
         print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
+    # Combined mode: the camera with gesture control follows the body too, only when he asks (owner,
+    # 6 December 2026). Its own model, so each camera's readings stay its own.
+    body_both = bool(args.body_on_both) and body_tracker is not None
+    control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control") if body_both else None
     objects_tracker = None
     if OBJECT_MODEL_PATH.exists():
         objects_tracker = LatestModel(ObjectDetector(OBJECT_MODEL_PATH), OBJECTS_INTERVAL_S, "objects")
@@ -596,7 +603,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         # Each look is noted against the camera it was learnt through, so Ruby can say when a face
         # was never learnt through the camera in use.
         face_identity = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH,
-                                       on_learnt=lambda name: learnt_on(name, looking_through()))
+                                       on_learnt=lambda name: learnt_on(name, body_camera()))
     else:
         print("Face recognition is off: no face models in models/. See README.md (Setup).")
     # Body profiles are for enrolled people only, so they need face recognition (medical B6).
@@ -677,6 +684,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     views_checked = set()  # the cameras whose view Ruby has checked or been told this session
     calibrating = None  # the Look while "calibrate the cameras" runs
     placed_in = {}  # recording ("control" or "watch") -> the (view, upright) last written to it
+    body_from = None  # the camera the medical layer and the face check last read (body_camera)
 
     def current_state():
         nonlocal revision, control_state
@@ -690,7 +698,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                               {"gesture_control": camera_choice, "frames_per_second": cap.fps,
                                "connected": sorted(watch.present),
                                "watching": watcher.choice if watcher is not None else None,
-                               "places": dict(camera_views)},
+                               "places": dict(camera_views),
+                               "body_followed_on": "both" if body_both else "one"},
                               room.words(to_seconds(last_ns or 0), spoken),
                               [other_room.summary(vertical is Vertical.LAB)]
                               if other_room is not None and vertical in WATCHING else None)
@@ -1009,6 +1018,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = "applied", where_words(camera_views, asked)
             elif command is Command.CALIBRATE:
                 outcome, text = start_calibrating()
+            elif command in (Command.BODY_BOTH, Command.BODY_ONE):
+                outcome, text = track_body(command is Command.BODY_BOTH)
             elif command in (Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP):
                 choice = {Command.CAMERA_KREO: "kreo", Command.CAMERA_MAC: "mac"}.get(command) or other(camera_choice)
                 outcome, text = switch_camera(choice)
@@ -1068,23 +1079,55 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             ruby.reply(text)
 
     def looking_through():
-        """The camera the body, the face check and the surroundings are read from."""
+        """The camera the surroundings are read from."""
         return watcher.choice if watcher is not None else camera_choice
 
     def face_check():
         """Say so when the owner's face was never learnt through the camera that checks faces."""
         owner = load_contacts(CONTACTS_PATH)[0]
         if face_identity is not None and owner and face_identity.knows(owner) \
-                and looking_through() not in faces_learnt(owner):
-            announce(unlearnt_words(looking_through()))
+                and body_camera() not in faces_learnt(owner):
+            announce(unlearnt_words(body_camera()))
 
     def named_now():
         return person.name if person is not None and person.state == "named" else None
 
     def body_camera():
-        """The camera whose readings the medical layer reads: the watching one in combined mode, but
-        not a room's camera, which has its own."""
-        return watcher.choice if watcher is not None and other_room is None else camera_choice
+        """The camera whose readings the medical layer and the face check read: the watching one in
+        combined mode, but not a room's camera, which has its own. With the body followed on both
+        cameras, the one he said is in front of him when the watching one is not: the pose rules
+        read only the front (views.py)."""
+        if watcher is None or other_room is not None:
+            return camera_choice
+        if both_bodies() and camera_views.get(watcher.choice) != FRONT and camera_views.get(camera_choice) == FRONT:
+            return camera_choice
+        return watcher.choice
+
+    def both_bodies():
+        """Whether the camera with gesture control follows the body too: asked for, with two cameras
+        on as two angles on him."""
+        return body_both and watcher is not None and other_room is None
+
+    def track_body(on):
+        """"Track my body on both cameras" or "on one camera". (outcome, what Ruby says)."""
+        nonlocal body_both, control_body
+        if on and body_tracker is None:
+            return "blocked", "I can't follow your body, sir: the pose model isn't installed."
+        if on == body_both:
+            return "already_set", (f"Your body is already followed on {'both cameras' if on else 'one camera'}, sir.")
+        body_both = on
+        if on and control_body is None:
+            control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control")
+        if not on:
+            return "applied", f"Back to following your body on one camera, sir: {spoken(body_camera())}."
+        if watcher is None or other_room is not None:
+            return "applied", "I'll follow your body on both cameras once both cameras are on, sir."
+        words = "I'm following your body on both cameras now, sir."
+        if FRONT not in (camera_views.get(camera_choice), camera_views.get(watcher.choice)):
+            words += " Tell me which camera is in front of you, and I'll read your posture through it."
+        else:
+            words += f" I'm reading your posture through {spoken(body_camera())}, the one in front of you."
+        return "applied", words
 
     def upright_of(name, camera):
         return uprights.of(name, camera) if uprights is not None else None
@@ -1136,8 +1179,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if camera_views.get(done.camera) != FRONT:
             words += " I'll use it once I have posture rules for where it is."
         if watcher is not None and other_room is None:
-            words += (f" {spoken(camera_choice)[0].upper()}{spoken(camera_choice)[1:]} doesn't follow your body "
-                      f"while {spoken(watcher.choice)} watches, so I calibrated only {spoken(watcher.choice)}.")
+            words += f" I calibrated only {spoken(done.camera)}, the camera I read your posture through"
+            words += ("." if both_bodies() else f"; {spoken(camera_choice)} follows your body only when you ask me "
+                                                "to track your body on both cameras.")
         if (check := check_words(done.camera, camera_views.get(done.camera), done.yaw())) is not None:
             words += " " + check
         return [*said, words]
@@ -1383,7 +1427,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
         nonlocal visible_hands, camera_active, person, asked_who, asked_what, thing_card, carded, teaching, detailed_look
-        nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look, other_room
+        nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look, other_room, body_from
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -1425,9 +1469,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         # In combined mode the watching camera's own thread offers its frames to the body and
         # surroundings models instead (watch_camera.py).
-        if body_tracker and (watcher is None or other_room is not None) \
-                and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
+        body_wanted = vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS
+        if body_tracker and (watcher is None or other_room is not None) and body_wanted:
             body_tracker.offer(frame, stamp)
+        elif both_bodies() and body_wanted:
+            control_body.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
         # The room is watched in the medical verticals and with two cameras; in gesture control on one
@@ -1451,13 +1497,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         camera = CameraFrameMeta(seq, source_ns, w, h, nominal_fps, source_name, mirrored_for_display=True,
                                  brightness=brightness, contrast=contrast)
         head_seen, head_ms = head.latest() if head else (None, None)
-        body_seen = body_tracker.latest()[0] if body_tracker else None
+        if watcher is None or other_room is not None:
+            body_seen = body_tracker.latest()[0] if body_tracker else None
+        else:
+            body_seen = control_body.latest()[0] if both_bodies() else None
         objects_seen = objects_tracker.latest()[0] if looking else None
-        # Each record holds what one camera saw: in combined mode the body and the surroundings are
-        # the watching camera's, so they go in its record (watching_record), not this one.
+        # Each record holds what one camera saw: in combined mode the surroundings, and the body unless
+        # it is followed on both cameras, are the watching camera's, so they go in its record
+        # (watching_record), not this one.
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
-                             metrics.infer_ms[-1], head_ms, body_seen if watcher is None or other_room is not None else None,
-                             objects_seen if watcher is None else None)
+                             metrics.infer_ms[-1], head_ms, body_seen, objects_seen if watcher is None else None)
         if transforms is not None:
             transform_token = transforms.target() if pipeline.two_hand and pipeline.control else None
             transform_ready = transforms.ready(transform_token)
@@ -1496,6 +1545,20 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if other_room is None:  # a second angle on the owner; a room's camera is its own room's
                     seen_raw, seen_result, seen_frame = watch_raw, watch_result, reading_.frame
                 frame, split = side_by_side(frame, reading_.small)
+        # The face check and the medical layer read body_camera()'s record. A name or a sign seen
+        # through one camera never carries over to the other: both start again on a change.
+        body_left = watcher is not None and other_room is None and body_camera() == camera_choice
+        if body_left:
+            body_raw, body_result, body_frame, body_fresh = raw, result, control_frame, True
+        else:
+            body_raw, body_result, body_frame, body_fresh = seen_raw, seen_result, seen_frame, fresh
+        if body_camera() != body_from:
+            if body_from is not None:
+                medical.reset()
+                continuity.reset()
+                if face_identity is not None:
+                    face_identity.restart()
+            body_from = body_camera()
         if other_room is not None and vertical in WATCHING:
             lab_now = vertical is Vertical.LAB
             room_lines = ()
@@ -1619,17 +1682,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             thing_card = None
         if face_identity is not None:
             # Without the face tracker, every check decides for itself whether a face is there.
-            if fresh:
-                holds = continuity.update(to_seconds(last_ns), seen_raw)
-                face_identity.offer(seen_frame, to_seconds(last_ns),
-                                    seen_raw.head.valid if seen_raw.head is not None else head is None,
+            if body_fresh:
+                holds = continuity.update(to_seconds(last_ns), body_raw)
+                face_identity.offer(body_frame, to_seconds(last_ns),
+                                    body_raw.head.valid if body_raw.head is not None else head is None,
                                     body_holds=holds)
             person = face_identity.person()
             if asked_who is not None:
                 answer = face_identity.take_answer()
                 if answer is None and time.perf_counter() - asked_who[1] >= IDENTITY_ASK_WAIT_S:
                     answer = person  # the checks did not settle in time: say what is known
-                if answer is not None and answer.state == "no_face" and body_in_view(seen_raw):
+                if answer is not None and answer.state == "no_face" and body_in_view(body_raw):
                     answer = Person(PERSON_ID, "body_only", posture=medical.posture.posture)
                 if answer is not None and ruby is not None:
                     request, asked_who = asked_who[0], None
@@ -1704,22 +1767,22 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             # Framing advice belongs to a session that is about the body, not beside the cursor.
             now = to_seconds(last_ns)
             named = person.name if person is not None and person.state == "named" else None
-            if fresh:
+            if body_fresh:
                 if watching.phase == "idle":
-                    advice = narration.update(now, seen_raw.hands, seen_result.derived,
+                    advice = narration.update(now, body_raw.hands, body_result.derived,
                                               head_enabled=head is not None and head.error is None,
                                               advise=vertical in CURSOR_STILL)
                     if advice is not None:
                         say(advice)
                 if profiles is not None:
-                    profiles.learn(named, seen_raw.body, seen_result.derived.body)
+                    profiles.learn(named, body_raw.body, body_result.derived.body)
                     if profiles.save_due(now):
                         threading.Thread(target=save_profiles, name="body-profiles", daemon=True).start()
-                for line in medical.frame(watching, now, seen_raw, seen_result.derived, armed=narration.watching,
+                for line in medical.frame(watching, now, body_raw, body_result.derived, armed=narration.watching,
                                           view=camera_views.get(body_camera()),
                                           upright=upright_of(named, body_camera()), person=named):
                     say(line)
-                for line in look_at_view(now, seen_raw.body, seen_result.derived.body):
+                for line in look_at_view(now, body_raw.body, body_result.derived.body):
                     say(line)
             place_line = view_line(body_camera(), camera_views.get(body_camera()),
                                    upright_of(named, body_camera()) is not None)
@@ -1750,10 +1813,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append(f"URGENT: {card.title}")
                 lines.extend(f"  {number}. {step}" for number, step in enumerate(watching.steps, 1))
                 lines.append(f"  Source: {card.source} ({card.revised}). {REVIEW}")
-            seen_head = (seen_raw.head if seen_raw.head is not None and seen_raw.head.valid
-                         and seen_result.derived.head is not None else None)
-            seen_body = seen_raw.body if seen_raw.body is not None and seen_raw.body.valid else None
-            body = (seen_raw.hands, seen_head, seen_body, seen_result.derived, medical.posture.posture)
+            seen_head = (body_raw.head if body_raw.head is not None and body_raw.head.valid
+                         and body_result.derived.head is not None else None)
+            seen_body = body_raw.body if body_raw.body is not None and body_raw.body.valid else None
+            body = (body_raw.hands, seen_head, seen_body, body_result.derived, medical.posture.posture)
         if other_room is not None and vertical in WATCHING:
             lines.append(other_room.status(vertical is Vertical.LAB))
         if vertical is not Vertical.CONTROL:
@@ -1781,8 +1844,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         show_controls = vertical not in CURSOR_STILL and not args.observe and (
             args.two_hand_lab in (None, "aim") or wispr_flow)
         banner = control_banner(pipeline.control, events_allowed) if show_controls else None
-        facts = hud_facts(result, raw, seen_result, seen_raw, recording, lines[debug_lines:])
-        return frame, hands, lines, banner, result.lab, body, facts, split
+        facts = hud_facts(result, raw, body_result, body_raw, recording, lines[debug_lines:])
+        return frame, hands, lines, banner, result.lab, body, facts, split, body_left
 
     def watching_record(reading_, objects_seen):
         """The watching camera's RawSignalFrame: its own source, timestamps and hand tracks. Its size is
@@ -1809,8 +1872,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def hud_facts(result, raw, seen_result, seen_raw, recording, context):
         """`result` and `raw`: the control camera's, for the hands and the cursor's readings.
-        `seen_result` and `seen_raw`: the record the face and body come from (the watching camera's
-        in combined mode)."""
+        `seen_result` and `seen_raw`: the record the face and body come from (body_camera's: in
+        combined mode the watching camera's, unless the body is followed on both cameras)."""
         head_signals = seen_result.derived.head
         seen = seen_raw.head if seen_raw.head is not None and seen_raw.head.valid else None
         face = tuple((point.x, point.y) for point in seen.face_landmarks) if seen and seen.face_landmarks else None
@@ -1922,19 +1985,21 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if shown is None and preview.closed:
                 break
             if shown is not None:
-                frame, hands, lines, banner, lab, body, facts, split = shown
+                frame, hands, lines, banner, lab, body, facts, split, body_left = shown
                 # Combined mode: the control picture on the left, the watching one on the right. Each
                 # is drawn on with its own camera's readings; views of the halves keep their coordinates.
+                # The body and face go on the half of the camera they were read from (body_camera).
                 left = frame if split is None else frame[:, :round(frame.shape[1] * split)]
                 right = frame if split is None else frame[:, round(frame.shape[1] * split):]
+                body_half = left if body_left else right
                 if hud is None:
                     draw_overlay(left, hands, lines, banner)
                     if body is not None:
-                        draw_exoskeleton(right, *body, detailed=detailed)
+                        draw_exoskeleton(body_half, *body, detailed=detailed)
                 else:
                     if body is not None and detailed:
-                        draw_exoskeleton(right, *body, detailed=True)
-                    hands, facts = placed(hands, facts, split)
+                        draw_exoskeleton(body_half, *body, detailed=True)
+                    hands, facts = placed(hands, facts, split, facts_left=body_left)
                     frame = hud.render(frame, hands, banner, facts)
                 if lab is not None:
                     frame = render_lab(frame, lab)
@@ -2020,6 +2085,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             body_tracker.close()
             if body_tracker.error:
                 print(f"Body tracking stopped early: {body_tracker.error!r}")
+        if control_body:
+            control_body.close()
+            if control_body.error:
+                print(f"Body tracking on the gesture-control camera stopped early: {control_body.error!r}")
         cv2.destroyAllWindows()
         print(metrics.summary())
     if failure:

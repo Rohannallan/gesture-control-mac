@@ -127,6 +127,12 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
 - **Your face on each camera.** Ruby notes which camera each "remember my face" was learnt
   through. If yours was never learnt through the camera in use, she says so and asks you to face
   it and say "remember my face".
+- **Body tracking on both cameras.** By default only the watching camera follows your body. "Ruby,
+  track my body on both cameras" (or `--body-on-both` for one run) gives the camera with gesture
+  control its own pose model, and "track my body on one camera" turns it off. The two views are
+  never combined: the medical layer and the face check read one camera, the one you said is in
+  front of you when the watching one is not, since the pose rules read only the front. Anything
+  seen through one camera is dropped when the other takes over.
 - **Where each camera is.** "Ruby, the Kreo is on my right" (in front of me, on my left, on my
   right, high in the corner), "where are the cameras?", or
   `.venv/bin/python -m gesture_control.views kreo right` (`--clear` to forget). Kept in

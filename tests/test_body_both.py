@@ -1,0 +1,211 @@
+"""Body tracking on both cameras (C7 step 5; owner, 6 December 2026): optional, asked of Ruby or
+with --body-on-both; one camera by default.
+
+The camera with gesture control follows the body with a pose model of its own, and its readings
+stay in its own record. The medical layer and the face check read one camera: the watching one, or,
+with the body followed on both, the one he said is in front of him when the watching one is not,
+since the pose rules read only the front (views.py). Nothing seen through one camera carries over
+to the other.
+"""
+
+import gzip
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_both_cameras import _Both
+from test_face_id import ROHAN, _FRAME, _identity
+from test_vertical import _session
+from v0_harness import OPEN, hand, run_v0, script
+
+from gesture_control import app, hud
+from gesture_control.config import BODY_INTERVAL_S, IDENTITY_INTERVAL_S
+from gesture_control.medical import MedicalWatch
+from gesture_control.recording import SIGNALS
+from gesture_control.ruby import Command, _contained_command
+from gesture_control.signals import BodyJoint, BodyObservation, Landmark
+
+MAC, KREO = "camera:MacBook Air Camera", "camera:Kreo Owl Camera"
+_BODY = BodyObservation(1, (BodyJoint("left_shoulder", Landmark(0.65, 0.6, 0.0)),
+                            BodyJoint("right_shoulder", Landmark(0.35, 0.6, 0.0))), True)
+
+
+class _Pose:
+    def __init__(self, path):
+        pass
+
+    def close(self):
+        pass
+
+
+class _Body:
+    """Stands in for a LatestModel on the pose model: the frames offered, and one body once offered one."""
+    made = []
+
+    def __init__(self, name):
+        self.name, self.offered, self.error = name, 0, None
+        _Body.made.append(name)
+
+    def offer(self, frame, stamp, *more):
+        self.offered += 1
+
+    def latest(self):
+        return (_BODY, 4.0) if self.offered else (None, None)
+
+    def close(self):
+        pass
+
+
+class _Bodies(_Both):
+    def setUp(self):
+        super().setUp()
+        _Body.made = []
+        real = app.LatestModel
+
+        def model(landmarker, interval=BODY_INTERVAL_S, name="body"):
+            return _Body(name) if isinstance(landmarker, _Pose) else real(landmarker, interval, name)
+
+        for name, value in (("PoseLandmarker", _Pose), ("LatestModel", model),
+                            ("camera_places", lambda: {"mac": "front", "kreo": "right"})):
+            patcher = mock.patch.object(app, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def read(self, argv, keys=None, frames=20):
+        """Which camera's record the medical layer was given, each frame: (source, view, a body in it)."""
+        given = []
+
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+            given.append((raw.camera.source_name, view, raw.body is not None))
+            return []
+
+        with mock.patch.object(MedicalWatch, "frame", frame):
+            run = run_v0(script((frames, hand(**OPEN))), keys or {}, argv=["--vertical", "medical", *argv],
+                         cameras=["mac", "kreo"])
+        return run, given
+
+
+class OneCameraByDefault(_Bodies):
+    def test_the_control_camera_follows_no_body_and_the_watching_one_is_read(self):
+        _, given = self.read(["--both-cameras"])
+        self.assertNotIn("body-control", _Body.made)
+        self.assertEqual(given[-1], (KREO, "right", False))  # the stand-in watcher has no body model
+
+    def test_the_control_cameras_recording_has_no_body(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run_v0(script((10, hand(**OPEN))), argv=["--vertical", "medical", "--both-cameras", "--record", "take"], cameras=["mac", "kreo"],
+                   recordings_dir=folder)
+            bodies = _bodies(Path(folder) / "take")
+        self.assertEqual(set(bodies), {None})
+
+
+class OnBoth(_Bodies):
+    def test_the_flag_gives_the_control_camera_its_own_pose_model(self):
+        _, given = self.read(["--both-cameras", "--body-on-both"])
+        self.assertIn("body-control", _Body.made)
+        # The Mac's camera is in front and the Kreo on his right: the pose rules read the Mac's.
+        self.assertEqual(given[-1], (MAC, "front", True))
+
+    def test_each_cameras_body_is_recorded_with_its_own_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run_v0(script((10, hand(**OPEN))), argv=["--vertical", "medical", "--both-cameras", "--body-on-both", "--record", "take"],
+                   cameras=["mac", "kreo"], recordings_dir=folder)
+            control = _bodies(Path(folder) / "take")
+            watching = _bodies(Path(folder) / "take" / "watch")
+        self.assertIn(MAC, control)
+        self.assertNotIn(KREO, control)
+        self.assertNotIn(MAC, watching)
+
+    def test_with_no_camera_in_front_the_watching_one_stays_read(self):
+        with mock.patch.object(app, "camera_places", lambda: {"kreo": "right"}):
+            _, given = self.read(["--both-cameras", "--body-on-both"])
+        self.assertEqual(given[-1][:2], (KREO, "right"))
+
+    def test_on_one_camera_its_body_is_read_as_always(self):
+        _, given = self.read(["--body-on-both"])
+        self.assertEqual(set(given), {(MAC, "front", True)})
+
+
+class AskingRuby(_Bodies):
+    def test_she_turns_it_on_and_off_and_says_which_camera_reads_his_posture(self):
+        given = []
+
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+            given.append(raw.camera.source_name)
+            return []
+
+        with mock.patch.object(MedicalWatch, "frame", frame):
+            _, replies = _session(["--vertical", "medical", "--both-cameras"],
+                                  {3: ["BODY_BOTH"], 8: ["BODY_BOTH"], 12: ["BODY_ONE"]},
+                                  frames=script((18, hand(**OPEN))), cameras=["mac", "kreo"])
+        self.assertIn("I'm following your body on both cameras now, sir. I'm reading your posture through the "
+                      "Mac's camera, the one in front of you.", replies)
+        self.assertIn("Your body is already followed on both cameras, sir.", replies)
+        self.assertIn("Back to following your body on one camera, sir: the Kreo webcam.", replies)
+        self.assertEqual(given[0], KREO)
+        self.assertIn(MAC, given)
+        self.assertEqual(given[-1], KREO)
+
+    def test_with_one_camera_on_she_keeps_it_for_when_both_are(self):
+        _, replies = _session(["--vertical", "medical"], {3: ["BODY_BOTH"]}, frames=script((8, hand(**OPEN))),
+                              cameras=["mac", "kreo"])
+        self.assertIn("I'll follow your body on both cameras once both cameras are on, sir.", replies)
+
+    def test_her_phrases(self):
+        for phrase in ("turn body tracking on both cameras", "track my body on both cameras",
+                       "turn on body tracking on both cameras", "i want body tracking on both cameras"):
+            self.assertIs(_contained_command(phrase), Command.BODY_BOTH, phrase)
+        for phrase in ("body tracking on one camera", "body tracking on just one camera",
+                       "turn off body tracking on both cameras", "stop tracking my body on both cameras"):
+            self.assertIs(_contained_command(phrase), Command.BODY_ONE, phrase)
+        self.assertIs(_contained_command("use both cameras"), Command.CAMERA_BOTH)
+        self.assertIsNone(_contained_command("don t track my body on both cameras"))
+
+
+class NothingCarriesOver(unittest.TestCase):
+    def test_a_name_from_one_camera_is_not_kept_for_the_other(self):
+        identity, camera, _ = _identity({"Rohan": ROHAN[None]})
+        camera.face = ROHAN
+        identity.offer(_FRAME, 0, True)
+        identity.offer(_FRAME, IDENTITY_INTERVAL_S, True)
+        self.assertEqual(identity.person().name, "Rohan")
+        identity.restart()
+        self.assertNotEqual(identity.person().state, "named")
+
+    def test_a_check_of_the_last_cameras_picture_does_not_name_anyone_on_the_new_one(self):
+        identity, camera, _ = _identity({"Rohan": ROHAN[None]})
+        camera.face = ROHAN
+        identity.offer(_FRAME, 0, True)
+        identity._inline = False  # the next check waits, as on the real thread
+        identity.offer(_FRAME, IDENTITY_INTERVAL_S, True)
+        identity.restart()
+        identity._work()  # finishes on the tracker it was made for
+        self.assertNotEqual(identity.person().state, "named")
+
+    def test_the_medical_layer_starts_again_when_the_camera_it_reads_changes(self):
+        resets = []
+        with mock.patch.object(MedicalWatch, "reset", lambda self_: resets.append(True)):
+            run_v0(script((10, hand(**OPEN))), {4: "b"}, argv=["--vertical", "medical"], cameras=["mac", "kreo"])
+        self.assertEqual(len(resets), 1)  # the Mac's camera, then the Kreo watching
+
+
+class Drawing(unittest.TestCase):
+    def test_a_body_read_from_the_control_picture_is_drawn_on_its_half(self):
+        facts = hud.HudFacts("control", 30.0, "off", face=((0.5, 0.5),), body=(("nose", 1.0, 0.1, True),))
+        _, moved = hud.placed([], facts, 0.4, facts_left=True)
+        self.assertAlmostEqual(moved.face[0][0], 0.2)
+        self.assertAlmostEqual(moved.body[0][1], 0.4)
+
+
+def _bodies(take):
+    """The source of each recorded frame with a body in it, or None for one without."""
+    with gzip.open(take / SIGNALS, "rt") as signals:
+        lines = [json.loads(line) for line in signals]
+    return [line["raw"]["camera"]["source_name"] if line["raw"].get("body") else None
+            for line in lines if line["record_type"] == "signal_frame"]
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -199,12 +199,22 @@ Each phase gets its own commit and tests.
      camera, deleted with his face. The rules read his posture moved by the difference between his
      upright and the front upright they were set at (`FRONT_UPRIGHT`, P01 of 5 December), so the
      thresholds keep their evidence.
-   - Consequence until step 3 (side-view rules) or step 5 (body tracking on both cameras): in
-     combined mode with the Kreo watching from the side, no pose rule runs. Speech ("I need help")
-     and the rest of the medical layer are unchanged; production has no promoted pose rule yet.
+   - Consequence until step 3 (side-view rules): in combined mode with the Kreo watching from the
+     side, no pose rule runs unless the body is followed on both cameras (step 5), in which case
+     the rules read the camera placed in front. Speech ("I need help") and the rest of the medical
+     layer are unchanged; production has no promoted pose rule yet.
+   - Step 5, body tracking on both cameras (owner, 6 December 2026: wanted, and optional). By
+     default only the watching camera follows the body, as before. "Ruby, track my body on both
+     cameras", or `--body-on-both` for one run, gives the camera with gesture control a pose model
+     of its own (`body-control`); "track my body on one camera" turns it off. Each camera's body
+     stays in its own record. The medical layer and the face check read one camera: the watching
+     one, or, with the body followed on both, the one he said is in front of him when the watching
+     one is not. A name or a sign seen through one camera is dropped when the other takes over.
+     The two views are not merged into one decision; that waits for the side rules (step 3) and
+     the lab (step 6).
    - Still to do: step 3, from five side postures (about 30 s each), RW01, D02 and D04 from the
-     side staying down 90 s or more, and an hour of ordinary work on both cameras; step 5 is the
-     owner's decision after this; step 6, every new rule through the lab first.
+     side staying down 90 s or more, and an hour of ordinary work on both cameras; step 6, every
+     new rule through the lab first.
 6. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
    the medical layer already measures (shoulder width in the person's body profile), and later
    from the two cameras together, once calibrated. Its own recorded experiment, read by nothing

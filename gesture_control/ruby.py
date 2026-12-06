@@ -82,6 +82,10 @@ class Command(Enum):
     CAMERA_PLACE = "the kreo is on my right"
     CAMERA_WHERE = "where are the cameras"  # the camera asked about, if one was named, is the argument
     CALIBRATE = "calibrate the cameras"
+    # Combined mode: the camera with gesture control follows the body too, only when asked (owner,
+    # 6 December 2026). One camera by default.
+    BODY_BOTH = "track my body on both cameras"
+    BODY_ONE = "track my body on one camera"
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
     HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
@@ -307,6 +311,18 @@ def _phrases():
     for phrase in ("calibrate the cameras", "calibrate the camera", "calibrate cameras", "calibrate me",
                    "calibrate my posture", "calibrate"):
         phrases[phrase] = Command.CALIBRATE
+    # Longer than "both cameras" and "one camera", so the longest match is these (_contained_command).
+    for on, off in (("track my body on both cameras", "track my body on one camera"),
+                    ("body tracking on both cameras", "body tracking on one camera"),
+                    ("turn on body tracking on both cameras", "turn off body tracking on both cameras"),
+                    ("turn body tracking on both cameras", "stop body tracking on both cameras"),
+                    ("follow my body on both cameras", "follow my body on one camera"),
+                    ("track my body with both cameras", "track my body with one camera"),
+                    ("use body tracking on both cameras", "body tracking on just one camera"),
+                    ("body tracking on both the cameras", "track my body on just one camera"),
+                    ("both cameras for body tracking", "one camera for body tracking"),
+                    ("track the body on both cameras", "stop tracking my body on both cameras")):
+        phrases[on], phrases[off] = Command.BODY_BOTH, Command.BODY_ONE
     for phrase in ("watch the other room", "watch both rooms", "watch the rooms", "turn on rooms", "rooms on",
                    "start watching the other room", "watch grandmother s room", "watch my grandmother s room",
                    "watch grandma s room", "watch my grandma s room", "watch her room"):
@@ -347,7 +363,7 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
             Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
-            Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE}
+            Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE, Command.BODY_BOTH, Command.BODY_ONE}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -416,7 +432,7 @@ _LESSON_WINDOW_S = 45.0
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
-                Command.SEE, Command.TEACH_THING, Command.CALIBRATE}
+                Command.SEE, Command.TEACH_THING, Command.CALIBRATE, Command.BODY_BOTH, Command.BODY_ONE}
 # Where the cameras are is kept in a file: told and asked with nothing running too.
 _PLACE_ACTIONS = {Command.CAMERA_PLACE, Command.CAMERA_WHERE}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
