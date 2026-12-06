@@ -74,6 +74,7 @@ from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.held import HeldLook, best as best_held
 from gesture_control.openai_ruby import api_key
 from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker, ThingEmbedder
+from gesture_control.rooms import RoomWatch, room_names
 from gesture_control.things import EMPTY, Teaching, Things, spoken_name
 from gesture_control.vision import DetailedLook, face_in_close_up
 from gesture_control.room import Room
@@ -110,7 +111,7 @@ TOGGLE_KEYS = {ord("m"): "control", ord("c"): "clicking", ord("d"): "drag"}
 
 
 def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id, revision, events_allowed,
-                   incident=None, person=None, layers=None, cameras=None, surroundings_seen=None):
+                   incident=None, person=None, layers=None, cameras=None, surroundings_seen=None, rooms=None):
     status = {
         "session_id": session_id,
         "revision": revision,
@@ -134,6 +135,8 @@ def gesture_status(pipeline, hands_detected, camera_active, vertical, session_id
         status["cameras"] = cameras
     if surroundings_seen:  # what the cameras saw, in words: never a picture (owner, 6 December 2026)
         status["surroundings"] = surroundings_seen
+    if rooms:  # the other rooms Ruby watches, each with its own open incident (docs/rooms/PLAN.md)
+        status["rooms"] = rooms
     return status
 
 
@@ -636,6 +639,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     watcher = None
     watch_pipeline = watch_identities = watch_raw = watch_result = watch_recorder = None
     watched_seq = 0
+    # A watching camera given a room name (rooms.py) watches that room's person, not a second angle
+    # on the owner: its own medical layer and body model. Kept while its camera is off if an
+    # incident there is open, so the check-in keeps counting.
+    other_room = room_body = None
     last_ns = None  # the time of the last frame or stall the pipeline was stepped with
     sent = None  # the screen position last sent to macOS
     # The pipeline, recorder, metrics and output belong to the processing thread. The main
@@ -670,7 +677,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                               {"gesture_control": camera_choice, "frames_per_second": cap.fps,
                                "connected": sorted(watch.present),
                                "watching": watcher.choice if watcher is not None else None},
-                              room.words(to_seconds(last_ns or 0), spoken))
+                              room.words(to_seconds(last_ns or 0), spoken),
+                              [other_room.summary(vertical is Vertical.LAB)]
+                              if other_room is not None and vertical in WATCHING else None)
 
     def asked_models(command):
         """The models a "what am I holding" or "what do you see" waits on, by name, that are running."""
@@ -741,11 +750,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         nonlocal vertical, events_allowed, hotkey, narration
         if requested is vertical:
             return "already_set", _VERTICAL_REPLY[requested][1]
-        if live_assist.phase != "idle" and requested not in (Vertical.MEDICAL, Vertical.COMBINED):
+        if ((live_assist.phase != "idle" or (other_room is not None and other_room.live.phase != "idle"))
+                and requested not in (Vertical.MEDICAL, Vertical.COMBINED)):
             return "blocked", _OPEN_INCIDENT
         lab_assist.reset()
+        if other_room is not None:
+            other_room.reset_lab()
         if vertical not in WATCHING:  # nothing was watched meanwhile: no history to continue
             medical.reset()
+            if other_room is not None:
+                other_room.medical.reset()
         if requested in CURSOR_STILL:
             narration = LabNarration()
             turning_off = pipeline.control
@@ -1036,17 +1050,30 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def start_watching():
         """Combined mode: the camera without gesture control starts watching. (outcome, what Ruby says)."""
-        nonlocal watcher, watch_pipeline, watch_identities, watch_raw, watch_result, watched_seq
+        nonlocal watcher, watch_pipeline, watch_identities, watch_raw, watch_result, watched_seq, other_room, room_body
         choice = other(camera_choice)
         there = present()
         if choice not in there:
             return "blocked", missing_words(choice, there)
+        room_name = room_names().get(choice)
+        if room_name and room_body is None and POSE_MODEL_PATH.exists():
+            room_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-room")
         try:
             watcher = WatchingCamera(choice, HandLandmarker(MODEL_PATH),
                                      FaceLandmarker(FACE_MODEL_PATH) if FACE_MODEL_PATH.exists() else None,
-                                     body_tracker, objects_tracker)
+                                     room_body if room_name else body_tracker, objects_tracker)
         except CameraUnavailable as error:
             return "blocked", f"I couldn't open {spoken(choice)}, sir. {str(error).splitlines()[0]}"
+        if other_room is not None and other_room.camera != choice:
+            other_room.close()
+            other_room = None
+        if room_name and other_room is None:
+            other_room = RoomWatch(choice, room_name, agent, RECORDINGS_DIR / "incidents", CONTACTS_PATH, places,
+                                   health=health, identity=LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH,
+                                                                          FACE_RECOGNIZER_PATH)
+                                   if face_identity is not None else None)
+            if vertical in WATCHING:
+                other_room.scene(vertical is Vertical.LAB).prepare()
         watch_pipeline, watch_identities = Pipeline(output.display), identity.HandIdentities()
         watch_raw = watch_result = None
         watched_seq = 0
@@ -1057,10 +1084,19 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def stop_watching():
         """Back to one camera. Safe to call when only one is on."""
-        nonlocal watcher, watch_raw, watch_result
+        nonlocal watcher, watch_raw, watch_result, other_room
         if watcher is not None:
             watcher.close()
             watcher, watch_raw, watch_result = None, None, None
+        if other_room is not None:
+            if other_room.open_scenes():  # its check-in keeps counting: the person there is unavailable
+                announce(f"{other_room.name} can't be seen now, sir: {spoken(other_room.camera)} stopped. "
+                         "Please check on them.")
+            else:
+                if vertical in WATCHING:
+                    announce(f"I've stopped watching {other_room.name}, sir.")
+                other_room.close()
+                other_room = None
 
     def is_open(choice):
         return choice == camera_choice or (watcher is not None and choice == watcher.choice)
@@ -1122,6 +1158,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         nonlocal cap, frames, camera_choice, source_name, nominal_fps, seq, blind_until, last_frame_t, last_ns
         if choice == camera_choice:
             return "already_set", f"Gesture control is already on {spoken(choice)}, sir."
+        if room_names().get(choice):
+            return "blocked", (f"{spoken(choice)[0].upper()}{spoken(choice)[1:]} watches {room_names()[choice]}, sir. "
+                               "Take its room name away first to give it gesture control.")
         there = present()
         if choice not in there:
             return "blocked", missing_words(choice, there)
@@ -1201,7 +1240,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
         nonlocal visible_hands, camera_active, person, asked_who, asked_what, thing_card, carded, teaching, detailed_look
-        nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look
+        nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look, other_room
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -1243,7 +1282,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         # In combined mode the watching camera's own thread offers its frames to the body and
         # surroundings models instead (watch_camera.py).
-        if body_tracker and watcher is None and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
+        if body_tracker and (watcher is None or other_room is not None) \
+                and (vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS):
             body_tracker.offer(frame, stamp)
         t0 = time.perf_counter()
         detections = landmarker.detect(frame, stamp)
@@ -1273,7 +1313,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         # Each record holds what one camera saw: in combined mode the body and the surroundings are
         # the watching camera's, so they go in its record (watching_record), not this one.
         raw = RawSignalFrame(SCHEMA_VERSION, camera, last_ns, identities.assign(detections, w, h, source_ns), head_seen,
-                             metrics.infer_ms[-1], head_ms, body_seen if watcher is None else None,
+                             metrics.infer_ms[-1], head_ms, body_seen if watcher is None or other_room is not None else None,
                              objects_seen if watcher is None else None)
         if transforms is not None:
             transform_token = transforms.target() if pipeline.two_hand and pipeline.control else None
@@ -1309,8 +1349,23 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if watch_recorder:
                     watch_recorder.frame(watch_raw, watch_result)
             if watch_raw is not None:
-                seen_raw, seen_result, seen_frame = watch_raw, watch_result, reading_.frame
+                if other_room is None:  # a second angle on the owner; a room's camera is its own room's
+                    seen_raw, seen_result, seen_frame = watch_raw, watch_result, reading_.frame
                 frame, split = side_by_side(frame, reading_.small)
+        if other_room is not None and vertical in WATCHING:
+            lab_now = vertical is Vertical.LAB
+            room_lines = ()
+            if watcher is not None and watcher.choice == other_room.camera:
+                if fresh and watch_raw is not None:
+                    room_lines = other_room.frame(to_seconds(last_ns), watch_raw, watch_result.derived,
+                                                  reading_.frame, lab=lab_now)
+            else:
+                room_lines = other_room.blind(to_seconds(last_ns), lab=lab_now)
+                if not other_room.open_scenes():
+                    other_room.close()
+                    other_room = None
+            for line in room_lines:  # said on the Mac with the room first, until the room has a speaker (R2)
+                announce(f"{other_room.name if other_room is not None else 'The other room'}: {line}")
         if asked_look is not None:
             request, command, looks = asked_look
             moment = to_seconds(last_ns)
@@ -1546,6 +1601,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                          and seen_result.derived.head is not None else None)
             seen_body = seen_raw.body if seen_raw.body is not None and seen_raw.body.valid else None
             body = (seen_raw.hands, seen_head, seen_body, seen_result.derived, medical.posture.posture)
+        if other_room is not None and vertical in WATCHING:
+            lines.append(other_room.status(vertical is Vertical.LAB))
         if vertical is not Vertical.CONTROL:
             lines.append(f"Vertical: {vertical.value}")
         if args.unified:
@@ -1668,6 +1725,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     print(__doc__)
     if vertical in WATCHING:
         scene().prepare()
+        if other_room is not None:
+            other_room.scene(vertical is Vertical.LAB).prepare()
     if vertical is Vertical.MEDICAL:
         print("Medical layer started. The cursor stays still.", flush=True)
     elif vertical is Vertical.LAB:
@@ -1780,6 +1839,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 print(f"Could not finalize the watching camera's recording: {error}")
             print(f"Saved {watch_recorder.frames} frames from the watching camera to {record_path / 'watch'}")
         stop_watching()
+        if other_room is not None:
+            other_room.close()
+        if room_body is not None:
+            room_body.close()
         frames.running = False
         watch.running = False
         time.sleep(0.05)

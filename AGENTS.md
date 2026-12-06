@@ -133,8 +133,8 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
 - No network calls, no telemetry, no upload, no remote logs.
 - The one exception, agreed by the owner on 4 December 2026: Ruby's conversation turns go to
   OpenAI (`gesture_control/openai_ruby.py`), as text, with `store: false`. Audio stays on the
-  Mac. A turn carries the controller state, which includes an open incident in words: its
-  phase, what Ruby noticed and who was reached (owner, 4 December 2026), so she can explain it
+  Mac. A turn carries the controller state, which includes an open incident in words, in any
+  room Ruby watches (docs/rooms/PLAN.md): its phase, what Ruby noticed and who was reached (owner, 4 December 2026), so she can explain it
   and stay with him. While an incident is open it also carries the parts of that person's health
   profile they agreed to share in alerts, and whether the waits are shorter (owner, 5 December
   2026); never between incidents. It also carries, in words, the things the cameras saw around

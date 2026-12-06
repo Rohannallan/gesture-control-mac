@@ -66,6 +66,26 @@ R1 to R4 run in the lab first; R5 moves them to production.
 | **R5 Production** | The medical layer (real alerts) in more than one room. | R1 to R4's lab scenarios pass for each room. |
 | **R6 Her room over Wi-Fi** | A small computer in her room sends her camera, microphone and speaker to the Mac over the home network. | A new AGENTS.md rule for the home link (paired, encrypted, home network only); a dropped link is said at once; latency measured. |
 
+## R1 as built (6 December 2026)
+
+- `gesture_control/rooms.py`: a camera is given a room name with
+  `.venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"` (`--clear` takes it away).
+  Without a name, the second camera stays a second angle on the owner, as before.
+- In combined mode, a named watching camera gets a `RoomWatch`: its own medical watch, lab scene,
+  medical scene, face check (a second `LatestIdentity`), body model and person. The owner's own
+  medical layer then reads the gesture-control camera, with Ruby's microphone.
+- Its words are said on the Mac with the room's name first ("Grandmother's room: ...") until R2.
+- A room's camera is never given gesture control: Ruby says to take its room name away first.
+- If its camera stops with an incident open, the room is kept: the check-in keeps counting with
+  the person "unavailable", Ruby says the room can't be seen and asks the owner to check on them,
+  and the screen shows "CAN'T SEE". Without an incident, Ruby says she stopped watching it.
+- Leaving the medical layer is refused while any room has a production incident open.
+- Ruby's conversation is told each room's state and open incident, in words (AGENTS.md).
+- Measured: Kreo controlling at 60, the Mac's camera watching a named room at 1080p, lab: 57.6
+  cursor frames a second (58.5 without a room).
+- Not yet: more than two cameras (only the Mac's camera and the Kreo are known by name); the
+  room's own speaker and microphone (R2).
+
 ## Open questions, to settle in their phase
 
 - R2: which speaker and microphone for her room, and how far the USB runs.
