@@ -139,6 +139,48 @@ class OnItsOwnThread(unittest.TestCase):
         self.assertGreaterEqual(moment, 1.0)  # nobody's look lasted its full time, never cut short
 
 
+class WakeLook(unittest.TestCase):
+    """At wake-up she looks through whatever camera she can, and says which (7 December 2026)."""
+
+    def _first(self, connected, opens=("mac", "kreo"), models=True):
+        looked = []
+
+        def wake_look(camera, owner):
+            looked.append(camera)
+            if not models:
+                return None, None
+            if camera not in opens:
+                return None, f"I couldn't look through {camera}, sir."
+            return Person("person-1", "named", "Rohan"), None
+
+        with mock.patch.object(app, "present", lambda: set(connected)), \
+                mock.patch.object(app, "wake_look", wake_look):
+            return app.first_look("kreo", "Rohan"), looked
+
+    def test_the_chosen_camera_when_it_is_there(self):
+        (person, words), looked = self._first({"mac", "kreo"})
+        self.assertEqual((person.name, words, looked), ("Rohan", None, ["kreo"]))
+
+    def test_another_camera_when_it_is_not_connected_and_she_says_so(self):
+        (person, words), looked = self._first({"mac"})
+        self.assertEqual(person.name, "Rohan")
+        self.assertEqual(looked, ["mac"])
+        self.assertEqual(words, "The Kreo webcam isn't connected, sir. I looked through the Mac's camera instead.")
+
+    def test_another_camera_when_it_will_not_open(self):
+        (person, words), looked = self._first({"mac", "kreo"}, opens=("mac",))
+        self.assertEqual((person.name, looked), ("Rohan", ["kreo", "mac"]))
+        self.assertEqual(words, "I couldn't look through kreo, sir. I looked through the Mac's camera instead.")
+
+    def test_no_camera_at_all(self):
+        (person, words), looked = self._first(set())
+        self.assertEqual((person, words, looked), (None, "The Kreo webcam isn't connected, sir.", []))
+
+    def test_without_face_models_no_other_camera_is_tried(self):
+        (person, words), looked = self._first({"mac", "kreo"}, models=False)
+        self.assertEqual((person, words, looked), (None, None, ["kreo"]))
+
+
 class Idle(unittest.TestCase):
     def test_with_nothing_running_she_opens_the_camera_for_a_look(self):
         with mock.patch.object(app, "wake_look", lambda camera, owner: (Person("person-1", "named", "Rohan"), None)):

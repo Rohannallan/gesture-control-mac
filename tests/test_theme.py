@@ -101,9 +101,10 @@ class Conditions(unittest.TestCase):
         record = ThemeRecord()
         self.assertIsNone(held_back(ROHAN, "Rohan", MORNING, record))
         self.assertIsNone(held_back(ROHAN, "rohan", MORNING, record))
-        for person in (None, Person("person_0", "named", "Amma", 0.5), Person("person_0", "unknown"),
+        for person in (Person("person_0", "named", "Amma", 0.5), Person("person_0", "unknown"),
                        Person("person_0", "uncertain"), Person("person_0", "checking"), Person("person_0", "no_face")):
             self.assertEqual(held_back(person, "Rohan", MORNING, record), "not the owner", person)
+        self.assertEqual(held_back(None, "Rohan", MORNING, record), "Ruby could not look")  # not "not the owner"
         self.assertEqual(held_back(ROHAN, "", MORNING, record), "not the owner")
 
     def test_any_hour_time_away_and_the_daily_limit(self):

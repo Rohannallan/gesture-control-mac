@@ -467,6 +467,28 @@ def wake_look(camera=DEFAULT_CAMERA, owner=""):
     return person, None
 
 
+def first_look(preferred, owner=""):
+    """The wake look: through `preferred`, or, when it is not connected or will not open, through
+    another camera that is, saying so (a missing camera is said, never silently replaced).
+    (who is at the Mac or None, what Ruby says or None)."""
+    said = []
+    for camera in (preferred, *(choice for choice in CAMERAS if choice != preferred)):
+        if camera not in present():
+            if camera == preferred:
+                said.append(f"{spoken(camera)[0].upper()}{spoken(camera)[1:]} isn't connected, sir.")
+            continue
+        person, warning = wake_look(camera, owner)
+        if person is None and warning is None:  # no face models: no camera would help
+            break
+        if person is not None and camera != preferred:
+            said.append(f"I looked through {spoken(camera)} instead.")
+        if warning:
+            said.append(warning)
+        if person is not None:
+            return person, " ".join(said) or None
+    return None, " ".join(said) or None
+
+
 def idle_look(camera, owner=""):
     """Ruby's answer, with nothing running, to "who do you see through the webcam": a wake look
     through that camera, opened and closed again."""
@@ -489,7 +511,7 @@ def run_ruby(args, base_name):
             owner = load_contacts(CONTACTS_PATH)[0]
             # In combined mode the watching camera checks faces, so she looks through it.
             looking = other(remembered()) if remembered_both() else remembered()
-            person, warning = wake_look(looking, owner) if announce else (None, None)
+            person, warning = first_look(looking, owner) if announce else (None, None)
             if warning:
                 ruby.speak(warning)
             while True:

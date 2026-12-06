@@ -94,8 +94,9 @@ def held_back(person, owner, now, record):
     `person` is the wake look's face_id.Person, or None when Ruby could not look. `now` is an
     aware local datetime.
     """
-    if (person is None or person.state != "named" or not owner
-            or person.name.casefold() != owner.casefold()):
+    if person is None:  # no camera could be opened: nobody was seen, so nobody was ruled out
+        return "Ruby could not look"
+    if person.state != "named" or not owner or person.name.casefold() != owner.casefold():
         return "not the owner"
     if record.last_seen is not None and now.timestamp() - record.last_seen < THEME_AWAY_S:
         return "not away long enough"
