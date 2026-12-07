@@ -212,8 +212,15 @@ class Proposal:
 
 
 def confirms(action, phrase):
-    """Whether `phrase` is his own words for this serious action."""
-    return phrase in _CONFIRM.get(action.kind, ())
+    """Whether `phrase` is his own words for this serious action.
+
+    "the" is often heard as "this" or "that", so those count as the same words.
+    """
+    accepted = _CONFIRM.get(action.kind, ())
+    if phrase in accepted:
+        return True
+    heard = re.sub(r"\b(?:this|that)\b", "the", phrase or "")
+    return heard in accepted
 
 
 def pick(action, phrase):

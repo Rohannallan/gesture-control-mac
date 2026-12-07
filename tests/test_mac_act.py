@@ -200,7 +200,9 @@ class Proposals(unittest.TestCase):
     def test_only_his_own_words_confirm_a_serious_action(self):
         action = self.propose("whatsapp amma saying hi").action
         self.assertTrue(confirms(action, "send the message"))
-        for phrase in ("yes", "okay", "sure", "send it", "send the email"):
+        self.assertTrue(confirms(action, "send this message"))
+        self.assertTrue(confirms(action, "send that message"))
+        for phrase in ("yes", "okay", "sure", "send it", "send the email", "send this"):
             self.assertFalse(confirms(action, phrase), phrase)
 
     def test_whatsapp_goes_through_the_alerts_step_without_waiting(self):
@@ -313,6 +315,19 @@ class YesCarriesItOut(unittest.TestCase):
         act.assert_called_once()
         self.assertEqual(listener._replies[-1].text, "Safari is open.")
 
+    def test_the_yes_starts_again_when_she_finishes_a_long_message(self):
+        listener = ruby.RubyListener()
+        action = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True)
+        speech = "I'll introduce myself to Amma on WhatsApp.\n\n" + ("Hello. " * 40)
+        self._offer(listener, action, speech)
+        late = 1 + MAC_ACT_CONFIRM_S + 30
+        listener._offer_clock(speech, late)
+        done = Result("WhatsApp accepted it for Amma.", "sent", None)
+        with mock.patch.object(Action, "perform", return_value=done) as act:
+            self._ask(listener, "Ruby, send the message", late + 1)
+            self._wait_for(listener, done.speech)
+        act.assert_called_once()
+
     def test_a_late_yes_does_nothing(self):
         listener = ruby.RubyListener()
         action = Action("open", ("/Applications/Safari.app", "Safari"))
@@ -345,6 +360,16 @@ class YesCarriesItOut(unittest.TestCase):
             self._ask(listener, "send the message", 3)  # from the room, without her name
         act.assert_not_called()
         self.assertIsNotNone(listener._mac_offer)
+
+    def test_send_this_message_is_the_same_yes(self):
+        listener = ruby.RubyListener()
+        action = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True)
+        self._offer(listener, action)
+        done = Result("WhatsApp accepted it for Amma.", "sent", None)
+        with mock.patch.object(Action, "perform", return_value=done) as act:
+            self._ask(listener, "Ruby, send this message", 2)
+            self._wait_for(listener, done.speech)
+        act.assert_called_once()
 
     def test_his_words_to_her_send(self):
         listener = ruby.RubyListener()

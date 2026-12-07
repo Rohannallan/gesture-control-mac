@@ -1001,6 +1001,7 @@ class RubyListener:
         self._recorded_turn = None
         self._pending = None
         self._mac_offer = None  # (Action, expires) waiting for a yes; level 2, not a gesture
+        self._mac_offer_line = ""  # her question; the yes starts when she finishes saying it
         self._mac_undo = None  # (path now, folder it came from) after a move or a trash
         # Voice identity (voice_id.py). Shown in her Terminal and asked about; nothing depends on it
         # until its thresholds are set from recordings (docs/voice/PLAN.md).
@@ -1489,8 +1490,10 @@ class RubyListener:
                     if result is not None:
                         self._respond(*result)
                 if playback is not None and not playback.is_alive():
+                    finished = self._speaking
                     playback = None
                     self._speaking = ""
+                    self._offer_clock(finished, now)
                     # Her voice stays in the ear until this reset, and the next
                     # "kill" or "bye bye" is then mixed with that echo and dropped.
                     ear.Reset()
@@ -1832,6 +1835,7 @@ class RubyListener:
         if shown:
             print("\n" + shown + "\n", flush=True)
         self._mac_offer = (asked.action, confirm_until(now))
+        self._mac_offer_line = asked.speech
         self._queue_speech(SpokenReply(asked.speech, self._turn, True))
 
     def _open_voices(self):
@@ -1947,6 +1951,19 @@ class RubyListener:
             self._queue_speech(SpokenReply(f"I know your voice now, {enrol.name}.", turn, True))
 
         threading.Thread(target=save, name="ruby-voice-save", daemon=True).start()
+
+    def _offer_clock(self, spoken, now):
+        """The yes starts when she finishes asking.
+
+        A long introduction is still being read when the first fifteen seconds run out, and she
+        cannot hear an answer while she is speaking. The wait begins again as she stops.
+        """
+        with self._condition:
+            offer = self._mac_offer
+            if offer is None or not spoken or spoken != self._mac_offer_line:
+                return
+            self._mac_offer = (offer[0], confirm_until(now))
+            self._mac_offer_line = ""
 
     def _answer_mac(self, offer, phrase, directed, now):
         """His answer to her question about a Mac action. True when it was one.
