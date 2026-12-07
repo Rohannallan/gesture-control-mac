@@ -24,6 +24,8 @@ from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as add
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.views import place, place_words, views, where_words
+from gesture_control.aevron import context as aevron_context
+from gesture_control.obsidian import context as obsidian_context
 from gesture_control.mac_act import Action, confirm_until, confirms as mac_confirms, pick as mac_pick, propose as mac_propose
 from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
 from gesture_control.openai_ruby import open_dialogue_model
@@ -1757,9 +1759,15 @@ class RubyListener:
                 # only after she has said so. A quote is not a read.
                 reading = None if phrase.startswith("quoted ") else mac_prepare(text)
                 if reading is None:
+                    ask = text
+                    if not phrase.startswith("quoted "):
+                        remembered = "\n\n".join(
+                            part for part in (aevron_context(text), obsidian_context(text)) if part)
+                        if remembered:
+                            ask = text + "\n\n" + remembered
                     try:
                         answer = commands.reply(
-                            text, history, status, preferences, turn=turn,
+                            ask, history, status, preferences, turn=turn,
                             on_sentence=speak_early) if commands else None
                     except (OSError, ValueError):
                         answer = None

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.config import MAC_ACT_CONFIRM_S, MAC_ACT_S
+from gesture_control.obsidian import link_notes, write_note
 from gesture_control.mac_people import find as find_people
 from gesture_control.mac_read import allowed_file, spotlight
 from gesture_control.sender import Route, send_whatsapp
@@ -76,6 +77,10 @@ _EVENT = re.compile(
     r"^(?:add|create|make|put) (?:an |a )?event (.+?) (today|tomorrow) at (\d{1,2})(?::(\d{2}))? ?(am|pm)?$")
 _MOVE = re.compile(r"^(?:move|put) (?:the |my )?(.+?) (?:to|into|in) (?:the |my )?(.+)$")
 _TRASH = re.compile(r"^(?:trash|throw away|throw out|delete|remove) (?:the |my )?(.+)$")
+_OBSIDIAN_SAVE = re.compile(
+    r"^(?:save|write|keep) (?:this |it )?to (?:obsidian|my notes|the vault)[:,]? (.+)$")
+_OBSIDIAN_LINK = re.compile(
+    r"^(?:link|connect) (.+?) (?:to|and|with) (.+?) in (?:obsidian|my notes|the vault)$")
 _NOT = {"lab", "labs", "the lab", "medical layer", "gesture control", "gesture layer", "my face", "the lab"}
 _FOLDERS = {"documents": "Documents", "desktop": "Desktop", "downloads": "Downloads",
             "pictures": "Pictures", "movies": "Movies", "music": "Music"}
@@ -160,6 +165,16 @@ class Action:
                 return _empty(home)
             if self.kind == "command":
                 return _command(self.data[0], run)
+            if self.kind == "obsidian-note":
+                path = write_note(self.data[0], self.data[1], self.data[2])
+                if path is None:
+                    return Result("I couldn't save that in Obsidian.", "failed", None)
+                return Result(f"I saved {path.stem} in Obsidian.", "obsidian", None)
+            if self.kind == "obsidian-link":
+                path = link_notes(self.data[0], self.data[1])
+                if path is None:
+                    return Result("I couldn't link those notes.", "failed", None)
+                return Result(f"I linked {self.data[0]} and {self.data[1]} in Obsidian.", "obsidian", None)
         except (OSError, subprocess.TimeoutExpired):
             return Result("I couldn't do that.", "failed", None)
         return Result("I couldn't do that.", "unknown", None)
@@ -254,6 +269,17 @@ def propose(text, *, raw=None, home=None, apps=None, search=None, people=None):
     trashed = _TRASH.match(plain)
     if trashed and trashed.group(1) not in _NOT:
         return _relocate(trashed.group(1), "", home, search or spotlight, trash=True)
+    saved = _OBSIDIAN_SAVE.match(plain)
+    if saved and saved.group(1).strip():
+        body = saved.group(1).strip()
+        title = " ".join(body.split()[:6])
+        return Proposal(f"I'll save this in Obsidian as {title}. Shall I?",
+                        Action("obsidian-note", (title, body, ())))
+    linked = _OBSIDIAN_LINK.match(plain)
+    if linked:
+        source, target = linked.group(1).strip(), linked.group(2).strip()
+        return Proposal(f"I'll link {source} and {target} in Obsidian. Shall I?",
+                        Action("obsidian-link", (source, target)))
     serious = _serious(plain, home, search or spotlight)
     if serious is not None:
         return serious

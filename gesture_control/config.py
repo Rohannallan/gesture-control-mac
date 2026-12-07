@@ -479,3 +479,17 @@ MAC_READ_PAGE_LETTERS = 80
 # the Trash and can be put back.
 MAC_ACT_CONFIRM_S = 15.0
 MAC_ACT_S = 8.0
+# Aevron, as context on a conversation turn only (aevron.py). The search is a few words.
+# What comes back is cut to AEVRON_EXCERPT per note and AEVRON_CONTEXT_CHARS for the whole
+# attachment, so a memory is not pasted in full. The thinker model is not attached.
+# A search for "hello" took 3.2 s once the embedding was warm and was cut at 3.0 s when it
+# was not (7 December 2026), so the wait is 8 s.
+AEVRON_SEARCH_S = 8.0
+AEVRON_EXCERPT = 240
+AEVRON_CONTEXT_CHARS = 900
+# Obsidian stays on the Mac (obsidian.py). A matching note is read whole up to
+# OBSIDIAN_EXCERPT, and at most OBSIDIAN_NOTES notes are attached. A write is a yes,
+# and a connection is a wikilink. The vault is the one Obsidian has open.
+OBSIDIAN_EXCERPT = 4000
+OBSIDIAN_CONTEXT_CHARS = 4000
+OBSIDIAN_NOTES = 3
