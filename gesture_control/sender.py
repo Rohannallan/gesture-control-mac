@@ -581,13 +581,16 @@ end run
 """
 
 
-def send_whatsapp_group(route, message):
+def send_whatsapp_group(route, message, wait=True):
     """Click the chat whose name is the group, paste the note, and send it.
 
     Command-F searches inside the open conversation, so the chat row itself is clicked.
+    With wait False, a busy WhatsApp is "busy" and nothing is typed.
     """
     try:
-        with whatsapp_turn(True):
+        with whatsapp_turn(wait) as mine:
+            if not mine:
+                return "busy", "WhatsApp is busy with another send."
             sent = subprocess.run(
                 ["/usr/bin/osascript", "-e", _GROUP_SCRIPT, "--", route.address, route.search or route.address,
                  message],

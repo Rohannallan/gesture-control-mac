@@ -22,10 +22,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.config import MAC_ACT_CONFIRM_S, MAC_ACT_S
+from gesture_control.introduce import resolve, render
 from gesture_control.obsidian import link_notes, write_note
 from gesture_control.mac_people import find as find_people
 from gesture_control.mac_read import allowed_file, spotlight
-from gesture_control.sender import Route, send_whatsapp
+from gesture_control.sender import Route, send_whatsapp, send_whatsapp_group
 
 _NEVER = "I don't buy or pay, use sudo, or change security or the medical alerts."
 _PAY = re.compile(r"^(?:buy|purchase|pay|pay for)\b|\b(?:banking|payment)\b")
@@ -57,6 +58,7 @@ _KIND = {"whatsapp": "send-whatsapp", "email": "send-mail", "imessage": "send-me
 # His own words for a serious action, said to her. Not "send it": that confirms a medical alert.
 _CONFIRM = {
     "send-whatsapp": ("send the message", "yes send the message", "send message"),
+    "send-whatsapp-group": ("send the message", "yes send the message", "send message"),
     "send-message": ("send the message", "yes send the message", "send message"),
     "send-mail": ("send the email", "yes send the email", "send email"),
     "destroy": ("delete it", "yes delete it"),
@@ -81,6 +83,14 @@ _OBSIDIAN_SAVE = re.compile(
     r"^(?:save|write|keep) (?:this |it )?to (?:obsidian|my notes|the vault)[:,]? (.+)$")
 _OBSIDIAN_LINK = re.compile(
     r"^(?:link|connect) (.+?) (?:to|and|with) (.+?) in (?:obsidian|my notes|the vault)$")
+_INTRO_APP = r"whatsapp|instagram|insta|e-mail|e mail|email|mail|imessage"
+_INTRO = re.compile(
+    rf"^introduce yourself(?: to (?P<who>.+?))?(?: (?:on|via|by|over|through|in) (?:an? )?(?P<app>{_INTRO_APP}))?$")
+_INTRO_APP_FIRST = re.compile(
+    rf"^introduce yourself (?:on|via|by|over|through|in) (?:an? )?(?P<app>{_INTRO_APP})(?: to (?P<who>.+))?$")
+_INTRO_CHANNEL = {"whatsapp": "whatsapp", "instagram": "instagram", "insta": "instagram",
+                  "e-mail": "email", "e mail": "email", "email": "email", "mail": "email",
+                  "imessage": "imessage"}
 _NOT = {"lab", "labs", "the lab", "medical layer", "gesture control", "gesture layer", "my face", "the lab"}
 _FOLDERS = {"documents": "Documents", "desktop": "Desktop", "downloads": "Downloads",
             "pictures": "Pictures", "movies": "Movies", "music": "Music"}
@@ -114,6 +124,9 @@ class Action:
         if self.kind == "send-whatsapp":
             name, digits, body = self.data
             return f"{say} TO SEND THIS WHATSAPP\nTo: {name} (+{digits})\n{body}\nIt will leave this Mac."
+        if self.kind == "send-whatsapp-group":
+            name, _search, body = self.data
+            return f"{say} TO SEND THIS WHATSAPP\nTo: {name}\n{body}\nIt will leave this Mac."
         if self.kind == "send-message":
             name, address, body = self.data
             return f"{say} TO SEND THIS IMESSAGE\nTo: {name} ({address})\n{body}\nIt will leave this Mac."
@@ -125,9 +138,10 @@ class Action:
             return f"{say} TO RUN THIS COMMAND\n{self.data[0]}"
         return None
 
-    def perform(self, run=None, script=None, home=None, whatsapp=None):
+    def perform(self, run=None, script=None, home=None, whatsapp=None, group=None):
         run = run or _run
         whatsapp = whatsapp or send_whatsapp
+        group = group or send_whatsapp_group
         script = script or _script
         home = Path(home) if home is not None else Path.home()
         try:
@@ -155,6 +169,8 @@ class Action:
                              "Mail did not accept it.")
             if self.kind == "send-whatsapp":
                 return _whatsapp(self.data, whatsapp)
+            if self.kind == "send-whatsapp-group":
+                return _whatsapp_group(self.data, group)
             if self.kind == "send-message":
                 done = script(_message_script(*self.data[1:]), MAC_ACT_S)
                 return _done(done, "Messages accepted it. I can't tell whether it was delivered.",
@@ -221,7 +237,8 @@ def pick(action, phrase):
     return None
 
 
-def propose(text, *, raw=None, home=None, apps=None, search=None, people=None):
+def propose(text, *, raw=None, home=None, apps=None, search=None, people=None,
+            family_root=None, groups=None):
     """The safe action these words ask for, or None when they are not one.
 
     A proposal with no action is said and not carried out: a refusal, or a request she
@@ -232,6 +249,9 @@ def propose(text, *, raw=None, home=None, apps=None, search=None, people=None):
     plain = _plain(text)
     if not plain or plain in _NOT:
         return None
+    introduced = _introduce(plain, home, people or find_people, family_root, groups)
+    if introduced is not None:
+        return introduced
     sent = _send_request(_plain(text, keep_please=True), raw, home, people or find_people)
     if sent is not None:  # first, so a message that mentions a payment is still a message
         return sent
@@ -677,11 +697,81 @@ end run
 """
 
 
+def _introduce(plain, home, people, family_root, groups):
+    """An introduction, filled from who the person is to him. None when he did not ask for one."""
+    heard = _INTRO.match(plain) or _INTRO_APP_FIRST.match(plain)
+    if heard is None:
+        return None
+    who = (heard.group("who") or "").strip()
+    app = _INTRO_CHANNEL.get(heard.group("app") or "")
+    if app == "instagram":
+        return Proposal("I can't send a message on Instagram. I can introduce myself on WhatsApp, "
+                        "by email, or on iMessage.")
+    if not who or who in _NOT_WHO:
+        return Proposal("Tell me who to introduce myself to.")
+    intro = resolve(who, root=family_root, groups=groups)
+    if intro.kind == "missing":
+        return Proposal("I don't know which group you mean.")
+    if intro.kind == "many":
+        return Proposal("Say one name.")
+    if intro.kind == "self":
+        return Proposal("That's me." if intro.lookup == "me" else "That's you.")
+    if intro.kind == "group":
+        if app not in (None, "whatsapp"):
+            return Proposal("I introduce myself to that group on WhatsApp.")
+        body = render("", intro.role, root=family_root)
+        action = Action("send-whatsapp-group", (intro.name, intro.search, body), serious=True)
+        return Proposal(_intro_speech(intro.name, "on WhatsApp", body, action), action)
+    found = _reach(intro.lookup, app or "whatsapp", home, people)
+    if isinstance(found, str):
+        return Proposal(found)
+    return _introduce_people(found, app or "whatsapp", intro.role, family_root)
+
+
+def _introduce_people(found, channel, role, family_root):
+    if len(found) > _MOST:
+        names = ", ".join(person.name for person in found[:_MOST])
+        return Proposal(f"I found {len(found)} people with that name, such as {names}. Say the full name.")
+    proposals = [_introduce_one(person, channel, role, family_root) for person in found]
+    if len(found) == 1:
+        return proposals[0]
+    labels = [person.label(found) for person in found]
+    question = "Which one: " + ", ".join(labels[:-1]) + " or " + labels[-1] + "?"
+    options = tuple(((_plain(label), _plain(person.name), person.address.casefold()), proposal)
+                    for label, person, proposal in zip(labels, found, proposals))
+    return Proposal(question, Action("choose", (question, options)))
+
+
+def _introduce_one(person, channel, role, family_root):
+    body = render(person.name, role, root=family_root)
+    where = {"whatsapp": "on WhatsApp", "email": "by email", "imessage": "on iMessage"}[channel]
+    if channel == "email":
+        action = Action("send-mail", (person.name, person.address, "Hello from Ruby", body), serious=True)
+    else:
+        action = Action(_KIND[channel], (person.name, person.address, body), serious=True)
+    return Proposal(_intro_speech(person.name, where, body, action), action)
+
+
+def _intro_speech(name, where, body, action):
+    return (f"I'll introduce myself to {name} {where}. It will leave this Mac. "
+            f"Say {action.words()} to send it.\n\n{body}")
+
+
 def _whatsapp(data, send):
     """Through the emergency alerts' own WhatsApp step. It waits for no alert: when an alert is
     typing into WhatsApp, she says so and sends nothing."""
     name, digits, body = data
     status, _detail = send(Route("whatsapp", digits), body, wait=False)
+    if status == "sent":
+        return Result(f"WhatsApp accepted it for {name}. I can't tell whether it was delivered.", "sent", None)
+    if status == "busy":
+        return Result("WhatsApp is busy sending an alert. Ask me again in a moment.", "busy", None)
+    return Result(f"WhatsApp did not send it to {name}.", "failed", None)
+
+
+def _whatsapp_group(data, send):
+    name, search, body = data
+    status, _detail = send(Route("whatsapp_group", name, search), body, wait=False)
     if status == "sent":
         return Result(f"WhatsApp accepted it for {name}. I can't tell whether it was delivered.", "sent", None)
     if status == "busy":
