@@ -8,13 +8,27 @@ from unittest import mock
 
 from gesture_control import ruby
 from gesture_control.config import MAC_ACT_CONFIRM_S
-from gesture_control.mac_act import Action, Proposal, Result, propose
+from gesture_control.mac_act import Action, Proposal, Result, confirms, pick, propose
+from gesture_control.mac_people import Person
 
 
 def _apps(name):
     if name == "safari":
         return [Path("/Applications/Safari.app")]
     return []
+
+
+_PEOPLE = {
+    "whatsapp": [Person("Amma", "919800000001"), Person("Priya Sharma", "919800000002"),
+                 Person("Priya Rao", "919800000003")],
+    "email": [Person("Priya Sharma", "priya@example.com")],
+}
+
+
+def _people(name, channel, home):
+    wanted = name.casefold()
+    found = [person for person in _PEOPLE.get(channel, []) if person.name.casefold() == wanted]
+    return found or [person for person in _PEOPLE.get(channel, []) if wanted in person.name.casefold().split()]
 
 
 def _search(words, home, timeout):
@@ -30,8 +44,8 @@ class Proposals(unittest.TestCase):
         (self.home / "Documents" / "insurance.pdf").write_text("policy")
         (self.home / "Documents" / "passwords.txt").write_text("secret")
 
-    def propose(self, text):
-        return propose(text, home=self.home, apps=_apps, search=_search)
+    def propose(self, text, raw=None):
+        return propose(text, raw=raw, home=self.home, apps=_apps, search=_search, people=_people)
 
     def test_an_app_is_asked_and_not_opened(self):
         asked = self.propose("open safari")
@@ -89,15 +103,82 @@ class Proposals(unittest.TestCase):
             self.assertIsNone(asked.action, sentence)
             self.assertIn("don't", asked.speech)
 
-    def test_a_send_is_shown_and_waits_for_yes(self):
+    def test_a_send_is_shown_and_waits_for_his_words(self):
         asked = self.propose("send an email to a@b.co saying hello there")
         self.assertTrue(asked.action.serious)
         self.assertEqual(asked.action.kind, "send-mail")
         self.assertIn("a@b.co", asked.action.shown())
         self.assertIn("hello there", asked.action.shown())
-        self.assertIn("Say yes", asked.speech)
+        self.assertIn("Say Ruby, send the email", asked.speech)
         missing = self.propose("send an email to mom")
         self.assertIsNone(missing.action)
+
+    def test_a_named_app_and_a_name_need_no_number(self):
+        asked = self.propose("send a whatsapp to amma saying i m on my way",
+                             raw="Ruby, send a WhatsApp to Amma saying I'm on my way.")
+        self.assertEqual(asked.action.kind, "send-whatsapp")
+        self.assertEqual(asked.action.data, ("Amma", "919800000001", "I'm on my way."))
+        self.assertIn("+919800000001", asked.action.shown())
+        self.assertIn("Ruby, send the message", asked.speech)
+        self.assertEqual(self.propose("whatsapp amma saying hi").action.kind, "send-whatsapp")
+        self.assertEqual(self.propose("message amma on whatsapp saying hi").action.kind, "send-whatsapp")
+        self.assertEqual(self.propose("send amma a whatsapp saying hi").action.kind, "send-whatsapp")
+
+    def test_a_named_app_is_not_asked_again(self):
+        asked = self.propose("email priya sharma about the trip saying see you friday")
+        self.assertEqual(asked.action.kind, "send-mail")
+        self.assertEqual(asked.action.data, ("Priya Sharma", "priya@example.com", "the trip", "see you friday"))
+
+    def test_no_app_named_is_a_question_when_there_are_two_ways(self):
+        asked = self.propose("send a message to priya sharma saying hello")
+        self.assertEqual(asked.action.kind, "choose")
+        self.assertEqual(asked.speech, "On WhatsApp or by email?")
+        self.assertEqual(pick(asked.action, "whatsapp").action.kind, "send-whatsapp")
+        self.assertEqual(pick(asked.action, "by email").action.kind, "send-mail")
+        self.assertIsNone(pick(asked.action, "tomorrow"))
+
+    def test_one_way_to_reach_him_is_shown_with_the_app(self):
+        asked = self.propose("message amma saying hello")
+        self.assertEqual(asked.action.kind, "send-whatsapp")
+        self.assertIn("WhatsApp", asked.speech)
+
+    def test_two_people_with_one_name_are_a_question(self):
+        asked = self.propose("whatsapp priya saying hello")
+        self.assertEqual(asked.action.kind, "choose")
+        self.assertIn("Priya Sharma", asked.speech)
+        self.assertIn("Priya Rao", asked.speech)
+        self.assertEqual(pick(asked.action, "priya rao").action.data[1], "919800000003")
+        self.assertEqual(pick(asked.action, "the second one").action.data[1], "919800000003")
+        self.assertIsNone(pick(asked.action, "priya"))
+
+    def test_nobody_by_that_name_is_said(self):
+        asked = self.propose("whatsapp zed saying hello")
+        self.assertIsNone(asked.action)
+        self.assertIn("can't find zed", asked.speech)
+
+    def test_a_message_about_a_payment_is_still_a_message(self):
+        self.assertEqual(self.propose("whatsapp amma saying the payment went through").action.kind,
+                         "send-whatsapp")
+
+    def test_only_his_own_words_confirm_a_serious_action(self):
+        action = self.propose("whatsapp amma saying hi").action
+        self.assertTrue(confirms(action, "send the message"))
+        for phrase in ("yes", "okay", "sure", "send it", "send the email"):
+            self.assertFalse(confirms(action, phrase), phrase)
+
+    def test_whatsapp_goes_through_the_alerts_step_without_waiting(self):
+        sent = []
+
+        def whatsapp(route, message, wait):
+            sent.append((route.address, message, wait))
+            return "sent", "ok"
+
+        result = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True).perform(whatsapp=whatsapp)
+        self.assertEqual(sent, [("9198", "hi", False)])
+        self.assertIn("can't tell whether it was delivered", result.speech)
+        busy = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True).perform(
+            whatsapp=lambda route, message, wait: ("busy", ""))
+        self.assertIn("busy", busy.speech)
 
     def test_emptying_the_trash_is_permanent(self):
         trash = self.home / ".Trash"
@@ -115,6 +196,9 @@ class Proposals(unittest.TestCase):
         self.assertEqual(asked.action.data, ("echo hello",))
         self.assertIn("echo hello", asked.action.shown())
         self.assertIsNone(self.propose("run rm secrets.txt").action)
+        for command in ("run find . -name x -delete", "run ls rm", "run python3 -c print",
+                        "run osascript tell", "run unlink notes.txt"):
+            self.assertIsNone(self.propose(command).action, command)
         ran = []
 
         def run(args, timeout):
@@ -142,12 +226,31 @@ class Proposals(unittest.TestCase):
         self.assertIn("back", back.speech)
         self.assertFalse(moved.exists())
 
-    def test_the_trash_is_not_a_delete(self):
+    def test_the_trash_is_finders_and_can_come_back(self):
         source = self.home / "Documents" / "insurance.pdf"
-        result = Action("trash", (str(source),)).perform(home=self.home)
-        self.assertTrue(Path(result.undo[0]).exists())
+        asked = []
+
+        def finder(args, timeout):  # stands in for Finder: never the real Trash in a test
+            asked.append(args)
+            trash = self.home / ".Trash"
+            trash.mkdir(exist_ok=True)
+            Path(args[-1]).rename(trash / Path(args[-1]).name)
+            return type("Done", (), {"returncode": 0, "stdout": f"{trash / Path(args[-1]).name}\n".encode()})()
+
+        result = Action("trash", (str(source),)).perform(run=finder, home=self.home)
+        self.assertEqual(asked[0][:2], ["/usr/bin/osascript", "-e"])
+        self.assertIn('"Finder"', asked[0][2])
         self.assertEqual(Path(result.undo[0]).parent, self.home / ".Trash")
         self.assertFalse(source.exists())
+        Action("undo", result.undo).perform(home=self.home)
+        self.assertTrue(source.exists())
+
+    def test_finder_refusing_moves_nothing(self):
+        source = self.home / "Documents" / "insurance.pdf"
+        result = Action("trash", (str(source),)).perform(
+            run=lambda args, timeout: type("Done", (), {"returncode": 1, "stdout": b""})(), home=self.home)
+        self.assertTrue(source.exists())
+        self.assertIsNone(result.undo)
 
 
 class YesCarriesItOut(unittest.TestCase):
@@ -183,6 +286,58 @@ class YesCarriesItOut(unittest.TestCase):
             self._ask(listener, "yes", 1 + MAC_ACT_CONFIRM_S + 1)
         act.assert_not_called()
         self.assertIn("expired", listener._replies[-1].text)
+
+    def _offer(self, listener, action, speech="I'll send this WhatsApp to Amma: hi."):
+        with mock.patch("gesture_control.ruby.mac_propose", return_value=Proposal(speech, action)):
+            self._ask(listener, "Ruby, whatsapp Amma saying hi", 1)
+
+    def _wait_for(self, listener, text):
+        for _ in range(50):
+            if any(reply.text == text for reply in listener._replies):
+                return
+            time.sleep(0.01)
+
+    def test_a_plain_yes_does_not_send(self):
+        listener = ruby.RubyListener()
+        action = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True)
+        self._offer(listener, action)
+        with mock.patch.object(Action, "perform", side_effect=AssertionError("sent")) as act:
+            for phrase in ("yes", "okay", "sure"):
+                self._ask(listener, phrase, 2)
+                self.assertIn("Ruby, send the message", listener._replies[-1].text)
+            self._ask(listener, "send the message", 3)  # from the room, without her name
+        act.assert_not_called()
+        self.assertIsNotNone(listener._mac_offer)
+
+    def test_his_words_to_her_send(self):
+        listener = ruby.RubyListener()
+        action = Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True)
+        self._offer(listener, action)
+        done = Result("WhatsApp accepted it for Amma.", "sent", None)
+        with mock.patch.object(Action, "perform", return_value=done) as act:
+            self._ask(listener, "Ruby, send the message", 2)
+            self._wait_for(listener, done.speech)
+        act.assert_called_once()
+
+    def test_send_it_stays_the_alerts_words(self):
+        listener = ruby.RubyListener()
+        self._offer(listener, Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True))
+        with mock.patch.object(Action, "perform", side_effect=AssertionError("sent")) as act:
+            self._ask(listener, "Ruby, send it", 2)
+        act.assert_not_called()
+
+    def test_her_question_takes_a_one_word_answer(self):
+        listener = ruby.RubyListener()
+        whatsapp = Proposal("I'll send this WhatsApp to Amma: hi.",
+                            Action("send-whatsapp", ("Amma", "9198", "hi"), serious=True))
+        email = Proposal("I'll send this email to Amma: hi.",
+                         Action("send-mail", ("Amma", "a@b.co", "hi", "hi"), serious=True))
+        question = "On WhatsApp or by email?"
+        choose = Action("choose", (question, ((("whatsapp",), whatsapp), (("email",), email))))
+        self._offer(listener, choose, question)
+        self._ask(listener, "whatsapp", 2)
+        self.assertEqual(listener._replies[-1].text, whatsapp.speech)
+        self.assertEqual(listener._mac_offer[0].kind, "send-whatsapp")
 
     def test_cancel_drops_the_offer(self):
         listener = ruby.RubyListener()

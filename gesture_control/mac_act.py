@@ -2,9 +2,13 @@
 
 Level 2, 7 December 2026: she says what she will do, he says yes, and a file she moves can
 be put back. Level 3, the same day: send an email or a message, delete for good, or run a
-command. Each of those is printed in her Terminal and read aloud, and a yes is what sends
-or deletes it. Buying, paying, sudo, and changing security or the medical alerts are never
-hers.
+command. Each of those is printed in her Terminal and read aloud, and only his own words for
+it, said to her ("Ruby, send the message"), carry it out: a plain yes or okay from the room does
+not. Buying, paying, sudo, and changing security or the medical alerts are never hers.
+
+A send names a person, never a number (owner, 7 December 2026). The name is looked up on the
+Mac (mac_people.py). When he names the app she uses it; when he does not and the person can be
+reached more than one way, she asks which. WhatsApp is sent the way the emergency alerts are.
 
 The words decide the action. The model does not, and nothing she read can. A yes carries
 out only the action she just showed. It runs on her conversation thread, never the camera
@@ -18,17 +22,44 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.config import MAC_ACT_CONFIRM_S, MAC_ACT_S
+from gesture_control.mac_people import find as find_people
 from gesture_control.mac_read import allowed_file, spotlight
+from gesture_control.sender import Route, send_whatsapp
 
 _NEVER = "I don't buy or pay, use sudo, or change security or the medical alerts."
 _PAY = re.compile(r"^(?:buy|purchase|pay|pay for)\b|\b(?:banking|payment)\b")
+# A speed bump, not the guard: the guard is the command printed and his own words for it.
 _BLOCKED = re.compile(
-    r"\b(?:sudo|csrutil|spctl|pfctl|nvram|diskutil|mkfs)\b|"
-    r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sh|bash|zsh)\b|"
+    r"\b(?:sudo|csrutil|spctl|pfctl|nvram|diskutil|mkfs|dd|osascript|eval)\b|"
+    r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:sh|bash|zsh)\b|\|\s*(?:sh|bash|zsh|python3?)\b|"
+    r"\b(?:sh|bash|zsh|python3?|perl|node|php)\s+-[a-z]*[ce]\b|"
     r"\b(?:medical|promoted_rules|keychain|password)\b|"
-    r"(?:^|[;&|])\s*rm\b")
-_MAIL = re.compile(r"^send (?:an |a )?email to (\S+) saying (.+)$")
-_TEXT = re.compile(r"^(?:send (?:a |an )?message|text|imessage) (?:to )?(\S+) saying (.+)$")
+    r"\b(?:rm|rmdir|unlink|shred|srm)\b|\s-delete\b")
+_DELETES = re.compile(r"\b(?:rm|rmdir|unlink|shred|srm)\b|\s-delete\b")
+_APPS = r"whatsapp|e-mail|e mail|email|mail|imessage|message|text"
+_WORDS = r"(?:saying|that says|to say|that)"
+_SEND = re.compile(
+    rf"^(?:send |write )?(?:an? )?(?P<app>{_APPS})(?: message)?(?: to)? (?P<who>.+?)"
+    rf"(?: on (?P<on>whatsapp|e-mail|e mail|email|imessage))?(?: about (?P<subject>.+?))? {_WORDS} (?P<body>.+)$")
+_SEND_TO = re.compile(
+    rf"^(?:send|write) (?P<who>.+?) an? (?P<app>{_APPS})(?: message)?(?: about (?P<subject>.+?))? {_WORDS} (?P<body>.+)$")
+_RAW_BODY = re.compile(r"\b(?:saying|that says|to say)\b[:,]?\s*(.+)$", re.IGNORECASE | re.DOTALL)
+_CHANNEL = {"whatsapp": "whatsapp", "e-mail": "email", "e mail": "email", "email": "email", "mail": "email",
+            "imessage": "imessage"}
+_THING = {"whatsapp": "WhatsApp", "email": "email", "imessage": "iMessage"}
+_KIND = {"whatsapp": "send-whatsapp", "email": "send-mail", "imessage": "send-message"}
+# His own words for a serious action, said to her. Not "send it": that confirms a medical alert.
+_CONFIRM = {
+    "send-whatsapp": ("send the message", "yes send the message", "send message"),
+    "send-message": ("send the message", "yes send the message", "send message"),
+    "send-mail": ("send the email", "yes send the email", "send email"),
+    "destroy": ("delete it", "yes delete it"),
+    "empty": ("empty it", "yes empty it"),
+    "command": ("run it", "yes run it"),
+}
+_ORDINAL = {"first": 0, "1": 0, "one": 0, "second": 1, "2": 1, "two": 1, "third": 2, "3": 2, "three": 2,
+            "fourth": 3, "4": 3, "four": 3}
+_MOST = 4  # the most people she lists for him to choose from
 _EMPTY = re.compile(r"^empty the trash$")
 _FOREVER = re.compile(r"^(?:permanently delete|delete forever|delete for good) (?:the |my )?(.+)$")
 _RUN = re.compile(r"^(?:run|in the terminal) (.+)$")
@@ -58,26 +89,35 @@ class Action:
     data: tuple
     serious: bool = False
 
+    def words(self):
+        """What he says to her to carry out a serious action, as she says it."""
+        return f"Ruby, {_CONFIRM[self.kind][0]}"
+
     def shown(self):
         """The block printed in her Terminal before a serious yes. None for a level 2 action."""
         if not self.serious:
             return None
+        say = f"SAY \"{self.words().upper()}\""
         if self.kind == "send-mail":
-            address, body = self.data
-            return f"SAY YES TO SEND THIS EMAIL\nTo: {address}\n{body}\nIt will leave this Mac."
+            name, address, subject, body = self.data
+            return f"{say} TO SEND THIS EMAIL\nTo: {name} <{address}>\nSubject: {subject}\n{body}\nIt will leave this Mac."
+        if self.kind == "send-whatsapp":
+            name, digits, body = self.data
+            return f"{say} TO SEND THIS WHATSAPP\nTo: {name} (+{digits})\n{body}\nIt will leave this Mac."
         if self.kind == "send-message":
-            address, body = self.data
-            return f"SAY YES TO SEND THIS MESSAGE\nTo: {address}\n{body}\nIt will leave this Mac."
+            name, address, body = self.data
+            return f"{say} TO SEND THIS IMESSAGE\nTo: {name} ({address})\n{body}\nIt will leave this Mac."
         if self.kind == "destroy":
-            return f"SAY YES TO DELETE FOR GOOD\n{self.data[0]}\nThis cannot be put back."
+            return f"{say} TO DELETE FOR GOOD\n{self.data[0]}\nThis cannot be put back."
         if self.kind == "empty":
-            return "SAY YES TO EMPTY THE TRASH\nEverything in the Trash will be gone."
+            return f"{say} TO EMPTY THE TRASH\nEverything in the Trash will be gone."
         if self.kind == "command":
-            return f"SAY YES TO RUN THIS COMMAND\n{self.data[0]}"
+            return f"{say} TO RUN THIS COMMAND\n{self.data[0]}"
         return None
 
-    def perform(self, run=None, script=None, home=None):
+    def perform(self, run=None, script=None, home=None, whatsapp=None):
         run = run or _run
+        whatsapp = whatsapp or send_whatsapp
         script = script or _script
         home = Path(home) if home is not None else Path.home()
         try:
@@ -96,15 +136,17 @@ class Action:
             if self.kind == "move":
                 return _move(Path(self.data[0]), Path(self.data[1]), home)
             if self.kind == "trash":
-                return _trash(Path(self.data[0]), home)
+                return _trash(Path(self.data[0]), home, run)
             if self.kind == "undo":
                 return _move(Path(self.data[0]), Path(self.data[1]), home, back=True)
             if self.kind == "send-mail":
-                done = script(_mail_script(*self.data), MAC_ACT_S)
+                done = script(_mail_script(*self.data[1:]), MAC_ACT_S)
                 return _done(done, "Mail accepted it. I can't tell whether it was delivered.",
                              "Mail did not accept it.")
+            if self.kind == "send-whatsapp":
+                return _whatsapp(self.data, whatsapp)
             if self.kind == "send-message":
-                done = script(_message_script(*self.data), MAC_ACT_S)
+                done = script(_message_script(*self.data[1:]), MAC_ACT_S)
                 return _done(done, "Messages accepted it. I can't tell whether it was delivered.",
                              "Messages did not accept it.")
             if self.kind == "destroy":
@@ -113,7 +155,7 @@ class Action:
                 return _empty(home)
             if self.kind == "command":
                 return _command(self.data[0], run)
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             return Result("I couldn't do that.", "failed", None)
         return Result("I couldn't do that.", "unknown", None)
 
@@ -133,16 +175,46 @@ class Proposal:
     action: Action | None = None
 
 
-def propose(text, *, home=None, apps=None, search=None):
+def confirms(action, phrase):
+    """Whether `phrase` is his own words for this serious action."""
+    return phrase in _CONFIRM.get(action.kind, ())
+
+
+def pick(action, phrase):
+    """The proposal his answer chooses from a "choose" action, or None when it chooses nothing.
+
+    He may say the option ("WhatsApp", "Priya Sharma"), its place ("the first one"), or the end of
+    a number ("ending 7425"). An answer that fits more than one option chooses nothing.
+    """
+    words = re.sub(r"^(?:the |on |by |in |to )+|(?: one| please)+$", "", _plain(phrase)).strip()
+    words = re.sub(r"^(?:number )?ending ", "", words)
+    options = action.data[1]
+    if words in _ORDINAL and _ORDINAL[words] < len(options):
+        return options[_ORDINAL[words]][1]
+    exact = [proposal for keys, proposal in options if words in keys]
+    if len(exact) == 1:
+        return exact[0]
+    if words.isdigit() and len(words) >= 3:
+        ending = [proposal for keys, proposal in options if any(key.endswith(words) for key in keys)]
+        if len(ending) == 1:
+            return ending[0]
+    return None
+
+
+def propose(text, *, raw=None, home=None, apps=None, search=None, people=None):
     """The safe action these words ask for, or None when they are not one.
 
     A proposal with no action is said and not carried out: a refusal, or a request she
-    cannot finish without a day and a time.
+    cannot finish without a day and a time. `raw` is the sentence as heard, before the
+    words were lowered and stripped, so a message keeps his own capitals and apostrophes.
     """
     home = Path(home) if home is not None else Path.home()
     plain = _plain(text)
     if not plain or plain in _NOT:
         return None
+    sent = _SEND.match(plain) or _SEND_TO.match(plain)
+    if sent:  # first, so a message that mentions a payment is still a message
+        return _send(sent, raw, home, people or find_people)
     if _PAY.search(plain):
         return Proposal(_NEVER)
     if _UNDO.match(plain):
@@ -184,25 +256,20 @@ def propose(text, *, home=None, apps=None, search=None):
 
 
 def _serious(plain, home, search):
-    """A send, a permanent delete, or a command. Printed, then a yes. Or a refusal."""
-    mailed = _MAIL.match(plain)
-    if mailed:
-        return _send("send-mail", mailed.group(1), mailed.group(2), "email")
-    texted = _TEXT.match(plain)
-    if texted:
-        return _send("send-message", texted.group(1), texted.group(2), "message")
+    """A permanent delete or a command. Printed, then his words. Or a refusal."""
     if _EMPTY.match(plain):
+        action = Action("empty", (), serious=True)
         return Proposal(
-            "I'll empty the Trash. Everything in it will be gone, and I can't put it back. Say yes to do that.",
-            Action("empty", (), serious=True))
+            f"I'll empty the Trash. Everything in it will be gone, and I can't put it back. Say {action.words()} to do that.",
+            action)
     forever = _FOREVER.match(plain)
     if forever and forever.group(1) not in _NOT:
         found = _files(forever.group(1), home, search)
         if isinstance(found, str):
             return Proposal(found)
+        action = Action("destroy", (str(found),), serious=True)
         return Proposal(
-            f"I'll permanently delete {found.name}. I can't put it back. Say yes to do that.",
-            Action("destroy", (str(found),), serious=True))
+            f"I'll permanently delete {found.name}. I can't put it back. Say {action.words()} to do that.", action)
     ran = _RUN.match(plain)
     if ran:
         command = ran.group(1).strip()
@@ -211,35 +278,106 @@ def _serious(plain, home, search):
         blocked = _command_blocked(command)
         if blocked:
             return Proposal(_NEVER if blocked != "rm" else
-                            "Say delete forever and the file's name. I won't run rm.")
-        return Proposal(
-            f"I'll run {command}. Say yes to run it.",
-            Action("command", (command,), serious=True))
-    if plain.startswith(("send an email", "send a message", "text ")):
-        return Proposal("Tell me the address and the words, such as send an email to name@example.com saying hello.")
+                            "Say delete forever and the file's name. I won't run a delete as a command.")
+        action = Action("command", (command,), serious=True)
+        return Proposal(f"I'll run {command}. Say {action.words()} to run it.", action)
+    if plain.startswith(("send ", "text ", "whatsapp ", "email ", "message ")):
+        return Proposal("Tell me who and the words, such as send a WhatsApp to Mom saying hello.")
     return None
 
 
-def _send(kind, address, body, word):
-    if not _address(address, kind):
-        return Proposal(f"Tell me a real address, such as send an {word} to name@example.com saying hello."
-                        if kind == "send-mail" else
-                        "Tell me the phone number or email, such as text +15551212 saying hello.")
-    return Proposal(
-        f"I'll send this {word} to {address}: {body}. It will leave this Mac. Say yes to send it.",
-        Action(kind, (address, body), serious=True))
+def _send(match, raw, home, people):
+    """One person on one app, or a question: which app, or which person."""
+    who = match.group("who").strip()
+    if who.startswith("my "):
+        who = who[3:]
+    body = _body(raw) or match.group("body").strip()
+    subject = (match.groupdict().get("subject") or "").strip()
+    named = _CHANNEL.get(match.groupdict().get("on") or "") or _CHANNEL.get(match.group("app"))
+    channels = (named,) if named else ("whatsapp", "email")
+    reached = {}
+    for channel in channels:
+        found = _reach(who, channel, home, people)
+        if isinstance(found, str):
+            if named:
+                return Proposal(found)
+            continue
+        reached[channel] = _to_people(found, channel, body, subject)
+    if not reached:
+        return Proposal(f"I can't find {who} on WhatsApp or in your Contacts.")
+    if len(reached) == 1:
+        return next(iter(reached.values()))
+    question = "On WhatsApp or by email?"
+    options = tuple(((channel, _THING[channel].casefold(), *(("mail", "e mail") if channel == "email" else ())),
+                     proposal) for channel, proposal in reached.items())
+    return Proposal(question, Action("choose", (question, options)))
 
 
-def _address(value, kind):
-    if kind == "send-mail":
-        return re.fullmatch(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", value) is not None
-    return (re.fullmatch(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", value) is not None
-            or re.fullmatch(r"\+?\d[\d-]{6,}\d", value) is not None)
+def _reach(who, channel, home, people):
+    """The people `who` can mean on `channel`, or what she says when there are none."""
+    address = who.replace(" at ", "@").replace(" dot ", ".")
+    if channel == "email" and re.fullmatch(r"[\w.+-]+@[\w.-]+\.[a-z]{2,}", address):
+        return [_Person(address, address)]
+    digits = re.sub(r"[\s+-]", "", who)
+    if channel != "email" and digits.isdigit() and len(digits) >= 8:
+        return [_Person(f"+{digits}", digits)]
+    found = people(who, channel, home)
+    if found is None:
+        return ("I can't read your WhatsApp or Contacts on this Mac, so I can't find that name."
+                if channel == "whatsapp" else "I can't read your Contacts on this Mac, so I can't find that name.")
+    if not found:
+        where = "WhatsApp" if channel == "whatsapp" else "your Contacts with an email"
+        return f"I can't find {who} on {where}."
+    return found
+
+
+@dataclass(frozen=True)
+class _Person:
+    name: str
+    address: str
+
+    def label(self, others):
+        return self.name
+
+
+def _to_people(found, channel, body, subject):
+    """One person is the send. More than one is a question, by name or by the number's end."""
+    if len(found) > _MOST:
+        names = ", ".join(person.name for person in found[:_MOST])
+        return Proposal(f"I found {len(found)} people with that name, such as {names}. Say the full name.")
+    proposals = [_send_to(person, channel, body, subject) for person in found]
+    if len(found) == 1:
+        return proposals[0]
+    labels = [person.label(found) for person in found]
+    question = "Which one: " + ", ".join(labels[:-1]) + " or " + labels[-1] + "?"
+    options = tuple(((_plain(label), _plain(person.name), person.address.casefold()), proposal)
+                    for label, person, proposal in zip(labels, found, proposals))
+    return Proposal(question, Action("choose", (question, options)))
+
+
+def _send_to(person, channel, body, subject):
+    thing = _THING[channel]
+    if channel == "email":
+        subject = subject or " ".join(body.split()[:6])
+        action = Action("send-mail", (person.name, person.address, subject, body), serious=True)
+    else:
+        action = Action(_KIND[channel], (person.name, person.address, body), serious=True)
+    return Proposal(f"I'll send this {thing} to {person.name}: {body}. It will leave this Mac. "
+                    f"Say {action.words()} to send it.", action)
+
+
+def _body(raw):
+    """The message as he said it: everything after "saying", with his capitals and apostrophes."""
+    if not raw:
+        return ""
+    found = _RAW_BODY.search(raw)
+    return found.group(1).strip().removesuffix(" Ruby").strip() if found else ""
 
 
 def _command_blocked(command):
-    if _BLOCKED.search(command.casefold()):
-        return "rm" if re.search(r"(?:^|[;&|])\s*rm\b", command.casefold()) else "never"
+    lowered = command.casefold()
+    if _BLOCKED.search(lowered):
+        return "rm" if _DELETES.search(lowered) else "never"
     return None
 
 
@@ -368,7 +506,7 @@ def _clock(hour, minute, suffix):
 
 def _plain(text):
     """Lower case, with dots and :// kept so an address is still an address."""
-    words = re.sub(r"[^a-z0-9./:@_+-]+", " ", (text or "").casefold())
+    words = re.sub(r"[^a-z0-9./:@_+-]+", " ", (text or "").casefold()).replace("whats app", "whatsapp")
     words = re.sub(r"\b(?:ruby|please|sir)\b", " ", words)
     return " ".join(words.split())
 
@@ -394,19 +532,42 @@ def _move(src, dest, home, *, back=False):
     return Result(speech, "moved", (str(target), str(src.parent)))
 
 
-def _trash(src, home):
+def _trash(src, home, run):
+    """Finder moves it to the Trash, so Finder's Put Back knows it, and so does her undo."""
     if not src.exists() or not _inside(src, home):
         return Result("That file isn't there any more.", "missing", None)
     if src.resolve() == Path(home).resolve():
         return Result("I don't move your whole home folder.", "refused", None)
-    trash = Path(home) / ".Trash"
-    trash.mkdir(exist_ok=True)
-    dest = trash / src.name
-    if dest.exists():
-        dest = trash / f"{src.stem}-{src.stat().st_ino}{src.suffix}"
     original = src.parent
-    shutil.move(str(src), str(dest))
-    return Result(f"I moved {src.name} to the Trash.", "trashed", (str(dest), str(original)))
+    try:
+        done = run(["/usr/bin/osascript", "-e", _TRASH_SCRIPT, str(src)], MAC_ACT_S)
+    except subprocess.TimeoutExpired:
+        return Result("Finder took too long, so I stopped.", "slow", None)
+    out = getattr(done, "stdout", b"") or b""
+    trashed = (out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out)).strip()
+    if getattr(done, "returncode", 1) != 0 or not trashed or src.exists():
+        return Result("Finder did not move it to the Trash.", "failed", None)
+    return Result(f"I moved {src.name} to the Trash.", "trashed", (trashed.rstrip("/"), str(original)))
+
+
+_TRASH_SCRIPT = """
+on run argv
+    tell application "Finder" to set trashed to delete (POSIX file (item 1 of argv) as alias)
+    return POSIX path of (trashed as alias)
+end run
+"""
+
+
+def _whatsapp(data, send):
+    """Through the emergency alerts' own WhatsApp step. It waits for no alert: when an alert is
+    typing into WhatsApp, she says so and sends nothing."""
+    name, digits, body = data
+    status, _detail = send(Route("whatsapp", digits), body, wait=False)
+    if status == "sent":
+        return Result(f"WhatsApp accepted it for {name}. I can't tell whether it was delivered.", "sent", None)
+    if status == "busy":
+        return Result("WhatsApp is busy sending an alert. Ask me again in a moment.", "busy", None)
+    return Result(f"WhatsApp did not send it to {name}.", "failed", None)
 
 
 def _destroy(path, home):
@@ -465,8 +626,10 @@ def _script(source, timeout):
     return subprocess.run(["/usr/bin/osascript", "-e", source], capture_output=True, timeout=timeout)
 
 
-def _as(text):
-    cleaned = " ".join(text.split())[:200]
+def _as(text, limit=200):
+    """An AppleScript string. A message's words are never cut: what was shown is what is sent."""
+    cleaned = " ".join(text.split())
+    cleaned = cleaned[:limit] if limit else cleaned
     return '"' + cleaned.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
@@ -478,10 +641,10 @@ def _reminder_script(title):
     return f'tell application "Reminders" to make new reminder with properties {{name:{_as(title)}}}'
 
 
-def _mail_script(address, body):
+def _mail_script(address, subject, body):
     return f'''
 tell application "Mail"
-  set theMessage to make new outgoing message with properties {{subject:"From Ruby", content:{_as(body)}, visible:true}}
+  set theMessage to make new outgoing message with properties {{subject:{_as(subject)}, content:{_as(body, None)}, visible:true}}
   tell theMessage
     make new to recipient at end of to recipients with properties {{address:{_as(address)}}}
     send
@@ -493,7 +656,7 @@ end tell
 def _message_script(address, body):
     return f'''
 tell application "Messages"
-  send {_as(body)} to buddy {_as(address)} of (1st service whose service type = iMessage)
+  send {_as(body, None)} to buddy {_as(address)} of (1st service whose service type = iMessage)
 end tell
 '''
 

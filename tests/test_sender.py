@@ -7,6 +7,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 from gesture_control.sender import (
@@ -262,6 +263,28 @@ class Routes(unittest.TestCase):
         status, detail = send_sms(Route("sms", "9198000"), "hello")
         self.assertEqual(status, "unavailable")
         self.assertIn("Android", detail)
+
+
+class WhatsAppTurn(unittest.TestCase):
+    def test_ruby_does_not_wait_while_an_alert_types(self):
+        from gesture_control.sender import whatsapp_turn
+        with tempfile.TemporaryDirectory() as folder:
+            lock = Path(folder) / "lock"
+            with whatsapp_turn(True, lock) as alert:
+                self.assertTrue(alert)
+                with open(lock, "a") as other:  # a second process's handle on the same file
+                    import fcntl
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with whatsapp_turn(False, lock) as ruby_turn:
+                self.assertTrue(ruby_turn)
+
+    def test_busy_whatsapp_sends_nothing(self):
+        with mock.patch("gesture_control.sender.whatsapp_turn") as turn, \
+                mock.patch("gesture_control.sender._send_whatsapp", side_effect=AssertionError("typed")):
+            turn.return_value.__enter__.return_value = False
+            status, _ = send_whatsapp(Route("whatsapp", "9198"), "hi", wait=False)
+        self.assertEqual(status, "busy")
 
 
 if __name__ == "__main__":

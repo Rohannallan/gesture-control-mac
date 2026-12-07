@@ -24,6 +24,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -129,21 +130,19 @@ class Read:
             return Found("I couldn't read that. I didn't send anything.", None, None, "failed")
 
     def _gather(self, stop, run, process, home, search, clock):
+        """Every source at once, so the wait is the slowest source, not all of them added up.
+        Each source is still cut at MAC_READ_S, and the answer keeps the order he asked in."""
         start = clock()
         deadline = start + MAC_READ_TOTAL_S
-        pieces = []
-        for source in self.sources:
-            if stop():
-                return Found(None, None, None, "stopped")
-            label = self.app if source == "app" else _LABEL[source]
-            left = deadline - clock()
-            if left < 0.05:
-                pieces.append(_piece(label, clock(), clock, reason=f"{label} ran out of time.", tag="out of time"))
-                continue
-            piece = self._one(source, label, stop, run, process, home, search, clock, deadline)
-            if piece is None:
-                return Found(None, None, None, "stopped")
-            pieces.append(piece)
+        labels = [self.app if source == "app" else _LABEL[source] for source in self.sources]
+        if stop():
+            return Found(None, None, None, "stopped")
+        with ThreadPoolExecutor(max_workers=max(1, len(self.sources)), thread_name_prefix="ruby-mac-read") as pool:
+            futures = [pool.submit(self._one, source, label, stop, run, process, home, search, clock, deadline)
+                       for source, label in zip(self.sources, labels)]
+            pieces = [future.result() for future in futures]
+        if any(piece is None for piece in pieces) or stop():
+            return Found(None, None, None, "stopped")
         return _finish(self.question, pieces, int((clock() - start) * 1000))
 
     def _one(self, source, label, stop, run, process, home, search, clock, deadline):

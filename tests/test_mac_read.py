@@ -71,24 +71,25 @@ class WhatHeAsked(unittest.TestCase):
         self.assertIn("I don't open apps yet.", found.speech)
         self.assertIn("I didn't send anything.", found.speech)
 
-    def test_a_question_stops_when_the_time_is_used(self):
-        clock = Clock()
+    def test_sources_are_read_at_once_and_each_is_cut(self):
+        # Changed 7 December 2026: the sources are read in parallel, so all three are asked, each
+        # within MAC_READ_S, and the wait is the slowest one rather than their sum.
         calls = []
+        both = threading.Barrier(3, timeout=2)
 
         def run(script, timeout, stop):
             calls.append(timeout)
-            clock.now += timeout
+            both.wait()  # passes only when all three are being read at the same time
             return Script(slow=True)
 
         reading = Read("I'll read your Mail, your calendar and your Notes.",
                        ("mail", "calendar", "notes"), question="check them")
-        found = reading.collect(lambda: False, run=run, process=lambda name: name, clock=clock,
-                                home=Path("/tmp"))
-        self.assertEqual(len(calls), 2)
-        self.assertLessEqual(sum(calls), MAC_READ_TOTAL_S)
+        found = reading.collect(lambda: False, run=run, process=lambda name: name, home=Path("/tmp"))
+        self.assertEqual(len(calls), 3)
         self.assertLessEqual(max(calls), MAC_READ_S)
+        self.assertLessEqual(max(calls), MAC_READ_TOTAL_S)
         self.assertIsNone(found.prompt)
-        self.assertIn("out of time", found.report)
+        self.assertLess(found.report.index("Mail"), found.report.index("Calendar"))
 
     def test_whatsapp_from_one_person_does_not_include_another(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -16,10 +16,13 @@ The work runs off the camera thread. `submit` returns at once. `take_report` is 
 hears who received the note.
 """
 
+import contextlib
+import fcntl
 import json
 import queue
 import smtplib
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -28,6 +31,9 @@ from email.message import EmailMessage
 from pathlib import Path
 
 WHATSAPP_SEND_WAIT_S = 2.5
+# One WhatsApp window, typed into by two processes: the medical layer's alerts and Ruby's sends.
+# Whoever holds this file types. An alert waits for it; Ruby does not wait, she says WhatsApp is busy.
+WHATSAPP_LOCK = Path(tempfile.gettempdir()) / "gesture-control-whatsapp.lock"
 MAIL_CONFIG = Path(__file__).resolve().parent / "sender_mail.json"
 
 # Named so a job can carry them, and refused so the lab cannot place them by accident.
@@ -402,12 +408,38 @@ class SimulatedSender:
 Sender = SenderAgent
 
 
-def send_whatsapp(route, message):
+@contextlib.contextmanager
+def whatsapp_turn(wait, path=None):
+    """True while this process may type into WhatsApp. With wait False, False at once when busy."""
+    with open(path or WHATSAPP_LOCK, "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def send_whatsapp(route, message, wait=True):
     """Open that person's chat with the note filled in, then send it.
 
     Return is pressed only after WhatsApp was asked to open this number. A failed open
-    must not press Return into whichever chat is already on screen.
+    must not press Return into whichever chat is already on screen. ("busy", ...) only with
+    wait False, when another process is typing into WhatsApp.
     """
+    try:
+        with whatsapp_turn(wait) as mine:
+            if not mine:
+                return "busy", "WhatsApp is busy with another send."
+            return _send_whatsapp(route, message)
+    except OSError:
+        return "failed", "WhatsApp did not open."
+
+
+def _send_whatsapp(route, message):
     url = f"whatsapp://send?phone={route.address}&text={urllib.parse.quote(message)}"
     try:
         opened = subprocess.run(["/usr/bin/open", "-a", "WhatsApp", url], check=False, timeout=15)
@@ -555,10 +587,12 @@ def send_whatsapp_group(route, message):
     Command-F searches inside the open conversation, so the chat row itself is clicked.
     """
     try:
-        sent = subprocess.run(
-            ["/usr/bin/osascript", "-e", _GROUP_SCRIPT, "--", route.address, route.search or route.address, message],
-            check=False, timeout=25,
-        )
+        with whatsapp_turn(True):
+            sent = subprocess.run(
+                ["/usr/bin/osascript", "-e", _GROUP_SCRIPT, "--", route.address, route.search or route.address,
+                 message],
+                check=False, timeout=25,
+            )
     except (OSError, subprocess.TimeoutExpired):
         return "failed", "The group chat was not sent."
     if sent.returncode != 0:

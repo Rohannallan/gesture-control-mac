@@ -62,3 +62,35 @@ killed at the limit above, and she says it took too long and sends nothing.
 
 Opening an app, sending a message, deleting, running a command, passwords, banking, and anything
 she read being treated as an instruction.
+
+## Sending by name, and his own words for a serious action (7 December 2026)
+
+Owner, 7 December 2026: he says a name, never a number or a whole address. When he names the app
+she uses it and does not ask again. When he does not, and the person can be reached more than one
+way, she asks "On WhatsApp or by email?". WhatsApp is the main app; iMessage is used only when he
+says it.
+
+- **The name** is looked up on the Mac, read-only, in his WhatsApp chats (a chat with a person
+  carries the number) and his Contacts (a phone with its country code, an email, a nickname)
+  (`gesture_control/mac_people.py`). An exact name wins over a first name. Two people, or two
+  numbers, are a question ("Which one: Priya Sharma or Priya Rao?"); he answers with the name,
+  "the second one", or the number's last digits. A number found inside a message is never a
+  recipient. Measured on this Mac: 2 to 42 ms a name.
+- **The words** of the message are taken from the sentence as heard, so his capitals and
+  apostrophes stay. Nothing is cut: what is printed is what is sent. An email takes "about ..." as
+  its subject, otherwise its first six words.
+- **WhatsApp** is sent with the emergency alerts' own step (`sender.send_whatsapp`). The two
+  processes share one lock on WhatsApp. An alert waits for it; Ruby does not, and says WhatsApp is
+  busy.
+- **His own words, to her.** A send, a permanent delete, emptying the Trash or a command is done
+  only by "Ruby, send the message", "Ruby, send the email", "Ruby, delete it", "Ruby, empty it"
+  or "Ruby, run it", within the 15 s. A plain yes, okay or sure, or those words from the room
+  without her name, keep the offer and she says what to say. "Send it" stays the medical alert's.
+- **The Trash** is Finder's, so Finder's Put Back works, and so does "Ruby, put it back".
+- **Several sources** ("what did Mom say?") are read at the same time, each still cut at 4 s.
+- **Commands**: the block list also refuses a delete anywhere in the command, an inline script
+  (`python -c`, `osascript`) and `dd`. It is a speed bump; the guard is the printed command and
+  his words.
+
+Not yet: a WhatsApp group by name (the alerts can already send to one), and knowing that the
+voice is his (voice recognition is not built).

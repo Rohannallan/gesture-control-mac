@@ -24,7 +24,7 @@ from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as add
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.views import place, place_words, views, where_words
-from gesture_control.mac_act import Action, confirm_until, propose as mac_propose
+from gesture_control.mac_act import Action, confirm_until, confirms as mac_confirms, pick as mac_pick, propose as mac_propose
 from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
@@ -1599,12 +1599,14 @@ class RubyListener:
             _ignored("not said to Ruby")
             return None
         # Not said to her: a word or two is room noise unless it answers her question.
-        if (not directed and len(phrase.split()) < 3
+        offer = self._mac_offer
+        choosing = (offer is not None and offer[0].kind == "choose" and now < offer[1]
+                    and mac_pick(offer[0], phrase) is not None)
+        if (not directed and len(phrase.split()) < 3 and not choosing
                 and phrase not in _CONFIRM_WORDS and phrase not in _CANCEL_WORDS):
             _ignored("too short without her name")
             return None
         pending = self._pending
-        offer = self._mac_offer
         self._cancel_turn()
         self._mac_offer = None
         self._turn_text = text
@@ -1612,6 +1614,8 @@ class RubyListener:
         if phrase in _CANCEL_WORDS:
             if pending is not None or offer is not None:
                 self._queue_speech(SpokenReply("Okay.", self._turn, True))
+            return None
+        if offer is not None and self._answer_mac(offer, phrase, directed, now):
             return None
         if phrase in _CONFIRM_WORDS:
             if offer is not None and now < offer[1]:
@@ -1656,7 +1660,7 @@ class RubyListener:
                 return command
         if (directed or now < self._conversation_until) and not quoted and not (
                 _NEGATION.search(phrase) or _MENTION.search(phrase)):
-            asked = mac_propose(phrase)
+            asked = mac_propose(phrase, raw=text)
             if asked is not None:
                 self._offer_mac(asked, now)
                 return None
@@ -1765,6 +1769,40 @@ class RubyListener:
             print("\n" + shown + "\n", flush=True)
         self._mac_offer = (asked.action, confirm_until(now))
         self._queue_speech(SpokenReply(asked.speech, self._turn, True))
+
+    def _answer_mac(self, offer, phrase, directed, now):
+        """His answer to her question about a Mac action. True when it was one.
+
+        A "choose" question takes the app or the person, and asks the next thing. A serious action
+        is carried out only by his own words for it, said to her: "Ruby, send the message". A plain
+        yes, or those words from the room without her name, keep the offer and say what to say.
+        """
+        action, expires = offer
+        if now >= expires:
+            if phrase in _CONFIRM_WORDS or (action.serious and mac_confirms(action, phrase)):
+                self._queue_speech(SpokenReply("That offer expired. Ask me again.", self._turn, True))
+                return True
+            return False
+        if action.kind == "choose":
+            chosen = mac_pick(action, phrase)
+            if chosen is not None:
+                self._offer_mac(chosen, now)
+                return True
+            if phrase in _CONFIRM_WORDS:
+                self._mac_offer = offer
+                self._queue_speech(SpokenReply(action.data[0], self._turn, True))
+                return True
+            return False
+        if not action.serious:
+            return False
+        if mac_confirms(action, phrase) and directed:
+            self._carry_out(action, self._turn)
+            return True
+        if mac_confirms(action, phrase) or phrase in _CONFIRM_WORDS:
+            self._mac_offer = offer
+            self._queue_speech(SpokenReply(f"For this one, say {action.words()}.", self._turn, True))
+            return True
+        return False
 
     def _carry_out(self, action, turn):
         """Run a yes on her conversation thread's side, so the camera loop never waits."""
