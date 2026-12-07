@@ -19,6 +19,7 @@ from gesture_control.cameras import missing_words, other, remember, remembered, 
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.capture import present as cameras_present
 from gesture_control.heat import report as heat_report
+from gesture_control.identity_ask import BODY, CHECK, FACE, ask as identity_ask
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as addressed_in, asked_language
 from gesture_control.layers import label_request, layer_request
@@ -95,6 +96,10 @@ class Command(Enum):
     # 6 December 2026). One camera by default.
     BODY_BOTH = "track my body on both cameras"
     BODY_ONE = "track my body on one camera"
+    # The guided body scan (body_scan.py; docs/identity/PLAN.md, I2). The person's name, if one was
+    # said, is the argument; the speaker otherwise.
+    BODY_SCAN = "do a body scan"
+    BODY_SCAN_OFF = "stop the body scan"
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
     HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
@@ -332,6 +337,9 @@ def _phrases():
                     ("both cameras for body tracking", "one camera for body tracking"),
                     ("track the body on both cameras", "stop tracking my body on both cameras")):
         phrases[on], phrases[off] = Command.BODY_BOTH, Command.BODY_ONE
+    for phrase in ("stop the body scan", "stop the scan", "cancel the body scan", "cancel the scan",
+                   "end the body scan", "stop scanning"):
+        phrases[phrase] = Command.BODY_SCAN_OFF
     for phrase in ("watch the other room", "watch both rooms", "watch the rooms", "turn on rooms", "rooms on",
                    "start watching the other room", "watch grandmother s room", "watch my grandmother s room",
                    "watch grandma s room", "watch my grandma s room", "watch her room"):
@@ -372,7 +380,8 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
             Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
-            Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE, Command.BODY_BOTH, Command.BODY_ONE}
+            Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE, Command.BODY_BOTH, Command.BODY_ONE,
+            Command.BODY_SCAN, Command.BODY_SCAN_OFF}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -441,7 +450,8 @@ _LESSON_WINDOW_S = 45.0
 _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
-                Command.SEE, Command.TEACH_THING, Command.CALIBRATE, Command.BODY_BOTH, Command.BODY_ONE}
+                Command.SEE, Command.TEACH_THING, Command.CALIBRATE, Command.BODY_BOTH, Command.BODY_ONE,
+                Command.BODY_SCAN, Command.BODY_SCAN_OFF}
 # Where the cameras are is kept in a file: told and asked with nothing running too.
 _PLACE_ACTIONS = {Command.CAMERA_PLACE, Command.CAMERA_WHERE}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
@@ -1680,6 +1690,8 @@ class RubyListener:
                 return None
             if (name := face_name(phrase)) is not None:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
+            if (asked := identity_ask(phrase)) is not None:  # "do a facial recognition", "scan her body"
+                return self._identity_request(asked, now)
             if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
                 return CommandRequest(asked[0], self._turn, argument=asked[1])
             if (where := camera_place(phrase)) is not None:
@@ -1865,6 +1877,22 @@ class RubyListener:
         self._voice_check = voice_check(voice[0], voice[1], self._voice_prints)
         print(self._voice_check.line(), flush=True)
         return False
+
+    def _identity_request(self, asked, now):
+        """A request to learn or check a person, in any words: a CommandRequest for the camera, or
+        None when Ruby answers it here."""
+        if asked.other:  # "scan her body": whose, first
+            self._queue_speech(SpokenReply("What's their name? Say it with the request, such as: "
+                                           "scan Nani's body.", self._turn, True))
+            return None
+        if asked.signal == FACE:
+            if asked.kind == CHECK:
+                return CommandRequest(Command.WHO, self._turn)
+            return CommandRequest(Command.ENROL, self._turn, argument=asked.name)
+        if asked.signal == BODY:
+            return CommandRequest(Command.BODY_SCAN, self._turn, argument=asked.name)
+        self._voice_request("learn" if asked.kind != CHECK else "who", asked.name, now)
+        return None
 
     def _voice_request(self, kind, name, now):
         """Learn, forget, or say whose voice this was. The Keychain is written off this thread."""

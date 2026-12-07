@@ -496,3 +496,15 @@ OBSIDIAN_NOTES = 3
 # The family tree is Family/family.json in that vault (family.py). A turn that names
 # someone attaches that person, cut here so the whole tree is not pasted in.
 FAMILY_CONTEXT_CHARS = 1500
+
+# The guided body scan (body_scan.py; owner, 7 December 2026). First settings, to be set from
+# scans: readings each camera keeps per view, how sure a joint must be to count as seen, how far
+# the elbows must straighten for "arms out", how still the shoulders must be (fraction of the
+# frame a second), how long a step may take, the whole scan's limit, and how often Ruby repeats.
+SCAN_READINGS = 30
+SCAN_VISIBLE = 0.5
+SCAN_ARM_DEG = 150.0
+SCAN_STILL = 0.05
+SCAN_STEP_S = 45.0
+SCAN_TIMEOUT_S = 240.0
+SCAN_SAY_S = 5.0

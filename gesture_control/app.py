@@ -54,6 +54,8 @@ from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, s
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
+from gesture_control.body_scan import BodyScan, closing_words, note_block
+from gesture_control.family import write_body_scan
 from gesture_control.derive import body_signals, side_line
 from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
@@ -700,6 +702,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     camera_active = False
     person = None  # who is in view, from face identity; None when it is off
     asked_who = None  # (request, when) while "who do you see" waits for a fresh look
+    scan = None  # the guided body scan while it runs (body_scan.py)
+    scan_started = (False, False)  # (started the second camera, followed the body on both) for it
+    scan_said = []  # what the scan's saving thread has for Ruby to say
     asked_what = None  # (request, command, when, the look before) while "what am I holding" waits for a fresh look
     # (request, WHO or SEE, [(camera, its look, offered frames by step)]) while "who do you see
     # through the webcam" waits: one look per camera, each with its own tracker.
@@ -956,11 +961,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                   {name: model.latest()[0] for name, model in waiting.items()})
                     continue
             elif command is Command.ENROL:
-                name = (request.argument if request else None) or live_assist.owner
+                # No name said: the person named in view, or the owner while his face is not yet known.
+                # Never the owner's name for a face that is not his ("remember me" from a visitor).
+                owner = live_assist.owner
+                name = (request.argument if request else None) or named_now() or \
+                    (owner if owner and face_identity is not None and not face_identity.knows(owner) else None)
                 if face_identity is None:
                     outcome, text = "blocked", who_reply(None)
                 elif not name:
-                    outcome, text = "blocked", "Tell me your name, sir: say remember my face, my name is, then your name."
+                    outcome, text = "blocked", "Tell me your name with it, such as: remember me, my name is Asha."
                 elif face_identity.knows(name) and face_identity.enrol(name, to_seconds(last_ns or 0)):
                     outcome, text = "applied", (f"I'll add another look of {name} and keep it only on this Mac. "
                                                 "Look at the camera and turn your head slowly left and right.")
@@ -969,6 +978,14 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                                 "Look at the camera and turn your head slowly left and right.")
                 else:
                     outcome, text = "blocked", "I'm already learning a face. Give me a moment."
+            elif command is Command.BODY_SCAN:
+                outcome, text = start_scan((request.argument if request else None) or named_now())
+            elif command is Command.BODY_SCAN_OFF:
+                if scan is None:
+                    outcome, text = "already_set", "No body scan is running."
+                else:
+                    scan.stop()  # ends on the next frame, keeping what was measured
+                    outcome, text = "applied", "Stopping the scan. I'll keep what I measured."
             elif command is Command.FORGET_FACE:
                 name = person.name if person is not None and person.state == "named" else None
                 if face_identity is None:
@@ -1268,6 +1285,95 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         face_check()
         return "applied", both_words(camera_choice, True)
 
+    def start_scan(name):
+        """"Do a body scan": the person, by face, on every camera that can be on. (outcome, what Ruby says)."""
+        nonlocal scan, scan_started, body_both, control_body
+        if body_tracker is None or face_identity is None:
+            return "blocked", "I can't do a body scan: the body and face models aren't installed. See README.md (Setup)."
+        if scan is not None:
+            return "blocked", f"I'm already scanning {scan.name}. Say stop the scan to end it."
+        if not name:
+            return "blocked", ("I don't recognise you yet, so I don't know whose body this is. Say remember me, "
+                               "and your name, first.")
+        if not face_identity.knows(name):
+            return "blocked", (f"I don't know {name}'s face yet. The scan needs the face first: say remember me, "
+                               f"my name is {name}.")
+        started = False
+        if watcher is None and other_room is None and other(camera_choice) in present():
+            started = start_watching()[0] == "applied"
+        two = watcher is not None and other_room is None
+        followed = False
+        if two and not body_both:
+            body_both, followed = True, True
+            if control_body is None:
+                control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control")
+        cameras = [camera_choice, watcher.choice] if two else [body_camera()]
+        cameras.sort(key=lambda choice: (camera_views.get(choice) != FRONT, choice != DEFAULT_CAMERA))
+        scan_started = (started, followed)
+        scan = BodyScan(name, cameras, {choice: spoken(choice) for choice in cameras}, to_seconds(last_ns or 0))
+        text = " ".join(scan.tick(to_seconds(last_ns or 0)))
+        if not two:
+            text += f" Only {spoken(cameras[0])} is on, so I'll measure your front and one side with it."
+        return "applied", text
+
+    def scan_frames(now, body, watched, control):
+        """Give the scan this frame's fresh readings from each camera, with that camera's own face check.
+        `body`: (raw, result, fresh) of body_camera(); `watched`: (fresh, frame) of the watching camera;
+        `control`: (raw, result, frame) of the camera with gesture control."""
+        b_raw, b_result, b_fresh = body
+        if b_fresh:
+            scan.see(body_camera(), now, b_raw, b_result.derived.body if b_result is not None else None, named_now())
+        if not both_bodies():
+            return
+        if body_camera() == camera_choice:
+            o_cam, o_raw, o_der, o_fresh, o_frame = watcher.choice, watch_raw, watch_result, watched[0], watched[1]
+        else:
+            o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, control[0], control[1], True, control[2]
+        if not o_fresh or o_raw is None or o_der is None:
+            return
+        who = other_face()
+        if who is not None and o_frame is not None:
+            who.offer(o_frame, now, o_raw.head is not None and o_raw.head.valid)
+        seen = who.person() if who is not None else None
+        scan.see(o_cam, now, o_raw, o_der.derived.body, seen.name if seen is not None and seen.state == "named"
+                 else None)
+
+    def end_scan():
+        """Put the camera set-up back, keep the scan (Keychain and the Family note, off the camera
+        loop), and have Ruby say what was measured."""
+        nonlocal scan, body_both
+        done, scan = scan, None
+        started, followed = scan_started
+        if followed:
+            body_both = False
+            medical_other.reset()
+        if started:
+            stop_watching()
+        result = done.result
+        names = {choice: spoken(choice) for choice, _ in result.readings} | \
+            {choice: spoken(choice) for choice, _ in result.missing}
+        summary = result.summary()
+
+        def keep():
+            where = []
+            if summary and profiles is not None:
+                try:
+                    profiles.add_scan(result.name, summary)
+                    where.append("kept it on this Mac")
+                except OSError as error:
+                    print(f"Body scan was not saved in the Keychain: {error}", flush=True)
+            if summary:
+                try:
+                    note = write_body_scan(result.name, note_block(result, names, datetime.now().strftime("%d %B %Y")))
+                except OSError as error:
+                    print(f"Body scan was not written to the Family note: {error}", flush=True)
+                    note = None
+                where.append(f"put it in {result.name}'s note in the Family tree" if note is not None
+                             else f"didn't find {result.name} in the Family tree, so there's no note")
+            scan_said.append(closing_words(result, names, ("I've " + " and ".join(where) + ".") if where else ""))
+
+        threading.Thread(target=keep, name="body-scan-save", daemon=True).start()
+
     def stop_watching():
         """Back to one camera. Safe to call when only one is on."""
         nonlocal watcher, watch_raw, watch_result, other_room
@@ -1507,7 +1613,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             head.offer(frame, stamp)  # looked at on its own thread, while the hands are found here
         # In combined mode the watching camera's own thread offers its frames to the body and
         # surroundings models instead (watch_camera.py).
-        body_wanted = vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS
+        body_wanted = vertical is not Vertical.CONTROL or layers.shown() & BODY_LAYERS or scan is not None
         if body_tracker and (watcher is None or other_room is not None) and body_wanted:
             body_tracker.offer(frame, stamp)
         elif both_bodies() and body_wanted:
@@ -1744,6 +1850,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         ruby.reply(who_reply(answer))
             live_assist.see(person)
             lab_assist.see(person)
+        if scan is not None:
+            scan_now = to_seconds(last_ns)
+            scan_frames(scan_now, (body_raw, body_result, body_fresh), (fresh, seen_frame if fresh else None),
+                        (raw, result, control_frame))
+            for text in scan.tick(scan_now):
+                announce(text)
+            if scan.result is not None:
+                end_scan()
+        while scan_said:
+            announce(scan_said.pop(0))
+        if face_identity is not None:
             for text in face_identity.take_events():
                 print(text, flush=True)
                 if ruby is not None:

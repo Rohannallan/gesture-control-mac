@@ -15,6 +15,8 @@ _TREE = {
         {"name": "Ada", "to_rohan": "mother", "nicknames": [], "facts": ["Staying in the lab."]},
         {"name": "Bea", "to_rohan": "friend", "nicknames": ["Bee"], "facts": ["From the north."]},
         {"name": "Cleo", "to_rohan": "friend", "nicknames": [], "facts": ["Has a sister, Bea."]},
+        {"name": "Circle", "to_rohan": "WhatsApp group", "nicknames": ["Circle"], "facts": [
+            "All of Rohan's friends are in this group."]},
     ],
     "links": [
         {"from": "Rohan", "to": "Ada", "as": "mother"},
@@ -22,6 +24,9 @@ _TREE = {
         {"from": "Rohan", "to": "Bea", "as": "friend"},
         {"from": "Rohan", "to": "Cleo", "as": "friend"},
         {"from": "Cleo", "to": "Bea", "as": "elder sister"},
+        {"from": "Rohan", "to": "Circle", "as": "WhatsApp group"},
+        {"from": "Circle", "to": "Bea", "as": "member"},
+        {"from": "Circle", "to": "Cleo", "as": "member"},
     ],
 }
 
@@ -39,6 +44,8 @@ class FamilyTree(unittest.TestCase):
             self.assertLessEqual(len(found), FAMILY_CONTEXT_CHARS + 6)
             self.assertEqual(context("how are you", root=root), "")
             self.assertIn("Elder sister of Cleo", context("say hello to Bee", root=root))
+            self.assertIn("Member of Circle", context("say hello to Bee", root=root))
+            self.assertNotIn("Circle", context("how is Ada", root=root))
             self.assertIn("Ada is Rohan's mother", context("call my mother", root=root))
 
     def test_notes_stay_inside_the_vault_and_a_second_import_does_not_repeat_them(self):

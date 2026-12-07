@@ -1,0 +1,73 @@
+"""Requests to know a person, in any words (docs/identity/PLAN.md, I1; owner, 7 December 2026)."""
+
+import unittest
+from unittest import mock
+
+from gesture_control import ruby
+from gesture_control.identity_ask import BODY, CHECK, FACE, LEARN, VOICE, Ask, ask
+
+
+class Wordings(unittest.TestCase):
+    def test_each_signal_in_many_words(self):
+        cases = {
+            "do a facial recognition": Ask(FACE, LEARN),
+            "turn on face recognition": Ask(FACE, LEARN),
+            "remember me": Ask(FACE, LEARN),
+            "remember me my name is asha": Ask(FACE, LEARN, "Asha"),
+            "register nani": Ask(FACE, LEARN, "Nani"),
+            "this is nani remember her": Ask(FACE, LEARN, "Nani"),
+            "do facial recognition on nani": Ask(FACE, LEARN, "Nani"),
+            "start voice recognition": Ask(VOICE, LEARN),
+            "learn nani s voice": Ask(VOICE, LEARN, "Nani"),
+            "do a body scan": Ask(BODY, LEARN),
+            "scan my body": Ask(BODY, LEARN),
+            "measure me": Ask(BODY, LEARN),
+            "do a full body scan for rohan": Ask(BODY, LEARN, "Rohan"),
+            "who is this": Ask(FACE, CHECK),
+        }
+        for phrase, expected in cases.items():
+            with self.subTest(phrase):
+                self.assertEqual(ask(phrase), expected)
+
+    def test_someone_else_unnamed_is_asked_for_a_name(self):
+        for phrase in ("run a body scan on her", "learn her voice", "register her", "turn on face recognition for him"):
+            with self.subTest(phrase):
+                self.assertTrue(ask(phrase).other)
+
+    def test_other_sentences_are_left_alone(self):
+        for phrase in ("remember to buy milk", "scan the document", "register this", "tell me a joke",
+                       "do the dishes", "take a picture", "start the medical layer", ""):
+            with self.subTest(phrase):
+                self.assertIsNone(ask(phrase))
+
+
+class Routing(unittest.TestCase):
+    def request(self, phrase):
+        listener = ruby.RubyListener()
+        return listener, listener._identity_request(ask(phrase), 0)
+
+    def test_face_goes_to_the_camera_with_the_name(self):
+        _, request = self.request("register nani")
+        self.assertEqual((request.command, request.argument), (ruby.Command.ENROL, "Nani"))
+
+    def test_body_goes_to_the_camera_as_a_scan(self):
+        _, request = self.request("do a body scan")
+        self.assertEqual((request.command, request.argument), (ruby.Command.BODY_SCAN, None))
+
+    def test_who_is_this_only_looks(self):
+        self.assertIs(self.request("who is this")[1].command, ruby.Command.WHO)
+
+    def test_voice_is_learnt_here(self):
+        listener = ruby.RubyListener()
+        with mock.patch.object(listener, "_voice_request") as voice:
+            self.assertIsNone(listener._identity_request(ask("learn nani s voice"), 5))
+        voice.assert_called_once_with("learn", "Nani", 5)
+
+    def test_an_unnamed_other_person_is_asked_for_first(self):
+        listener, request = self.request("scan her body")
+        self.assertIsNone(request)
+        self.assertIn("name", listener._replies[-1].text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -209,3 +209,35 @@ def _write_note(path, block):
         path.write_text(existing.rstrip() + "\n\n" + block, encoding="utf-8")
         return
     path.write_text(block, encoding="utf-8")
+
+
+_SCAN_START = "%% body-scan"
+_SCAN_END = "%% end-body-scan"
+
+
+def write_body_scan(name, block, root=None):
+    """Put a body scan into this person's note in the tree, replacing the last one. The path, or
+    None when there is no vault, the name is not safe, or the person is not in the tree: Ruby
+    does not add people to his family by herself."""
+    vault = Path(root) if root is not None else open_vault()
+    title = _title(name)
+    if vault is None or title is None:
+        return None
+    folder = Path(vault) / FOLDER
+    path = folder / f"{title}.md"
+    data = load(vault)
+    listed = data is not None and any(isinstance(person, dict) and str(person.get("name", "")).casefold()
+                                      == title.casefold() for person in data["people"])
+    if ".obsidian" in path.parts or not _inside(path, vault) or not (path.exists() or listed):
+        return None
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    section = _SCAN_START + "\n" + block.rstrip() + "\n" + _SCAN_END + "\n"
+    if _SCAN_START in existing and _SCAN_END in existing:
+        before, rest = existing.split(_SCAN_START, 1)
+        _, after = rest.split(_SCAN_END, 1)
+        text = before + section + after.lstrip("\n")
+    else:
+        text = (existing.rstrip() + "\n\n" if existing.strip() else "") + section
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path

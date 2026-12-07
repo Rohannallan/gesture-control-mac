@@ -161,6 +161,15 @@ class BodyProfiles:
         for name, profile in merged.items():
             self._store.save(name, profile)
 
+    def add_scan(self, person, summary):
+        """Fold a guided scan's summary into the person's saved profile and keep it. OSError if the
+        Keychain refused. Off the camera loop."""
+        with self._lock:
+            merged = fold(self._saved_of(person), summary)
+            self._saved[person] = merged
+        self._store.save(person, merged)
+        return merged
+
     def forget(self, person):
         with self._lock:
             self._session.pop(person, None)

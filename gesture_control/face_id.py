@@ -465,7 +465,10 @@ class LatestIdentity:
             self._job = None
             enrolment = self._enrolment
             if enrolment is not None:
-                if faces == 1:
+                # One face only, and not someone else's: "register Nani" said by Rohan in front of
+                # the camera must not teach Nani's name his face.
+                if faces == 1 and _matched(print_, {name: prints for name, prints in self._enrolled.items()
+                                                    if name != enrolment.name})[0] == "":
                     enrolment.prints.append(print_)
                 if len(enrolment.prints) >= ENROL_PRINTS:
                     self._enrolment = None

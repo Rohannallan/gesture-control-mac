@@ -183,6 +183,18 @@ class Recognition(unittest.TestCase):
         self.assertTrue(np.allclose(store.faces["Asha"][0], ASHA))  # the first look is still there
         self.assertEqual(identity.take_events(), ["I've added another look of you, Asha. I know 2 looks of you now."])
 
+    def test_a_name_is_never_taught_another_enrolled_person_s_face(self):  # owner, 7 December 2026
+        identity, camera, store = _identity({"Rohan": np.stack([ROHAN] * ENROL_PRINTS)})
+        identity.enrol("Nani", 0)  # "register Nani", said by Rohan in front of the camera
+        camera.face = ROHAN
+        for step in range(1, ENROL_PRINTS + 1):
+            identity.offer(_FRAME, step * ENROL_INTERVAL_S, True)
+        self.assertNotIn("Nani", store.faces)
+        camera.face = ASHA  # Nani steps in
+        for step in range(ENROL_PRINTS + 1, 2 * ENROL_PRINTS + 1):
+            identity.offer(_FRAME, step * ENROL_INTERVAL_S, True)
+        self.assertEqual(store.faces["Nani"].shape, (ENROL_PRINTS, 128))
+
     def test_enrolling_with_no_clear_face_gives_up_and_keeps_nothing(self):
         identity, _camera, store = _identity()
         identity.enrol("Asha", 0)
