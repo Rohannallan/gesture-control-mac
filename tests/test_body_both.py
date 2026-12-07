@@ -77,7 +77,7 @@ class _Bodies(_Both):
         """Which camera's record the medical layer was given, each frame: (source, view, a body in it)."""
         given = []
 
-        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
             given.append((raw.camera.source_name, view, raw.body is not None))
             return []
 
@@ -132,7 +132,7 @@ class AskingRuby(_Bodies):
     def test_she_turns_it_on_and_off_and_says_which_camera_reads_his_posture(self):
         given = []
 
-        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
             given.append(raw.camera.source_name)
             return []
 

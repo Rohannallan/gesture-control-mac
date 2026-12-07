@@ -130,9 +130,11 @@ USB webcam (`kreo`). Both run at 640x480, the size the cursor was tuned at: the 
 - **Body tracking on both cameras.** By default only the watching camera follows your body. "Ruby,
   track my body on both cameras" (or `--body-on-both` for one run) gives the camera with gesture
   control its own pose model, and "track my body on one camera" turns it off. The two views are
-  never combined: the medical layer and the face check read one camera, the one you said is in
-  front of you when the watching one is not, since the pose rules read only the front. Anything
-  seen through one camera is dropped when the other takes over.
+  never combined into one picture. The pose rules still read the camera you said is in front.
+  With body tracking on both, the other camera adds to a check-in only when it has confirmed the
+  same face; what it reads as normal never clears what the front camera's rule sees. From a side
+  camera the lab shows the shoulder-to-hip line. That measurement is recorded, and it raises no
+  check-in until side recordings have set its threshold.
 - **Where each camera is.** "Ruby, the Kreo is on my right" (in front of me, on my left, on my
   right, high in the corner), "where are the cameras?", or
   `.venv/bin/python -m gesture_control.views kreo right` (`--clear` to forget). Kept in
@@ -344,6 +346,8 @@ asks. **q** in the preview stops the session. **Ctrl+C** in Ruby’s Terminal qu
 | Another room (optional, off unless asked) | Name the camera for a room once: `.venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"`. Then, in the lab or the medical layer, "Ruby, watch the other room": that camera watches whoever is in that room with a medical layer of its own, and Ruby tells you on the Mac what happens there. "Stop watching the other room" goes back to what you had. Only for that session. See docs/rooms/PLAN.md. |
 | Hindi and Telugu | English by default. Ruby understands Hindi by herself and answers in Hindi; say "Ruby, speak Telugu" for Telugu (Whisper cannot tell Telugu by itself), "speak English" to go back. Every time Ruby starts she is in English: the choice lasts only while she is on. Alerts are answered in English only until the safety words in docs/languages/SAFETY_WORDS.md are filled in and checked. |
 | How warm the Mac is | "Ruby, is my Mac hot?", "check the heating status", "how busy is my Mac?": macOS's own heat level (cool, warm, hot, very hot), how many cores GestureLayer uses and whether both cameras are on, and power. Read on the Mac, never sent. When it is hot she says what would cool it. |
+| Read something on the Mac | "Ruby, check my email", "any WhatsApp messages?", "what did Mom say?", "what's on my screen?", "where's my insurance pdf?". She reads it on the Mac. She says she is sending what she read before any of it goes to OpenAI. Where a file is, she says here and does not send it. A closed app stays closed until you ask her to open it. Passwords, the keychain and payments are never read, and nothing she reads can change a control. Her Terminal prints how long it took. See `docs/mac_access/PLAN.md`. |
+| Do something on the Mac | "Open Safari", "make a note buy milk", "move the insurance pdf to Downloads", "delete the screenshot". She says what she will do and waits for a yes. Delete moves the file to the Trash. "Undo that" puts the last move back. "Send an email to name@example.com saying hello", "text +15551212 saying hello", "empty the Trash", "delete forever the old draft", "run echo hello": she prints the exact action in her Terminal, reads it aloud, and a yes does it. She says if Mail or Messages accepted it, not whether anyone received it. She does not buy, pay, use sudo, or change security or the medical alerts. |
 | What is in your hand | "Ruby, what am I holding?" or "Ruby, what do you see?", in any mode. She answers from a fresh look, says "it might be" when unsure, and never names people from it. Phones are found well; small things like a mouse or a remote often are not. |
 | Health profile | `.venv/bin/python -m gesture_control.health_profile edit Rohan` (or "Ruby, update my health profile"): age, conditions, medicines, allergies, doctor, notes, and what may go in an alert. Kept on this Mac only. A higher-risk person gets the check-in steps sooner, and the alert carries what they agreed to share. |
 | More in the lab | The lab also shows the face (how open each eye and the mouth are, how level the mouth is), the light, the people and things in view (and what is in a hand), and, marked unproven, breathing movement and activity. Measurements only: nothing acts on them. Breathing and activity wait for the proof takes in `docs/medical/RECORD_COMMANDS.md` and `.venv/bin/python -m gesture_control.proof_report`. |

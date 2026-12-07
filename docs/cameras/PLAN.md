@@ -212,9 +212,17 @@ Each phase gets its own commit and tests.
      one is not. A name or a sign seen through one camera is dropped when the other takes over.
      The two views are not merged into one decision; that waits for the side rules (step 3) and
      the lab (step 6).
-   - Still to do: step 3, from five side postures (about 30 s each), RW01, D02 and D04 from the
-     side staying down 90 s or more, and an hour of ordinary work on both cameras; step 6, every
-     new rule through the lab first.
+   - Step 3, started: from the side the picture's shoulder-to-hip line (`back_tilt_deg`,
+     `head_hip_widths`, and their rates) is measured and recorded, and the lab shows it. On the
+     one side fall it swings from about 0 degrees upright to past 90 once he is down
+     (docs/experiments/2026-12-06-side-view.md). No threshold is set from one take, so a side
+     camera still raises no pose check-in. The thresholds wait for five side postures, RW01, D02
+     and D04 from the side, and an hour of ordinary work.
+   - Each camera decides for itself, as far as the rules that exist allow. With the body followed
+     on both, each camera keeps its own signs. A second camera adds to his check-in only when its
+     own face check has named the same person; another person, or no name, does not vote. What one
+     camera reads as normal never clears what the other's rule sees. The side camera's pose rules
+     vote once they have thresholds. Step 6, the lab, still gates anything reaching production.
 6. **C5 Depth (owner, 6 December 2026: wanted later):** distance from the camera from body size
    the medical layer already measures (shoulder width in the person's body profile), and later
    from the two cameras together, once calibrated. Its own recorded experiment, read by nothing

@@ -247,6 +247,14 @@ class BodyDerivedSignals:
     head_offset_widths: Optional[float] = None  # ears toward the person's left of the shoulders
     shoulder_span: Optional[float] = None  # shoulder width in frame heights: larger when nearer the camera
 
+    # From the side (owner, 6 December 2026). The front rules read shoulder tilt, which from the
+    # side is a turn, not a fall. These read the shoulder-to-hip line in the picture instead.
+    # Measurements only: no threshold, until side recordings set one.
+    back_tilt_deg: Optional[float] = None  # 0 when the hips sit straight below the shoulders; + hips to the right
+    head_hip_widths: Optional[float] = None  # ears above the hips, in shoulder-widths
+    back_tilt_rate: Optional[float] = None  # degrees a second; None on the first reading
+    head_hip_rate: Optional[float] = None  # shoulder-widths a second; None on the first reading
+
     # Medical B2, from the 3D skeleton (metres, hip-centred). Angles in degrees; each is None when
     # a point it needs was not seen. Measurements only: no posture is named here. With the hips
     # out of view (at a desk) the model's depth for the head is an estimate: on the owner's Mac the

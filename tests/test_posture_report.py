@@ -11,7 +11,9 @@ def _body(**values):
     fields.update(values)
     return SimpleNamespace(**{name: fields.get(name) for name in fields},
                            **{name: None for name in ("head_offset_widths", "shoulder_span", "shoulder_mid_y",
-                                                      "shoulder_tilt_deg", "neck_side_deg", "ear_above_shoulder_m",
+                                                      "shoulder_tilt_deg", "back_tilt_deg", "head_hip_widths",
+                                                      "back_tilt_rate", "head_hip_rate", "neck_side_deg",
+                                                      "ear_above_shoulder_m",
                                                       "trunk_forward_deg", "trunk_side_deg", "left_elbow_deg",
                                                       "right_elbow_deg", "left_knee_deg", "right_knee_deg",
                                                       "left_wrist_to_nose_m", "right_wrist_to_nose_m",

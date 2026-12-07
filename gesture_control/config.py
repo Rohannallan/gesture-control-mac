@@ -449,3 +449,22 @@ THEME_VOLUME = 0.5  # the music's level, from 0 to 1, so Ruby's microphone still
 DROP_WIDTHS = 0.35  # how far the shoulders fall, within DROP_WINDOW_S of the face going
 DROP_WINDOW_S = 1.5
 DROP_STAY_WIDTHS = 0.15  # still this far down: still down
+
+# Level 1 reads (mac_read.py), on Ruby's conversation thread, never the camera loop.
+# Measured on this Mac, 6 December 2026: an empty Spotlight search 0.21 s, AppleScript
+# starting 0.05 s, the front app's name 0.33 s, the latest WhatsApp messages 0.21 s.
+# One source is cut at MAC_READ_S. The whole question is cut at MAC_READ_TOTAL_S.
+MAC_READ_S = 4.0
+MAC_READ_TOTAL_S = 8.0
+MAC_READ_CHARS = 6000  # the most text from one question that may be sent on
+MAC_READ_ITEMS = 8  # messages, events or notes in one source
+MAC_READ_FILES = 5  # files named from one search
+# A browser page. The page's own text is exact and costs nothing. A picture of the window is
+# read on the Mac only when that text has fewer letters than this: the picture is the less
+# exact reading, and taking it is the cost.
+MAC_READ_PAGE_LETTERS = 80
+# Level 2 (mac_act.py). She says the action and waits this long for a yes. The action itself
+# is cut at MAC_ACT_S so opening an app cannot hold her. Nothing is deleted: a file goes to
+# the Trash and can be put back.
+MAC_ACT_CONFIRM_S = 15.0
+MAC_ACT_S = 8.0

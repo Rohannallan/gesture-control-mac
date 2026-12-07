@@ -320,6 +320,9 @@ def body_signals(body, previous, derived_timestamp_ns, width, height):
         left_elbow, right_elbow = points["left_elbow"], points["right_elbow"]
         raised = (left_elbow.y < left_shoulder.y - ARM_RAISED_MARGIN
                   and right_elbow.y < right_shoulder.y - ARM_RAISED_MARGIN)
+    picture = picture_measurements(points, width, height)
+    picture.update(back_measurements(points, width, height))
+    picture.update(_rates(picture, previous, body.source_timestamp_ns))
     return BodyDerivedSignals(
         body.source_timestamp_ns, derived_timestamp_ns,
         shoulder_tilt_deg=tilt, shoulder_mid_x=mid_x, shoulder_mid_y=mid_y, shoulder_speed=speed,
@@ -329,7 +332,7 @@ def body_signals(body, previous, derived_timestamp_ns, width, height):
         hips_visible=both("left_hip", "right_hip"),
         knees_visible=both("left_knee", "right_knee"),
         ankles_visible=both("left_ankle", "right_ankle"),
-        **picture_measurements(points, width, height),
+        **picture,
         **skeleton_measurements(body.world_joints),
         **outline_measurements(body.outline, points, width, height),
         **skeleton_lengths(body.world_joints),
@@ -419,6 +422,57 @@ def picture_measurements(points, width, height):
         values["head_rise_widths"] = (shoulders_y - ears_y) * height / span
         values["head_offset_widths"] = (ears_x - shoulders_x) * width / span
     return values
+
+
+def back_measurements(points, width, height):
+    """The shoulder-to-hip line in the picture, for a camera at the side.
+
+    `back_tilt_deg` is 0 when the hips sit straight below the shoulders and positive when they sit
+    to the right. `head_hip_widths` is how far the ears sit above the hips, in shoulder-widths.
+    Either is left out when a point it needs was not seen.
+    """
+    left, right = points.get("left_shoulder"), points.get("right_shoulder")
+    hip_left, hip_right = points.get("left_hip"), points.get("right_hip")
+    if left is None or right is None or hip_left is None or hip_right is None:
+        return {}
+    span = math.hypot((left.x - right.x) * width, (left.y - right.y) * height)
+    shoulders = ((left.x + right.x) / 2, (left.y + right.y) / 2)
+    hips = ((hip_left.x + hip_right.x) / 2, (hip_left.y + hip_right.y) / 2)
+    across, down = (hips[0] - shoulders[0]) * width, (hips[1] - shoulders[1]) * height
+    if math.hypot(across, down) < 1e-6 or span < 1e-6:
+        return {}
+    values = {"back_tilt_deg": math.degrees(math.atan2(across, down))}
+    ear_left, ear_right = points.get("left_ear"), points.get("right_ear")
+    if ear_left is not None and ear_right is not None:
+        ears_y = (ear_left.y + ear_right.y) / 2
+        values["head_hip_widths"] = (hips[1] - ears_y) * height / span
+    return values
+
+
+def _rates(picture, previous, stamp):
+    """How fast the side measurements are changing. None without a previous reading of each."""
+    rates = {}
+    if previous is None or stamp <= previous.source_timestamp_ns:
+        return rates
+    dt = (stamp - previous.source_timestamp_ns) / 1e9
+    for name, rate in (("back_tilt_deg", "back_tilt_rate"), ("head_hip_widths", "head_hip_rate")):
+        before = getattr(previous, name, None)
+        if picture.get(name) is not None and before is not None and dt > 0:
+            rates[rate] = (picture[name] - before) / dt
+    return rates
+
+
+def side_line(body):
+    """One lab line for the side measurements. A missing one is unavailable, never zero."""
+    if body is None or body.back_tilt_deg is None:
+        tilt = "back tilt unavailable"
+    else:
+        tilt = f"back tilt {body.back_tilt_deg:+.0f} deg"
+    if body is None or body.head_hip_widths is None:
+        head = "head above hips unavailable"
+    else:
+        head = f"head above hips {body.head_hip_widths:.2f} widths"
+    return f"From the side: {tilt}; {head}"
 
 
 def skeleton_measurements(world_joints):

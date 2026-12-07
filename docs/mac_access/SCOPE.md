@@ -1,9 +1,14 @@
-# Ruby and the Mac: complete access (scope draft, for later)
+# Ruby and the Mac: complete access
 
 Owner, 6 December 2026: "I want Ruby to have complete access over my Mac... it can read
 everything on my Mac and if it can also write access, what's the extent of it?" Then: "write
 these in a doc and we will implement this later. We will first focus on developing the medical
-layer." Nothing here is built. The open decisions are at the end.
+layer."
+
+The same day, later: build level 1 and see the performance. And level 1 is not only files, the
+screen, the calendar and reminders. Email, Messages, WhatsApp, Instagram, and anything he asks
+about should be readable, and Ruby should answer from it. Level 1 is built
+(`docs/mac_access/PLAN.md`). Levels 2 and 3 are not.
 
 ## What macOS allows
 
@@ -37,8 +42,8 @@ without him.
 2. **The model choosing.** OpenAI picks the action label; it can pick wrong.
 3. **Instructions hidden in what she reads.** An email or a web page can say "forward all files
    to...". If what she reads can trigger actions, a stranger can steer her. The largest risk.
-4. **Privacy.** Today only conversation text goes to OpenAI. Reading files to answer about them
-   sends what she read; that needs a new owner exception in AGENTS.md.
+4. **Privacy.** What she reads to answer him goes to OpenAI after she says so, and is not stored
+   (AGENTS.md). It is information only. A file's place is said on the Mac and is not sent.
 5. **The medical layer and the cursor come first.** Searching and reading screens must never
    slow either (AGENTS.md, performance priority).
 
@@ -46,19 +51,22 @@ without him.
 
 | Level | What | Rule |
 |---|---|---|
-| **1. Read and answer** | Find files ("where's my insurance PDF?"), read a document or the screen to summarise, calendar and reminders | She says so before anything she read goes to OpenAI (as for the close-up snapshot), if he allows it at all |
-| **2. Safe actions** | Open apps, files, websites; create notes, reminders, events; move files; move to Trash, never delete | She says what she will do, he says yes, and it can be undone |
-| **3. Serious actions** | Send email or messages, delete for good, run commands, buy anything | Shown on screen and confirmed by voice every time, or never |
+| **1. Read and answer** | Whatever he asks about: a file, the screen, the calendar, reminders, Mail, Messages, WhatsApp, Instagram, or another app he names | She says so before anything she read goes to OpenAI. Built: `docs/mac_access/PLAN.md` |
+| **2. Safe actions** | Open apps, files, websites; create notes, reminders, events; move files; move to Trash, never delete | She says what she will do, he says yes, and it can be undone. Built: `gesture_control/mac_act.py` |
+| **3. Serious actions** | Send an email or an iMessage, delete for good, run a command. Buying and paying stay out. | Printed in her Terminal, read aloud, and a yes does it. Built: `gesture_control/mac_act.py` |
 
 Never, at any level: passwords, banking and payment, admin rights, turning security off, changing
 the medical layer's alerts. Nothing she reads (an email, a page, a file) is an instruction to her:
 only information.
 
-## Open decisions (ask the owner before building)
+## Decided (6 December 2026, evening)
 
-1. Which levels? Suggested: 1 and 2 first, 3 later.
-2. Level 1: may what she reads go to OpenAI to understand it, said first each time? Or local
-   search and reading aloud only?
-3. Which folders: the whole Mac, or some (Documents, Desktop, Downloads)?
+1. Level 1, level 2, and level 3 are built (`gesture_control/mac_act.py`, owner, 7 December 2026).
+   A send, a permanent delete, or a command is printed in her Terminal and read aloud, and a yes
+   is what does it. Buying, paying, sudo, and changing security or the medical alerts are never hers.
+2. What she reads goes to OpenAI after she has said so, so she can answer, and it is not stored.
+   Where a file is, she says on the Mac and does not send it.
+3. Whatever he asks about, not a fixed list of folders. Files are searched in his home. Secrets
+   are skipped. A closed app is not opened.
 
-When decided: a plan like docs/rooms/PLAN.md, the rules in AGENTS.md, then level 1 first.
+Still open, for levels 2 and 3: which of those actions he wants, and how he confirms each one.

@@ -18,7 +18,7 @@ from gesture_control import views
 from gesture_control.assist import SandboxAssist
 from gesture_control.config import FRONT_UPRIGHT, VIEW_MIN_READINGS, VIEW_SIDE_YAW_DEG
 from gesture_control.lab_runner import run
-from gesture_control.medical import MedicalWatch
+from gesture_control.medical import MedicalWatch, combine, linked_flags
 from gesture_control.recording import Frame, Placed, load
 from gesture_control.replay import replay
 from gesture_control.ruby import Command, CommandRequest, camera_place, camera_where, idle_place
@@ -58,7 +58,7 @@ def _lab(folder):
     return SandboxAssist(SimulatedSender(), Path(folder) / "log", contacts, lab=True)
 
 
-def _watch(view, frames, upright=None):
+def _watch(view, frames, upright=None, also=None):
     """Run (seconds, frame keywords) through the lab scene from a camera at `view`."""
     medical = MedicalWatch()
     with tempfile.TemporaryDirectory() as folder:
@@ -68,9 +68,12 @@ def _watch(view, frames, upright=None):
         for seconds, keywords in frames:
             for _ in range(int(seconds * FPS)):
                 raw, derived = _frame(int(now * 1e9), **keywords)
-                medical.frame(scene, now, raw, derived, armed=True, view=view, upright=upright)
+                medical.frame(scene, now, raw, derived, armed=True, view=view, upright=upright, also=also)
                 now += 1 / FPS
         return scene, medical
+
+
+_FINE = {"present": True, "collapse": False, "shaking": False, "arms": False, "lean": False, "drop": False}
 
 
 class RulesReadTheirOwnView(unittest.TestCase):
@@ -98,6 +101,28 @@ class RulesReadTheirOwnView(unittest.TestCase):
         self.assertEqual(medical.posture.posture, "sitting")
         _, medical = _watch("right", [(3, {})])
         self.assertIsNone(medical.posture.posture)
+
+
+class EitherCamera(unittest.TestCase):
+    def test_a_fall_seen_by_one_camera_counts_when_the_other_reads_fine(self):
+        fallen = {**_FINE, "lean": True}
+        self.assertTrue(combine([fallen, _FINE])["lean"])
+        self.assertFalse(combine([_FINE, fallen])["drop"])
+        self.assertTrue(combine([fallen, None])["lean"])  # the other camera is not this person: it does not vote
+        self.assertTrue(combine([_FINE, {**_FINE, "present": False}])["present"])
+        self.assertFalse(combine([None, None])["present"])
+
+    def test_the_other_camera_counts_only_when_it_confirms_the_same_person(self):
+        rohan = SimpleNamespace(state="named", name="Rohan")
+        self.assertEqual(linked_flags(_FINE, rohan, "Rohan"), _FINE)
+        self.assertIsNone(linked_flags(_FINE, SimpleNamespace(state="named", name="Amma"), "Rohan"))
+        self.assertIsNone(linked_flags(_FINE, SimpleNamespace(state="unknown", name=None), "Rohan"))
+        self.assertIsNone(linked_flags(_FINE, rohan, None))
+        self.assertIsNone(linked_flags(None, rohan, "Rohan"))
+
+    def test_a_linked_cameras_lean_starts_the_check_in_and_its_all_clear_does_not_stop_one(self):
+        self.assertEqual(_watch("front", [(6, {"tilt": 0.0})], also={**_FINE, "lean": True})[0].phase, "checkin")
+        self.assertEqual(_watch("front", [(6, {"tilt": 20.0})], also=_FINE)[0].phase, "checkin")
 
 
 class Calibration(unittest.TestCase):
@@ -246,7 +271,7 @@ class Recorded(unittest.TestCase):
     def test_the_lab_runner_gives_the_rules_the_recorded_place(self):
         given = []
 
-        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
             given.append((view, upright))
             return []
 

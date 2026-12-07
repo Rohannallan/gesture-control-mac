@@ -3,7 +3,9 @@
 import unittest
 
 from gesture_control.derive import body_signals
-from gesture_control.signals import BodyJoint, BodyObservation, DerivedSignalFrame, Landmark, decode
+from gesture_control.signals import (
+    BodyDerivedSignals, BodyJoint, BodyObservation, DerivedSignalFrame, Landmark, decode,
+)
 
 
 def _point(x, y):
@@ -46,6 +48,38 @@ class BodySignals(unittest.TestCase):
             "left_elbow": _point(0.6, 0.6), "right_elbow": _point(0.4, 0.2),
         })
         self.assertFalse(body_signals(down, None, down.source_timestamp_ns, 640, 480).arms_raised)
+
+    def test_the_shoulder_to_hip_line_is_zero_when_upright_and_missing_without_hips(self):
+        from gesture_control.derive import side_line
+
+        sat = _body({
+            "left_shoulder": _point(0.55, 0.4), "right_shoulder": _point(0.45, 0.4),
+            "left_hip": _point(0.55, 0.7), "right_hip": _point(0.45, 0.7),
+        })
+        signals = body_signals(sat, None, sat.source_timestamp_ns, 640, 480)
+        self.assertAlmostEqual(signals.back_tilt_deg, 0.0, places=4)
+        self.assertIsNone(signals.back_tilt_rate)  # the first reading has no rate
+        self.assertIn("back tilt +0 deg", side_line(signals))
+        leaned = _body({
+            "left_shoulder": _point(0.55, 0.4), "right_shoulder": _point(0.45, 0.4),
+            "left_hip": _point(0.75, 0.7), "right_hip": _point(0.65, 0.7),
+        }, stamp=sat.source_timestamp_ns + 1_000_000_000)
+        later = body_signals(leaned, signals, leaned.source_timestamp_ns, 640, 480)
+        self.assertGreater(later.back_tilt_deg, 20.0)
+        self.assertAlmostEqual(later.back_tilt_rate, later.back_tilt_deg - signals.back_tilt_deg, places=4)
+        no_hips = body_signals(_body({
+            "left_shoulder": _point(0.55, 0.4), "right_shoulder": _point(0.45, 0.4),
+        }), None, 1, 640, 480)
+        self.assertIsNone(no_hips.back_tilt_deg)
+        self.assertIn("back tilt unavailable", side_line(no_hips))
+        self.assertIn("head above hips unavailable", side_line(None))
+
+    def test_a_body_recorded_before_the_side_measurements_still_loads(self):
+        body = decode(BodyDerivedSignals, {"source_timestamp_ns": 1, "derived_timestamp_ns": 1,
+                                           "shoulder_tilt_deg": 3.0})
+        self.assertEqual(body.shoulder_tilt_deg, 3.0)
+        self.assertIsNone(body.back_tilt_deg)
+        self.assertIsNone(body.head_hip_widths)
 
     def test_an_old_derived_frame_without_a_body_still_loads(self):
         frame = decode(DerivedSignalFrame, {

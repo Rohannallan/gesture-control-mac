@@ -24,6 +24,8 @@ from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as add
 from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.views import place, place_words, views, where_words
+from gesture_control.mac_act import Action, confirm_until, propose as mac_propose
+from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.whisper_ear import open_whisper_ear
@@ -960,6 +962,8 @@ class RubyListener:
         self._turn_text = ""
         self._recorded_turn = None
         self._pending = None
+        self._mac_offer = None  # (Action, expires) waiting for a yes; level 2, not a gesture
+        self._mac_undo = None  # (path now, folder it came from) after a move or a trash
         self._pending_task = None
         self._finished_task = None
         self._interrupt = threading.Event()
@@ -1316,6 +1320,7 @@ class RubyListener:
                     self._conversation_until = now + _CONVERSATION_S
                     if reply.proposal and len(spoken) == len(chunks) and not cancel.is_set():
                         command, expected, *argument = reply.proposal
+                        self._mac_offer = None
                         self._pending = PendingAction(command, expected, self._conversation_until, *argument)
                 _mark_timing(reply.turn, "audio_stop")
 
@@ -1599,18 +1604,25 @@ class RubyListener:
             _ignored("too short without her name")
             return None
         pending = self._pending
+        offer = self._mac_offer
         self._cancel_turn()
+        self._mac_offer = None
         self._turn_text = text
         _mark_timing(self._turn, "transcript", now)
         if phrase in _CANCEL_WORDS:
-            if pending is not None:
+            if pending is not None or offer is not None:
                 self._queue_speech(SpokenReply("Okay.", self._turn, True))
             return None
         if phrase in _CONFIRM_WORDS:
+            if offer is not None and now < offer[1]:
+                self._carry_out(offer[0], self._turn)
+                return None
             if pending is not None and now < pending.expires:
                 if pending.expected == controller_stamp(self.gesture_status()):
                     return CommandRequest(pending.command, self._turn, pending.expected, pending.argument)
                 self._queue_speech(SpokenReply("GestureLayer changed. Please ask again.", self._turn, True))
+            elif offer is not None:
+                self._queue_speech(SpokenReply("That offer expired. Ask me again.", self._turn, True))
             else:
                 _ignored("no offer is waiting for a yes" if pending is None else "the offer expired")
             return None
@@ -1642,6 +1654,12 @@ class RubyListener:
                 if command in _TRACKED or command in _READS:
                     return CommandRequest(command, self._turn)
                 return command
+        if (directed or now < self._conversation_until) and not quoted and not (
+                _NEGATION.search(phrase) or _MENTION.search(phrase)):
+            asked = mac_propose(phrase)
+            if asked is not None:
+                self._offer_mac(asked, now)
+                return None
         if phrase in _STATUS_WORDS:
             self.speak_status(self._turn, phrase)
             return None
@@ -1693,12 +1711,35 @@ class RubyListener:
                         return
                     self._queue_speech(SpokenReply(sentence, early_turn, directed))
 
-                try:
-                    answer = commands.reply(
-                        text, history, status, preferences, turn=turn,
-                        on_sentence=speak_early) if commands else None
-                except (OSError, ValueError):
-                    answer = None
+                # A question about his Mac is read here, on this thread, and the text is sent
+                # only after she has said so. A quote is not a read.
+                reading = None if phrase.startswith("quoted ") else mac_prepare(text)
+                if reading is None:
+                    try:
+                        answer = commands.reply(
+                            text, history, status, preferences, turn=turn,
+                            on_sentence=speak_early) if commands else None
+                    except (OSError, ValueError):
+                        answer = None
+                else:
+                    outcome = self._read_mac(reading, turn, directed, commands is not None)
+                    if outcome[0] == "stop":
+                        continue
+                    if outcome[0] == "local":
+                        answer = {"say": outcome[1], "label": "NONE"}
+                    else:
+                        try:
+                            answer = commands.reply(
+                                outcome[1], history, status, preferences, turn=turn,
+                                on_sentence=speak_early)
+                        except (OSError, ValueError):
+                            answer = None
+                        # What she read is information. It cannot change a control, whatever it says
+                        # and whatever label the model picks.
+                        if answer is None:
+                            answer = {"say": OFFLINE, "label": "NONE"}
+                        else:
+                            answer = {**answer, "label": "NONE"}
                 _mark_timing(turn, "model_end")
                 with self._condition:
                     if turn == self._turn and not self._stop.is_set():
@@ -1706,6 +1747,55 @@ class RubyListener:
         finally:
             if commands is not None:
                 commands.close()
+
+    def _offer_mac(self, asked, now):
+        """Ask before a safe action, or say a refusal. A yes later carries the action out."""
+        if asked.action is not None and asked.action.kind == "undo-ask":
+            if self._mac_undo is None:
+                self._queue_speech(SpokenReply("There's nothing to put back.", self._turn, True))
+                return
+            current, folder = self._mac_undo
+            asked = type(asked)(f"I'll put {Path(current).name} back. Shall I?",
+                                Action("undo", (current, folder)))
+        if asked.action is None:
+            self._queue_speech(SpokenReply(asked.speech, self._turn, True))
+            return
+        shown = asked.action.shown()
+        if shown:
+            print("\n" + shown + "\n", flush=True)
+        self._mac_offer = (asked.action, confirm_until(now))
+        self._queue_speech(SpokenReply(asked.speech, self._turn, True))
+
+    def _carry_out(self, action, turn):
+        """Run a yes on her conversation thread's side, so the camera loop never waits."""
+        def work():
+            result = action.perform()
+            if result.undo is not None:
+                self._mac_undo = result.undo
+            print(f"Mac act: {result.report}", flush=True)
+            self._queue_speech(SpokenReply(result.speech, turn, True))
+
+        threading.Thread(target=work, name="ruby-mac-act", daemon=True).start()
+
+    def _read_mac(self, reading, turn, directed, model_ready):
+        """Speak what she is about to read, read it, and say before any of it is sent.
+
+        ("stop",) when the turn was cancelled. ("local", speech) is the whole answer.
+        ("ask", prompt) still needs the model, and the sending line is already queued.
+        """
+        if reading.local:
+            return ("local", reading.local)
+        self._queue_speech(SpokenReply(reading.notice, turn, directed))
+        found = reading.collect(lambda: turn != self._turn or self._stop.is_set())
+        print(f"Mac read: {found.report}", flush=True)
+        if turn != self._turn or self._stop.is_set():
+            return ("stop",)
+        if found.prompt and model_ready:
+            self._queue_speech(SpokenReply(found.sending, turn, directed))
+            return ("ask", found.prompt)
+        if found.prompt:
+            return ("local", OFFLINE)
+        return ("local", found.speech or "I couldn't read that.")
 
     def _respond(self, turn, phrase, directed, status, answer):
         if self._turn != turn:

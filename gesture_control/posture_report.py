@@ -44,6 +44,7 @@ POSTURES = {
 
 MEASUREMENTS = (
     "head_rise_widths", "head_offset_widths", "shoulder_span", "shoulder_mid_y", "shoulder_tilt_deg",
+    "back_tilt_deg", "head_hip_widths", "back_tilt_rate", "head_hip_rate",
     "neck_forward_deg", "neck_side_deg", "ear_above_shoulder_m", "trunk_forward_deg", "trunk_side_deg",
     "left_elbow_deg", "right_elbow_deg", "left_knee_deg", "right_knee_deg",
     "left_wrist_to_nose_m", "right_wrist_to_nose_m", "left_wrist_to_chest_m", "right_wrist_to_chest_m",

@@ -54,7 +54,7 @@ from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, s
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
-from gesture_control.derive import body_signals
+from gesture_control.derive import body_signals, side_line
 from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
 from gesture_control.face_signs import describe as describe_face
@@ -87,7 +87,7 @@ from gesture_control.ruby import (
 )
 from gesture_control.assist import SandboxAssist, load_contacts
 from gesture_control.cards import REVIEW
-from gesture_control.medical import MedicalWatch
+from gesture_control.medical import MedicalWatch, linked_flags
 from gesture_control.observations import overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
@@ -96,7 +96,7 @@ from gesture_control.skeleton import LabNarration, draw_exoskeleton
 from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session, spoken_off
 from gesture_control.vertical import CURSOR_STILL, WATCHING, Vertical, parse_vertical
 from gesture_control.views import (
-    FRONT, KeychainUprights, Look, Uprights, check_words, place as place_camera, place_words, view_line,
+    FRONT, SIDES, KeychainUprights, Look, Uprights, check_words, place as place_camera, place_words, view_line,
     views as camera_places, where_words,
 )
 
@@ -655,6 +655,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     lab_assist = SandboxAssist(SimulatedSender(), RECORDINGS_DIR / "incidents", CONTACTS_PATH, places, lab=True,
                                health=health)
     medical = MedicalWatch()  # the signs of the person in view, while a watching vertical runs
+    medical_other = MedicalWatch()  # the other camera's own signs, when the body is followed on both
+    other_identity = None  # face check for that camera; only a confirmed same name may add to his
     awake = KeepAwake()
     live_assist.observations = lab_assist.observations = medical.observations
     pipeline = Pipeline(output.display, wispr_flow=wispr_flow,
@@ -1130,6 +1132,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         on as two angles on him."""
         return body_both and watcher is not None and other_room is None
 
+    def other_face():
+        """A face check for the camera the main one is not reading. None when face recognition is off,
+        and None when a test has made both checks the same object: two cameras must not share one."""
+        nonlocal other_identity
+        if face_identity is None:
+            return None
+        if other_identity is None:
+            made = LatestIdentity(KeychainFaces(), FACE_DETECTOR_PATH, FACE_RECOGNIZER_PATH)
+            other_identity = None if made is face_identity else made
+        return other_identity
+
     def track_body(on):
         """"Track my body on both cameras" or "on one camera". (outcome, what Ruby says)."""
         nonlocal body_both, control_body
@@ -1141,6 +1154,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if on and control_body is None:
             control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control")
         if not on:
+            medical_other.reset()
             return "applied", f"Back to following your body on one camera, sir: {spoken(body_camera())}."
         if watcher is None or other_room is not None:
             return "applied", "I'll follow your body on both cameras once both cameras are on, sir."
@@ -1260,6 +1274,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if watcher is not None:
             watcher.close()
             watcher, watch_raw, watch_result = None, None, None
+        if body_both:
+            medical_other.reset()
         if other_room is not None:
             if other_room.open_scenes():  # its check-in keeps counting: the person there is unavailable
                 announce(f"{other_room.name} can't be seen now, sir: {spoken(other_room.camera)} stopped. "
@@ -1577,9 +1593,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if body_camera() != body_from:
             if body_from is not None:
                 medical.reset()
+                if body_both:
+                    medical_other.reset()
                 continuity.reset()
                 if face_identity is not None:
                     face_identity.restart()
+                if other_identity is not None:
+                    other_identity.restart()
             body_from = body_camera()
         if other_room is not None and vertical in WATCHING:
             lab_now = vertical is Vertical.LAB
@@ -1789,6 +1809,25 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             # Framing advice belongs to a session that is about the body, not beside the cursor.
             now = to_seconds(last_ns)
             named = person.name if person is not None and person.state == "named" else None
+            also = None
+            if both_bodies():
+                # The camera the check-in is not already reading. Its own signs, counted only when
+                # its face check names the same person.
+                if body_left:
+                    o_cam, o_raw, o_der = watcher.choice, watch_raw, watch_result.derived if watch_result else None
+                    o_fresh, o_frame = fresh, seen_frame if fresh else None
+                else:
+                    o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, raw, result.derived, True, control_frame
+                if o_fresh and o_raw is not None and o_der is not None:
+                    who = other_face()
+                    if who is not None and o_frame is not None:
+                        who.offer(o_frame, now, o_raw.head is not None and o_raw.head.valid)
+                    seen = who.person() if who is not None else None
+                    medical_other.reading(now, o_raw, o_der, view=camera_views.get(o_cam),
+                                          upright=upright_of(seen.name if seen is not None and seen.state == "named"
+                                                             else None, o_cam),
+                                          person=seen.name if seen is not None and seen.state == "named" else None)
+                also = linked_flags(medical_other.held(now), other_face().person() if other_face() else None, named)
             if body_fresh:
                 if watching.phase == "idle":
                     advice = narration.update(now, body_raw.hands, body_result.derived,
@@ -1802,7 +1841,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                         threading.Thread(target=save_profiles, name="body-profiles", daemon=True).start()
                 for line in medical.frame(watching, now, body_raw, body_result.derived, armed=narration.watching,
                                           view=camera_views.get(body_camera()),
-                                          upright=upright_of(named, body_camera()), person=named):
+                                          upright=upright_of(named, body_camera()), person=named, also=also):
                     say(line)
                 for line in look_at_view(now, body_raw.body, body_result.derived.body):
                     say(line)
@@ -1816,6 +1855,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 lines.append("Lab alerts are simulated. Nothing is sent.")
                 lines.append(place_line)
                 lines.append(f"Posture: {medical.posture.posture or 'not yet named'}")
+                for choice, derived in ((camera_choice, result.derived),
+                                        (watcher.choice if watcher is not None else None,
+                                         watch_result.derived if watch_result is not None else None)):
+                    if choice is not None and camera_views.get(choice) in SIDES and derived is not None:
+                        lines.append(f"{spoken(choice)}: {side_line(derived.body)}")
                 lines.append(describe_face(medical.face))
                 lines.append(describe_surroundings(surroundings(seen_raw)))
                 lines.append(describe_breathing(medical.breathing.reading()))
@@ -2096,6 +2140,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             save_profiles()
         if face_identity is not None:
             face_identity.close()
+        if other_identity is not None:
+            other_identity.close()
         for model in (control_objects, *held_models.values()):
             if model is not None:
                 model.close()

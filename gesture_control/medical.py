@@ -15,6 +15,31 @@ from gesture_control.posture import PostureWatcher
 from gesture_control.views import FRONT, shifted
 
 
+# How long a camera's last reading may still count. Longer than one pose-model interval, so a
+# camera that reads slower than the other does not flicker out between its frames.
+_READING_AGE_S = 0.5
+
+_FLAGS = ("present", "collapse", "shaking", "arms", "lean", "drop")
+
+
+def combine(readings):
+    """One decision from each camera's own reading. None is a camera that is not this person, or
+    has gone quiet: it does not vote. A normal reading from one camera never clears what another
+    camera's own rule sees, and present is true when any voting camera can still see him."""
+    voting = [reading for reading in readings if reading is not None]
+    if not voting:
+        return {name: False for name in _FLAGS}
+    return {name: any(reading[name] for reading in voting) for name in _FLAGS}
+
+
+def linked_flags(flags, person, owner):
+    """`flags` from a second camera, or None unless that camera has confirmed `owner` by name.
+    An unnamed face, or a different person, never adds to his check-in."""
+    if flags is None or owner is None or person is None or person.state != "named" or person.name != owner:
+        return None
+    return flags
+
+
 class MedicalWatch:
     """The signs of the person in view. One owner: the camera loop, or the lab runner."""
 
@@ -26,6 +51,8 @@ class MedicalWatch:
         self.face = None  # the newest FaceSigns, shown; no rule acts on them yet
         self.breathing = BreathingWatcher()  # unproven: shown in the lab only (BREATHING_PROVEN)
         self.activity = ActivityWatcher()  # unproven: shown in the lab only (ACTIVITY_PROVEN)
+        self._flags = None
+        self._flags_at = None
 
     def reset(self):
         self.observations.reset()
@@ -36,14 +63,34 @@ class MedicalWatch:
         self.breathing.reset()
         self.activity.reset()
 
-    def frame(self, scene, now, raw, derived, *, armed, view, upright=None, person=None):
+    def frame(self, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
         """Feed one frame to `scene` (a SandboxAssist). Returns what Ruby says.
 
         `view`: where this camera is (views.py), None when he has not said. The pose rules and the
         hand signs were set from the front, so from any other view they give nothing: their
         measurements are unavailable. `upright`: the person's calibrated upright on this camera,
         or None. `person` is the confirmed name in view, or None. `armed` is false until the lab
-        has finished naming a hand.
+        has finished naming a hand. `also`: another camera's flags for the same person (combine).
+        """
+        flags = combine([self.reading(now, raw, derived, view=view, upright=upright, person=person), also])
+        lines = list(scene.step(now, armed=armed, **flags))
+        if view != FRONT:
+            return lines
+        first = raw.hands[0] if raw.hands else None
+        speed = next((hand.speed for hand in derived.hands if first is not None and hand.track_id == first.track_id),
+                     None)
+        points = raw.head.face_landmarks if raw.head is not None and raw.head.valid else None
+        face = (points[FOREHEAD].y, points[CHIN].y) if points else None
+        for sign in self.signs.update(now, first.image_landmarks if first is not None else None, speed, face,
+                                      checking=scene.phase in ("checkin", "urgent")):
+            lines.extend(scene.sign(sign, now))
+        return lines
+
+    def reading(self, now, raw, derived, *, view, upright=None, person=None):
+        """Update this camera's own signs and return its flags. Does not step the scene.
+
+        From a view other than the front, the pose flags are false: those rules were not set for
+        it, so it reports nothing rather than a reading. Whether he is in view still counts.
         """
         front = view == FRONT
         derived = shifted(derived, upright) if front else derived
@@ -65,17 +112,14 @@ class MedicalWatch:
         self.face = face_signs(raw.head, raw.camera.width, raw.camera.height)
         self.breathing.update(now, raw)
         self.activity.update(now, raw)
-        lines = list(scene.step(now, armed=armed, present=observations.in_view, collapse=collapse,
-                                shaking=observations.observed("hands_fast"), arms=observations.observed("arms_up"),
-                                lean=observations.observed("shoulders_tilted"), drop=dropped))
-        if not front:
-            return lines
-        first = raw.hands[0] if raw.hands else None
-        speed = next((hand.speed for hand in derived.hands if first is not None and hand.track_id == first.track_id),
-                     None)
-        points = raw.head.face_landmarks if raw.head is not None and raw.head.valid else None
-        face = (points[FOREHEAD].y, points[CHIN].y) if points else None
-        for sign in self.signs.update(now, first.image_landmarks if first is not None else None, speed, face,
-                                      checking=scene.phase in ("checkin", "urgent")):
-            lines.extend(scene.sign(sign, now))
-        return lines
+        self._flags = {"present": observations.in_view, "collapse": collapse,
+                       "shaking": observations.observed("hands_fast"), "arms": observations.observed("arms_up"),
+                       "lean": observations.observed("shoulders_tilted"), "drop": dropped}
+        self._flags_at = now
+        return self._flags
+
+    def held(self, now):
+        """This camera's last flags, or None once they are older than one reading may be."""
+        if self._flags is None or now - self._flags_at > _READING_AGE_S:
+            return None
+        return self._flags
