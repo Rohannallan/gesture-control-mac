@@ -501,8 +501,8 @@ def encode_prints(prints):
     return base64.b64encode(np.asarray(prints, np.float16).tobytes()).decode("ascii")
 
 
-def decode_prints(text):
-    return np.frombuffer(base64.b64decode(text), np.float16).astype(np.float32).reshape(-1, 128)
+def decode_prints(text, width=128):
+    return np.frombuffer(base64.b64decode(text), np.float16).astype(np.float32).reshape(-1, width)
 
 
 class KeychainFaces:
@@ -517,8 +517,10 @@ class KeychainFaces:
     appear in the process list.
     """
 
-    def __init__(self, service=KEYCHAIN_SERVICE):
+    def __init__(self, service=KEYCHAIN_SERVICE, *, width=128, looks=ENROL_LOOKS):
         self._service = service
+        self._width = width  # numbers in one print: 128 for a face, 256 for a voice (voice_id.py)
+        self._looks = looks
 
     def load(self):
         faces = {}
@@ -529,7 +531,7 @@ class KeychainFaces:
                 if not text:
                     continue
                 try:
-                    looks.append(decode_prints(text))
+                    looks.append(decode_prints(text, self._width))
                 except ValueError:
                     continue
             if looks:
@@ -537,16 +539,16 @@ class KeychainFaces:
         return faces
 
     def add(self, name, prints):
-        """Keep one more look of this person. Past ENROL_LOOKS the oldest item is reused."""
+        """Keep one more look of this person. Past `looks` the oldest item is reused."""
         if not _NAME.fullmatch(name):
             raise OSError("not a usable name")
         index = self._index()
         items = index.get(name, [])
-        if len(items) >= ENROL_LOOKS:
+        if len(items) >= self._looks:
             item, items = items[0], items[1:]
         else:
             taken = set(items)
-            item = next(candidate for candidate in (name, *(f"{name}#{n}" for n in range(2, ENROL_LOOKS + 2)))
+            item = next(candidate for candidate in (name, *(f"{name}#{n}" for n in range(2, self._looks + 2)))
                         if candidate not in taken)
         self._write(item, encode_prints(prints))
         index[name] = [*items, item]

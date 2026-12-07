@@ -29,6 +29,10 @@ from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.whisper_ear import open_whisper_ear
+from gesture_control.config import VOICE_ENROL_SENTENCES
+from gesture_control.voice_id import MODEL_PATH as VOICE_MODEL_PATH
+from gesture_control.voice_id import VoiceEnrolment, Voiceprints, keychain_voices
+from gesture_control.voice_id import check as voice_check
 
 SPEECH_RATE = 16000
 LEARNED_PHRASES_PATH = Path(__file__).resolve().parent.parent / "models" / "ruby" / "learned-phrases.json"
@@ -439,6 +443,12 @@ _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, 
 _PLACE_ACTIONS = {Command.CAMERA_PLACE, Command.CAMERA_WHERE}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
 # "Remember my face, my name is Asha" and "This is Asha, remember my face" carry the name.
+_VOICE_LEARN = (re.compile(r"(?:remember|learn|save) my voice(?: (?:my name is|as|i am|i m|this is) ([a-z]+(?: [a-z]+)?))?"),
+                re.compile(r"(?:my name is|i am|i m|this is) ([a-z]+(?: [a-z]+)??) (?:and )?(?:remember|learn|save) my voice"))
+_VOICE_FORGET = re.compile(r"(?:forget|delete|remove) my voice(?: (?:my name is|i am|i m|this is) ([a-z]+(?: [a-z]+)?))?")
+_VOICE_WHO = {"who is speaking", "who s speaking", "whose voice is this", "do you know my voice",
+              "do you recognise my voice", "do you recognize my voice", "who am i by voice"}
+_VOICE_STOP = {"stop learning", "stop learning my voice"}
 _FACE_NAME = (re.compile(r"(?:remember|learn|save) my face (?:my name is|as|i am|i m|this is) "
                          r"([a-z]+(?: [a-z]+)?)"),
               re.compile(r"(?:my name is|i am|i m|this is) ([a-z]+(?: [a-z]+)?) (?:and )?(?:remember|learn|save) my face"))
@@ -530,6 +540,21 @@ def thing_request(phrase):
         match = pattern.fullmatch(phrase)
         if match and match[1] not in _NOT_THINGS:
             return command, match[1]
+    return None
+
+
+def voice_request(phrase):
+    """("learn", name or None), ("forget", name or None) or ("who", None) for a voice request, or None."""
+    for pattern in _VOICE_LEARN:
+        match = pattern.fullmatch(phrase)
+        if match:
+            name = match[1]
+            return "learn", (name.title() if name and name.split()[0] not in _NOT_NAMES else None)
+    match = _VOICE_FORGET.fullmatch(phrase)
+    if match:
+        return "forget", (match[1].title() if match[1] else None)
+    if phrase in _VOICE_WHO:
+        return "who", None
     return None
 
 
@@ -964,6 +989,13 @@ class RubyListener:
         self._pending = None
         self._mac_offer = None  # (Action, expires) waiting for a yes; level 2, not a gesture
         self._mac_undo = None  # (path now, folder it came from) after a move or a trash
+        # Voice identity (voice_id.py). Shown in her Terminal and asked about; nothing depends on it
+        # until its thresholds are set from recordings (docs/voice/PLAN.md).
+        self._voices = None  # voice_id.Voiceprints, when the model loaded
+        self._voice_store = None
+        self._voice_prints = {}  # {name: voiceprints} learnt so far
+        self._voice_check = None  # the last sentence's VoiceCheck
+        self._voice_enrol = None  # a "learn my voice" under way
         self._pending_task = None
         self._finished_task = None
         self._interrupt = threading.Event()
@@ -1379,6 +1411,7 @@ class RubyListener:
             return
         ear, whisper_process = whisper
         print("Ruby pipeline: Whisper large-v3-turbo behind Silero VAD.", flush=True)
+        ear.voices = self._open_voices()
         try:
             self._hear_with(sounddevice, ear)
         finally:
@@ -1477,6 +1510,8 @@ class RubyListener:
                 if not accept_waveform(ear, data):
                     continue
                 result = json.loads(ear.Result())
+                if self._voice_heard(ear.take_voice(), result.get("text") or "", time.monotonic()):
+                    continue
                 if result.get("language", "en") != "en" and result.get("text"):
                     print(f"Heard ({result['language']}): {result['text']}", flush=True)
                     self._route_spoken(result, parser)
@@ -1637,6 +1672,9 @@ class RubyListener:
             if reply := self._set_preference(phrase):
                 self._queue_speech(SpokenReply(reply, self._turn, True))
                 return None
+            if (asked := voice_request(phrase)) is not None:
+                self._voice_request(*asked, now)
+                return None
             if (name := face_name(phrase)) is not None:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
             if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
@@ -1769,6 +1807,104 @@ class RubyListener:
             print("\n" + shown + "\n", flush=True)
         self._mac_offer = (asked.action, confirm_until(now))
         self._queue_speech(SpokenReply(asked.speech, self._turn, True))
+
+    def _open_voices(self):
+        """The voice model and the learnt voices, or None: hearing goes on without them."""
+        if not VOICE_MODEL_PATH.is_file():
+            print(f"Voice recognition is off: {VOICE_MODEL_PATH.name} is not in models/ (README.md).", flush=True)
+            return None
+        try:
+            self._voices = Voiceprints()
+        except (RuntimeError, OSError, ImportError) as error:
+            print(f"Voice recognition is off: {error}", flush=True)
+            return None
+        self._voice_store = keychain_voices()
+        self._voice_prints = self._voice_store.load()
+        known = ", ".join(sorted(self._voice_prints)) or "none yet"
+        print(f"Voice recognition: on. Voices learnt: {known}.", flush=True)
+        return self._voices
+
+    def _voice_heard(self, voice, text, now):
+        """Check who said this sentence, or keep it for "learn my voice". True when it was kept."""
+        enrol = self._voice_enrol
+        if enrol is not None:
+            words = " ".join(re.findall(r"[a-z0-9]+", text.casefold())).removeprefix("ruby ")
+            if words in _VOICE_STOP or words in _CANCEL_WORDS:
+                self._voice_enrol = None
+                self._queue_speech(SpokenReply("Okay, I stopped learning your voice.", self._turn, True))
+                return True
+            if now > enrol.until:
+                self._voice_enrol = None
+                self._queue_speech(SpokenReply("I didn't hear enough to learn your voice. Ask me again.",
+                                               self._turn, True))
+            elif text.strip() and exit_command(text) is None:
+                done = enrol.add(*voice) if voice is not None else False
+                print(f"Learning {enrol.name}'s voice: {len(enrol.prints)} of {VOICE_ENROL_SENTENCES} sentences.",
+                      flush=True)
+                if done:
+                    self._voice_enrol = None
+                    self._save_voice(enrol)
+                return True
+        if voice is None or not self._voice_prints or not text.strip():
+            self._voice_check = None
+            return False
+        self._voice_check = voice_check(voice[0], voice[1], self._voice_prints)
+        print(self._voice_check.line(), flush=True)
+        return False
+
+    def _voice_request(self, kind, name, now):
+        """Learn, forget, or say whose voice this was. The Keychain is written off this thread."""
+        say = lambda words: self._queue_speech(SpokenReply(words, self._turn, True))
+        if self._voices is None:
+            say("Voice recognition isn't on, so I can't tell voices apart.")
+            return
+        if kind == "who":
+            heard = self._voice_check
+            if not self._voice_prints:
+                say("I haven't learnt anyone's voice yet. Say: learn my voice, I'm, and your name.")
+            elif heard is None or heard.state == "uncertain":
+                say("I'm not sure whose voice that is.")
+            elif heard.state == "unknown":
+                say("I don't know this voice.")
+            else:
+                say(f"That sounds like {heard.name}.")
+            return
+        if kind == "learn":
+            if name is None:
+                say("Tell me your name with it, such as: learn my voice, I'm Rohan.")
+                return
+            self._voice_enrol = VoiceEnrolment(name, now)
+            say(f"Talk to me for about twenty seconds, {name}. Read anything aloud in your normal voice. "
+                "Say stop learning to stop.")
+            return
+        heard = self._voice_check
+        name = name or (heard.name if heard is not None and heard.state == "named" else None)
+        if name is None or name not in self._voice_prints:
+            say("I can't tell whose voice this is, so I didn't forget anything. "
+                "Say: forget my voice, I'm, and your name.")
+            return
+        store, turn = self._voice_store, self._turn
+
+        def forget():
+            store.forget(name)
+            self._voice_prints = store.load()
+            self._queue_speech(SpokenReply(f"I've forgotten {name}'s voice.", turn, True))
+
+        threading.Thread(target=forget, name="ruby-voice-forget", daemon=True).start()
+
+    def _save_voice(self, enrol):
+        store, turn = self._voice_store, self._turn
+
+        def save():
+            try:
+                store.add(enrol.name, enrol.prints)
+            except OSError:
+                self._queue_speech(SpokenReply("I couldn't keep your voice in the Keychain.", turn, True))
+                return
+            self._voice_prints = store.load()
+            self._queue_speech(SpokenReply(f"I know your voice now, {enrol.name}.", turn, True))
+
+        threading.Thread(target=save, name="ruby-voice-save", daemon=True).start()
 
     def _answer_mac(self, offer, phrase, directed, now):
         """His answer to her question about a Mac action. True when it was one.

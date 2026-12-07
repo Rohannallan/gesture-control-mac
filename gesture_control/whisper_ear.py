@@ -34,6 +34,7 @@ REPLY_S = 10.0  # a transcription that takes longer than this is abandoned
 # Whisper holds about 2.3 GB. It is closed after this long with no sentence to write
 # down, and the next sentence loads it again (about 3 s).
 REST_S = 60.0
+VOICE_WAIT_S = 1.0  # the most a voice check may add once Whisper has written the sentence (about 20 ms)
 
 
 class ProcessLines:
@@ -135,7 +136,11 @@ class WhisperEar:
         self._done = queue.Queue()
         self._generation = 0
         self._result = {"text": "", "language": "en"}
+        self._voice = None
         self.listen = None  # the language besides English to expect, set by Ruby from her preferences
+        # voice_id.Voiceprints, set by Ruby when the voice model is here: each sentence is also read
+        # for who said it, beside Whisper, so it adds no wait.
+        self.voices = None
         self.Reset()
         threading.Thread(target=self._work, name="ruby-whisper", daemon=True).start()
 
@@ -157,12 +162,17 @@ class WhisperEar:
             self._step(frame)
         while True:
             try:
-                generation, text = self._done.get_nowait()
+                generation, text, voice = self._done.get_nowait()
             except queue.Empty:
                 return False
             if generation == self._generation:
-                self._result = text
+                self._result, self._voice = text, voice
                 return True
+
+    def take_voice(self):
+        """(voiceprint, seconds) of the sentence Result just gave, or None when it was not read."""
+        voice, self._voice = self._voice, None
+        return voice
 
     def Result(self):
         """{"text", "language"} as JSON: the language each sentence was heard in (languages.py)."""
@@ -200,7 +210,23 @@ class WhisperEar:
             busy = True
             if generation != self._generation:
                 continue
-            self._done.put((generation, self._transcribe(pcm, self.listen)))
+            voices, voice = self.voices, {}
+            reader = None
+            if voices is not None:
+                reader = threading.Thread(target=_read_voice, args=(voices, pcm, voice), name="ruby-voice", daemon=True)
+                reader.start()
+            heard = self._transcribe(pcm, self.listen)
+            if reader is not None:
+                reader.join(VOICE_WAIT_S)
+            self._done.put((generation, heard, voice.get("print")))
+
+
+def _read_voice(voices, pcm, into):
+    """Who said this sentence. A failure leaves it unread: hearing goes on without it."""
+    try:
+        into["print"] = voices.read(pcm)
+    except (RuntimeError, ValueError) as error:
+        print(f"Ruby could not read the voice: {error}", flush=True)
 
 
 def open_whisper_ear():

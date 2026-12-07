@@ -383,6 +383,17 @@ ENROL_LOOKS = 6  # looks kept per person (owner, 4 December 2026: remembering ag
 ENROL_INTERVAL_S = 0.5  # between faceprints while enrolling
 ENROL_TIMEOUT_S = 12.0
 
+# Voice identity (owner, 7 December 2026; gesture_control/voice_id.py). First settings, not tuned:
+# they are set from the owner's and other people's sentences on this Mac's microphone
+# (docs/voice/PLAN.md). Until then a check is shown, and nothing depends on it.
+VOICE_MATCH_COSINE = 0.5  # at or above, the enrolled person
+VOICE_UNKNOWN_COSINE = 0.3  # below this for everyone enrolled, a voice Ruby does not know
+VOICE_MIN_S = 1.0  # a sentence shorter than this is "not sure"
+VOICE_ENROL_SENTENCES = 4  # sentences kept from one "learn my voice": one look, 2 KB in the Keychain
+VOICE_ENROL_MIN_S = 1.5  # a sentence shorter than this is not kept while learning
+VOICE_ENROL_TIMEOUT_S = 60.0
+VOICE_LOOKS = 6  # "learn my voice" again adds a look; past this the oldest gives way
+
 # Medical observations (M2). The enter values are the lab's first values, unchanged. The exit
 # values give each sign a hysteresis band so a reading near a threshold does not flicker
 # (scope §19, T13); they are first settings, to be checked against the owner's recordings (M4).

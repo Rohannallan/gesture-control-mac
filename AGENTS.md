@@ -234,6 +234,7 @@ audio events are in scope there, under these rules.
 
 - Every measurement, observation and incident belongs to one person. Never merge evidence
   across people.
+- Voice identity follows the same rule as the face (owner, 7 December 2026; `gesture_control/voice_id.py`): voiceprints only for people who asked Ruby to learn their voice, in the Keychain, deletable; no audio is kept. A voice check says named, unknown or uncertain, never a guess, and nothing depends on it until its thresholds are set from recordings.
 - Face identity is local only: templates stay on the Mac, encrypted, deletable, and only for
   people who enrolled. A visitor is "unknown" and gets no profile.
 - Uncertain identity is reported as uncertain, never guessed.

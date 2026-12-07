@@ -73,6 +73,9 @@ curl -L -o models/efficientdet_lite2.tflite \
   https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite
 curl -L -o models/mobilenet_v3_large_embedder.tflite \
   https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_large/float32/latest/mobilenet_v3_large.tflite
+# Ruby's voice recognition (voice_id.py): WeSpeaker ResNet34-LM, CC BY 4.0. SHA-256 7bb2f06e...ec068
+curl -L -o models/voice_wespeaker_resnet34_lm.onnx \
+  https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/main/voxceleb_resnet34_LM.onnx
 ```
 
 The last two let Ruby recognise who is in front of the camera (YuNet, MIT licence; SFace,
