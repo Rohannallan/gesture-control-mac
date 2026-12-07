@@ -124,6 +124,43 @@ class Proposals(unittest.TestCase):
         self.assertEqual(self.propose("message amma on whatsapp saying hi").action.kind, "send-whatsapp")
         self.assertEqual(self.propose("send amma a whatsapp saying hi").action.kind, "send-whatsapp")
 
+    def test_the_words_the_name_and_the_app_in_any_order(self):
+        cases = (
+            ("send i m on my way to amma on whatsapp", "Send I'm on my way to Amma on WhatsApp."),
+            ("message amma i m on my way on whatsapp", "Message Amma I'm on my way on WhatsApp."),
+            ("i m on my way send it to amma on whatsapp", "I'm on my way, send it to Amma on WhatsApp."),
+            ("whatsapp amma i m on my way", "WhatsApp Amma, I'm on my way."),
+            ("send amma a whatsapp saying i m on my way", "Send Amma a WhatsApp saying I'm on my way."),
+            ("send to amma i m on my way via whatsapp", "Send to Amma I'm on my way via WhatsApp."),
+        )
+        for plain, raw in cases:
+            asked = self.propose(plain, raw=raw)
+            self.assertEqual(asked.action.kind, "send-whatsapp", plain)
+            self.assertEqual(asked.action.data[:2], ("Amma", "919800000001"), plain)
+            self.assertEqual(asked.action.data[2].rstrip("."), "I'm on my way", plain)
+
+    def test_the_longest_name_found_wins(self):
+        asked = self.propose("whatsapp priya sharma i ll be late", raw="WhatsApp Priya Sharma I'll be late")
+        self.assertEqual(asked.action.data, ("Priya Sharma", "919800000002", "I'll be late"))
+
+    def test_with_no_app_and_no_saying_she_still_asks_which_app(self):
+        asked = self.propose("tell priya sharma i ll be late")
+        self.assertEqual(asked.action.kind, "choose")
+        self.assertEqual(asked.speech, "On WhatsApp or by email?")
+
+    def test_please_inside_the_message_is_kept(self):
+        asked = self.propose("whatsapp amma saying please call me", raw="WhatsApp Amma saying please call me.")
+        self.assertEqual(asked.action.data[2], "please call me.")
+
+    def test_ordinary_talk_is_not_a_send(self):
+        for sentence in ("tell me a joke", "tell me about my day", "send me the weather"):
+            self.assertIsNone(self.propose(sentence), sentence)
+
+    def test_a_plain_send_to_someone_unknown_is_said(self):
+        asked = self.propose("send the report to my manager")
+        self.assertIsNone(asked.action)
+        self.assertIn("can't find manager", asked.speech)
+
     def test_a_named_app_is_not_asked_again(self):
         asked = self.propose("email priya sharma about the trip saying see you friday")
         self.assertEqual(asked.action.kind, "send-mail")

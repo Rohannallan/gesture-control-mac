@@ -36,14 +36,19 @@ _BLOCKED = re.compile(
     r"\b(?:medical|promoted_rules|keychain|password)\b|"
     r"\b(?:rm|rmdir|unlink|shred|srm)\b|\s-delete\b")
 _DELETES = re.compile(r"\b(?:rm|rmdir|unlink|shred|srm)\b|\s-delete\b")
-_APPS = r"whatsapp|e-mail|e mail|email|mail|imessage|message|text"
-_WORDS = r"(?:saying|that says|to say|that)"
-_SEND = re.compile(
-    rf"^(?:send |write )?(?:an? )?(?P<app>{_APPS})(?: message)?(?: to)? (?P<who>.+?)"
-    rf"(?: on (?P<on>whatsapp|e-mail|e mail|email|imessage))?(?: about (?P<subject>.+?))? {_WORDS} (?P<body>.+)$")
-_SEND_TO = re.compile(
-    rf"^(?:send|write) (?P<who>.+?) an? (?P<app>{_APPS})(?: message)?(?: about (?P<subject>.+?))? {_WORDS} (?P<body>.+)$")
-_RAW_BODY = re.compile(r"\b(?:saying|that says|to say)\b[:,]?\s*(.+)$", re.IGNORECASE | re.DOTALL)
+# A send in any order (owner, 7 December 2026): the words, the person and the app may come in any
+# order. Each reading of the sentence is checked against his WhatsApp chats and Contacts, and the
+# first one whose person is found is the send.
+_APP_WORD = r"whatsapp|e-mail|e mail|email|mail|imessage"
+_VERB = re.compile(rf"^(?:send|text|message|tell|ping|{_APP_WORD})\b")
+_TRAIL_APP = re.compile(rf"\s(?:on|via|by|over|through|using|in|with)\s(?:an? )?(?P<app>{_APP_WORD})(?: message)?$")
+_HEAD_APP = re.compile(
+    rf"(?:^|\s)(?:(?:on|via|by|over|through|using)\s)?(?:an?\s)?(?P<app>{_APP_WORD}|message|text)(?: message)?(?=\s|$)")
+_SEPARATOR = re.compile(r"(?:^|\s)(?:saying|that says|to say)(?:\s|$)")
+_LATER = re.compile(
+    rf"^(?P<body>.+?) (?:and )?(?:send|text|message|{_APP_WORD}) (?:it|that|this)(?: to)? (?P<who>.+)$")
+_NOT_WHO = {"me", "us", "you", "yourself", "myself", "him", "her", "them", "it", "that", "this",
+            "everyone", "everybody", "someone", "somebody"}
 _CHANNEL = {"whatsapp": "whatsapp", "e-mail": "email", "e mail": "email", "email": "email", "mail": "email",
             "imessage": "imessage"}
 _THING = {"whatsapp": "WhatsApp", "email": "email", "imessage": "iMessage"}
@@ -212,9 +217,9 @@ def propose(text, *, raw=None, home=None, apps=None, search=None, people=None):
     plain = _plain(text)
     if not plain or plain in _NOT:
         return None
-    sent = _SEND.match(plain) or _SEND_TO.match(plain)
-    if sent:  # first, so a message that mentions a payment is still a message
-        return _send(sent, raw, home, people or find_people)
+    sent = _send_request(_plain(text, keep_please=True), raw, home, people or find_people)
+    if sent is not None:  # first, so a message that mentions a payment is still a message
+        return sent
     if _PAY.search(plain):
         return Proposal(_NEVER)
     if _UNDO.match(plain):
@@ -281,30 +286,101 @@ def _serious(plain, home, search):
                             "Say delete forever and the file's name. I won't run a delete as a command.")
         action = Action("command", (command,), serious=True)
         return Proposal(f"I'll run {command}. Say {action.words()} to run it.", action)
-    if plain.startswith(("send ", "text ", "whatsapp ", "email ", "message ")):
+    if _VERB.match(plain) and re.search(rf"\b(?:{_APP_WORD}|message|text)\b", plain):
         return Proposal("Tell me who and the words, such as send a WhatsApp to Mom saying hello.")
     return None
 
 
-def _send(match, raw, home, people):
-    """One person on one app, or a question: which app, or which person."""
-    who = match.group("who").strip()
-    if who.startswith("my "):
-        who = who[3:]
-    body = _body(raw) or match.group("body").strip()
-    subject = (match.groupdict().get("subject") or "").strip()
-    named = _CHANNEL.get(match.groupdict().get("on") or "") or _CHANNEL.get(match.group("app"))
-    channels = (named,) if named else ("whatsapp", "email")
-    reached = {}
-    for channel in channels:
-        found = _reach(who, channel, home, people)
-        if isinstance(found, str):
-            if named:
-                return Proposal(found)
+@dataclass(frozen=True)
+class _Reading:
+    """One way to read his sentence as a send. `sure` when its shape names the person (a "saying",
+    a "to <name>", or "send it to <name>"), so a name that is not found is worth saying."""
+
+    who: str
+    body: str
+    app: str | None
+    subject: str = ""
+    sure: bool = False
+
+
+def _send_request(plain, raw, home, people):
+    """A send in whatever order he said it, or None when the sentence is not a send.
+
+    A reading whose person is not in his WhatsApp or Contacts is passed over. When none is found,
+    she says so only for a sentence that is plainly a send; otherwise it is conversation.
+    """
+    readings = _readings(plain)
+    for reading in readings:
+        found = {channel: _reach(reading.who, channel, home, people)
+                 for channel in ((reading.app,) if reading.app else ("whatsapp", "email"))}
+        if any(not isinstance(result, str) for result in found.values()):
+            return _send(reading, found, raw)
+    plain_send = next((reading for reading in readings if reading.sure or reading.app), None)
+    if plain_send is None:
+        return None
+    if plain_send.app:
+        return Proposal(_reach(plain_send.who, plain_send.app, home, people))
+    return Proposal(f"I can't find {plain_send.who} on WhatsApp or in your Contacts.")
+
+
+def _readings(plain):
+    """Every way to read the sentence as (who, words, app), the plainest first."""
+    text, app = plain, None
+    trail = _TRAIL_APP.search(text)
+    if trail:
+        app, text = _CHANNEL[trail.group("app")], text[:trail.start()].strip()
+    readings = []
+    verb = _VERB.match(text)
+    later = _LATER.match(text)
+    if later and verb is None:
+        readings.append(_Reading(later.group("who"), later.group("body"), app, sure=True))
+    if verb is None:
+        return _kept(readings)
+    app = app or _CHANNEL.get(verb.group(0))
+    rest = text[verb.end():].strip()
+    sep = _SEPARATOR.search(rest)
+    if sep:
+        head, body = rest[:sep.start()], rest[sep.end():].strip()
+        for named in _HEAD_APP.finditer(head):
+            app = app or _CHANNEL.get(named.group("app"))
+        head = _HEAD_APP.sub(" ", head).strip().removeprefix("to ").strip()
+        who, _, subject = head.partition(" about ")
+        readings.append(_Reading(who, body, app, subject.strip(), sure=True))
+        return _kept(readings)
+    named = _HEAD_APP.search(rest)
+    if named and len(rest[:named.start()].split()) <= 3:
+        app = app or _CHANNEL.get(named.group("app"))
+        rest = (rest[:named.start()] + " " + rest[named.end():]).strip()
+    rest = rest.removeprefix("to ").strip()
+    if " to " in rest:
+        body, who = rest.rsplit(" to ", 1)
+        if len(who.split()) <= 3:
+            readings.append(_Reading(who, body, app, sure=True))
+    words = rest.split()
+    for size in (3, 2, 1):  # the longest name that is found wins: "priya sharma" over "priya"
+        if len(words) > size:
+            body = " ".join(words[size:]).removeprefix("that ").strip()
+            readings.append(_Reading(" ".join(words[:size]), body, app))
+    return _kept(readings)
+
+
+def _kept(readings):
+    kept = []
+    for reading in readings:
+        who = reading.who.strip().removeprefix("my ").removesuffix(" please").strip()
+        if not who or not reading.body.strip() or who.split()[0] in _NOT_WHO:
             continue
-        reached[channel] = _to_people(found, channel, body, subject)
-    if not reached:
-        return Proposal(f"I can't find {who} on WhatsApp or in your Contacts.")
+        kept.append(_Reading(who, reading.body.strip(), reading.app, reading.subject, reading.sure))
+    return kept
+
+
+def _send(reading, found, raw):
+    """One person on one app, or a question: which app, or which person."""
+    body = _body(raw, reading.body) or reading.body
+    reached = {channel: _to_people(people, channel, body, reading.subject)
+               for channel, people in found.items() if not isinstance(people, str)}
+    if reading.app is not None:
+        return reached[reading.app]
     if len(reached) == 1:
         return next(iter(reached.values()))
     question = "On WhatsApp or by email?"
@@ -366,12 +442,28 @@ def _send_to(person, channel, body, subject):
                     f"Say {action.words()} to send it.", action)
 
 
-def _body(raw):
-    """The message as he said it: everything after "saying", with his capitals and apostrophes."""
-    if not raw:
+def _body(raw, words):
+    """The message as he said it, with his capitals and apostrophes: the part of the sentence as
+    heard that holds `words` in order. A word or two dropped on the way ("please") is kept. The
+    latest place they fit wins, so a name said before the message is not part of it."""
+    wanted = re.findall(r"[a-z0-9]+", words.casefold())
+    if not raw or not wanted:
         return ""
-    found = _RAW_BODY.search(raw)
-    return found.group(1).strip().removesuffix(" Ruby").strip() if found else ""
+    tokens = [(match.group(0).casefold(), match.start(), match.end())
+              for match in re.finditer(r"[A-Za-z0-9]+", raw)]
+    for start in range(len(tokens) - 1, -1, -1):
+        if tokens[start][0] != wanted[0]:
+            continue
+        at, end = start, tokens[start][2]
+        for word in wanted[1:]:
+            ahead = [index for index in range(at + 1, min(at + 4, len(tokens))) if tokens[index][0] == word]
+            if not ahead:
+                break
+            at, end = ahead[0], tokens[ahead[0]][2]
+        else:
+            tail = re.match(r"[.!?]+", raw[end:])
+            return raw[tokens[start][1]:end + (tail.end() if tail else 0)].strip()
+    return ""
 
 
 def _command_blocked(command):
@@ -504,10 +596,11 @@ def _clock(hour, minute, suffix):
     return hour, minute
 
 
-def _plain(text):
-    """Lower case, with dots and :// kept so an address is still an address."""
+def _plain(text, keep_please=False):
+    """Lower case, with dots and :// kept so an address is still an address. A message keeps
+    "please", because it can be part of what he wants sent."""
     words = re.sub(r"[^a-z0-9./:@_+-]+", " ", (text or "").casefold()).replace("whats app", "whatsapp")
-    words = re.sub(r"\b(?:ruby|please|sir)\b", " ", words)
+    words = re.sub(r"\bruby\b" if keep_please else r"\b(?:ruby|please|sir)\b", " ", words)
     return " ".join(words.split())
 
 

@@ -94,3 +94,17 @@ says it.
 
 Not yet: a WhatsApp group by name (the alerts can already send to one), and knowing that the
 voice is his (voice recognition is not built).
+
+## Any order, and a proactive Ruby (7 December 2026)
+
+Owner, 7 December 2026: "the phrases have to be adaptive. I can say the message first and then
+WhatsApp or any other app, or the name, the message and then the app." A send is read in any
+order: "Send I'm on my way to Amma on WhatsApp", "Message Amma I'm on my way on WhatsApp", "I'm on
+my way, send it to Amma on WhatsApp", "WhatsApp Amma saying I'm on my way". Each way of reading the
+sentence is checked against his WhatsApp chats and Contacts, and the first whose person is found is
+the send; the longest name found wins. A sentence that is not plainly a send ("tell me a joke") stays
+conversation. The words keep his capitals and apostrophes, and "please" inside the message stays.
+
+The same day he agreed that Ruby is proactive across the levels: what she read may lead her to offer
+an action, but only his words and his yes start it, and a recipient, address, link or command found
+in what she read is never used (AGENTS.md). The proactive offers themselves are not built yet.
