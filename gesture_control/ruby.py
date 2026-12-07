@@ -25,6 +25,7 @@ from gesture_control.layers import label_request, layer_request
 from gesture_control.vertical import SessionLaunch, Vertical
 from gesture_control.views import place, place_words, views, where_words
 from gesture_control.aevron import context as aevron_context
+from gesture_control.family import context as family_context
 from gesture_control.obsidian import context as obsidian_context
 from gesture_control.mac_act import Action, confirm_until, confirms as mac_confirms, pick as mac_pick, propose as mac_propose
 from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
@@ -1762,7 +1763,8 @@ class RubyListener:
                     ask = text
                     if not phrase.startswith("quoted "):
                         remembered = "\n\n".join(
-                            part for part in (aevron_context(text), obsidian_context(text)) if part)
+                            part for part in (family_context(text), aevron_context(text), obsidian_context(text))
+                            if part)
                         if remembered:
                             ask = text + "\n\n" + remembered
                     try:
@@ -1778,9 +1780,13 @@ class RubyListener:
                     if outcome[0] == "local":
                         answer = {"say": outcome[1], "label": "NONE"}
                     else:
+                        prompt = outcome[1]
+                        known = family_context(text)
+                        if known:
+                            prompt = prompt + "\n\n" + known
                         try:
                             answer = commands.reply(
-                                outcome[1], history, status, preferences, turn=turn,
+                                prompt, history, status, preferences, turn=turn,
                                 on_sentence=speak_early)
                         except (OSError, ValueError):
                             answer = None

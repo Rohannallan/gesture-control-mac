@@ -493,3 +493,6 @@ AEVRON_CONTEXT_CHARS = 900
 OBSIDIAN_EXCERPT = 4000
 OBSIDIAN_CONTEXT_CHARS = 4000
 OBSIDIAN_NOTES = 3
+# The family tree is Family/family.json in that vault (family.py). A turn that names
+# someone attaches that person, cut here so the whole tree is not pasted in.
+FAMILY_CONTEXT_CHARS = 1500
