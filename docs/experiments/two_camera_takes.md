@@ -41,3 +41,31 @@ RW08, RW09 (recordings/rw01-4, rw02, rw02-2, rw03 … rw09). Replayed with
 - **RW06:** caught by the drop at the end, not by shaking: the shaking rule needs both hands in
   view and fast, and the hands were mostly out of view. Shaking of the head and shoulders is in the
   body readings and is not used yet.
+
+## RW07: the blank stare (9 December 2026)
+
+Both takes end with no check-in (rw07, rw07-2). The catalogue allows that (OBS or CHECK), but it is
+a real gap. The stare is plain in the readings: for 80 s the head moved less than 0.5° (spread of
+yaw and pitch per 10 s, against 1–10° in the other takes' ordinary moments), with the face in view
+and the hands still in view. Blink counts from the face shape scores are no use: RW09 shows almost
+none throughout. Not yet a rule: watching a video or reading is also very still for minutes, and
+none of that is recorded. Needs D01 and takes of watching a video and reading, several minutes each.
+
+## The activity readout (9 December 2026)
+
+The lab overlay said "moving 81–95% of the last minute" while he was slumped and still. Two causes:
+speed was measured frame to frame and divided by the shoulder span, which shrinks to about 44 px
+when the shoulders overlap (side camera, or slumped), so 1–2 px of landmark jitter read as up to
+1 shoulder-width a second; and one such frame made the whole second "moving". Slumped, the body
+was also read only in rare jumping guesses (79 readings in 65 s of RW01, against 15 a second).
+
+| Take, still span | Before | After |
+|---|---|---|
+| RW05, Kreo (side) | moving 100% | 0–2% |
+| RW01 slump, Mac (front) | 79–87% | 0–2%, or "mostly unseen" |
+| RW07 stare, Mac | 0% | 0% |
+| RW01 slump, Kreo (side) | 100% | 15–54%: still wrong; the side view of a slump is mostly guesses |
+
+Now: movement across each whole second, against the larger of the shoulder span and the
+nose-to-shoulders distance; a second with fewer than 8 body readings is unseen; a share only when
+half its span was seen. Activity stays unproven and read by nothing but the overlay.

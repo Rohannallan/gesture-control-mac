@@ -48,6 +48,33 @@ class Activity(unittest.TestCase):
         self.assertEqual((reading.still_for_s, reading.moving_last_minute), (None, None))
         self.assertIn("(unproven)", describe(reading))
 
+    def test_jitter_of_overlapping_shoulders_is_still(self):
+        """From the side or slumped, the shoulders overlap: 2 px of jitter is not movement."""
+        watcher = ActivityWatcher()
+        for step in range(int(30.5 * 15)):
+            now = step / 15
+            wobble = (2 if step % 2 else -2) / 640
+            joints = (BodyJoint("left_shoulder", Landmark(0.51 + wobble, 0.6, 0.0, 0.9, 0.9)),
+                      BodyJoint("right_shoulder", Landmark(0.49 + wobble, 0.6, 0.0, 0.9, 0.9)),
+                      BodyJoint("nose", Landmark(0.5, 0.3, 0.0, 0.9, 0.9)))
+            raw = SimpleNamespace(body=BodyObservation(int(now * 1e9), joints, True),
+                                  camera=SimpleNamespace(width=640, height=480))
+            watcher.update(now, raw)
+        reading = watcher.reading()
+        self.assertEqual(reading.moving_last_minute, 0.0)
+        self.assertAlmostEqual(reading.still_for_s, 30, delta=1)
+
+    def test_a_few_readings_a_second_are_unseen_not_moving(self):
+        watcher = ActivityWatcher()
+        for second in range(30):
+            for offset, x in ((0.0, 0.3), (0.5, 0.7)):  # two jumping guesses a second
+                now = second + offset
+                watcher.update(now, _raw(int(now * 1e9), x))
+        watcher.update(30.0, _raw(int(30e9), 0.5, seen=False))
+        reading = watcher.reading()
+        self.assertEqual((reading.still_for_s, reading.moving_last_minute), (None, None))
+        self.assertIn("last minute mostly unseen", describe(reading))
+
 
 if __name__ == "__main__":
     unittest.main()
