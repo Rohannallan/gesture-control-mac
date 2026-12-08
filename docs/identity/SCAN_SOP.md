@@ -31,6 +31,14 @@ The **scan engine** runs the procedure. It does not need Ruby, a microphone or a
 
 Both read one list of stations and one list of messages, so they cannot drift apart.
 
+- **From phone photos (owner, 8 December 2026):** photos from a phone's main back camera (not the
+  0.5x lens), AirDropped to a folder on the Mac and read with
+  `python -m gesture_control --body-scan NAME --photos FOLDER`. Three front and three side photos in
+  the A-pose stand in for the camera's still frames; a second set is the second pass. The same
+  engine, the same per-size checks, the same review. The photos get the same face check, are read
+  on the Mac only, and are never sent anywhere. Photos are for the body profile; the medical
+  layer's movement measures still need live video.
+
 ## 3. Before the scan: the set-up checklist
 
 The engine checks every item it can measure and will not start the first station until each is
@@ -178,9 +186,28 @@ Before the scan's sizes are used by anything else:
 
 1. **P1 Engine.** Stations, per-size jobs, the acceptance chain, two passes, records, replay. Ruby
    and the screen are left out; tested on the 8 December recordings and the drawn body.
-2. **P2 Screen.** `--body-scan NAME`: the full-screen guide, checklist, bars, keys, tones.
+2. **P2 Screen and photos.** `--body-scan NAME`: the full-screen guide, checklist, bars, keys,
+   tones; `--photos FOLDER` for phone photos.
 3. **P3 Ruby.** The same engine started by voice, its lines read aloud, "save the scan".
 4. **P4 Proof.** Section 9, with the owner.
+
+## Tools considered (8 December 2026)
+
+Searched for anything better to build on. Local only (AGENTS.md), so no cloud measuring services.
+
+| Tool | What it is | Reported accuracy | Verdict |
+| ---- | ---------- | ----------------- | ------- |
+| SHAPY (CVPR 2022, open) | Body model fitted from one photo | Chest 5.9, waist 8.5, hips 5.4 cm (HBW validation) | Worse than our target; not adopted |
+| Focused body model (CVPR 2025) | SMPLer-X with a measurement head | Chest about 3.3 cm (secondary source) | Still above 2 cm; a possible second opinion later (S5) |
+| SMPLify-X from one photo | Model fitting | 6.7-8.3% on six people (thesis) | Not adopted |
+| Meta Sapiens / Sapiens2 | Human body-part segmentation (29 parts), depth, normals, high resolution | Segmentation, not measurement | **Candidate**: a sharper outline that knows arm from torso and leg from leg, our weakest step. Runs locally in PyTorch on chosen still frames, off the camera loop. Licence to check (non-commercial weights) |
+| Apple Depth Pro | Metric depth from one picture | Not reported for people | **Candidate to test**: a third check of the scale, and of whether a close-up part is as far as the face |
+| iPhone LiDAR / Face ID depth | Real depth hardware | One-volunteer study: excellent repeatability; no large tape validation | Needs Swift and Apple frameworks, which AGENTS.md rules out; not now |
+| Smartphone body apps | Photogrammetry and models | Waist and hip differ from the tape on average | The tape stays the reference |
+
+Every candidate is kept only if a recorded scan shows it beats the current method against the tape.
+Testing Sapiens or Depth Pro needs still pictures of the scan, which are not recorded today (no
+video by default): the owner decides whether a scan keeps its few chosen frames on the Mac.
 
 ## Owner's decisions (8 December 2026)
 
@@ -190,3 +217,4 @@ Before the scan's sizes are used by anything else:
 - The close-up station is in, for sizes the full-body views could not settle.
 - The marker is not required ("is marker really required?"): his height and his irises are the
   scale; the marker stays optional for others.
+- Photo mode: phone photos read by the same engine.
