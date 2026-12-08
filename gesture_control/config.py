@@ -514,10 +514,13 @@ SCAN_READINGS = 30
 SCAN_VISIBLE = 0.5
 SCAN_STILL = 0.05
 SCAN_SPREAD = 0.15
-SCAN_SAY_S = 5.0
+SCAN_SAY_S = 10.0
 # The same advice is said again only after SCAN_REPEAT_S (owner, 8 December 2026: "it just keeps
-# repeating itself again and again"); different advice may follow after SCAN_SAY_S.
+# repeating itself again and again"); different advice may follow after SCAN_SAY_S, raised from 5 s
+# the same day ("Ruby speaks nonstop"). "Ruby, stop" or "Ruby, wait" keeps all of it back for
+# SCAN_HUSH_S while the scan goes on measuring.
 SCAN_REPEAT_S = 30.0
+SCAN_HUSH_S = 30.0
 # A camera keeps the person's name while a body (a shoulder or a hip) is back in view within
 # SCAN_GAP_S and no other face was named there. Longer than CONTINUITY_GAP_S, for the scan only.
 SCAN_GAP_S = 20.0
@@ -537,8 +540,8 @@ SCAN_TILT = 0.05
 # SCAN_THIGH_BELOW_CM below the crotch.
 SCAN_CHEST_BELOW_CM = 4.0
 SCAN_THIGH_BELOW_CM = 3.0
-# Two cameras at once must agree on the shoulders' and hip joints' heights above the soles within
-# SCAN_AGREE of them, or one of them is tilted or not level, and that view is taken again.
+# The front and side views must agree on the shoulders' and hip joints' heights above the soles within
+# SCAN_AGREE of them, or he or the camera moved between them, and the side view is taken again.
 SCAN_AGREE = 0.02
 # A watching camera that has shown no upright body for SCAN_TURN_S during a scan is tried turned a
 # quarter each way: the owner turns the Kreo on its side for the scan.

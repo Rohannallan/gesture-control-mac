@@ -9,9 +9,14 @@ stop the controller independently of the dialogue model.
 Ruby uses local Whisper behind Silero VAD for recognition, OpenAI `gpt-6.2-sol` for dialogue,
 and Kokoro for speech. The controller validates actions against the session and control
 revision and provides the spoken result. Ruby’s Terminal uses its configured microphone.
-While she is speaking, only “kill the gesture control” and “bye bye, Ruby” are heard, and a
-sentence that is just her own line is ignored. Return still interrupts her and opens the
-next turn. Without an OpenAI key or a connection she keeps her exact phrases.
+While she is speaking, only “kill the gesture control”, “bye bye, Ruby” and “Ruby, stop” (or
+“Ruby, wait”, “stop talking”, “be quiet” and the like) are heard, and a sentence that is just her
+own line is ignored. Her voice keeps what the microphone hears from ending in quiet, so while she
+talks it is written down every 2.5 seconds, each piece overlapping the last by a second, and
+“Ruby, stop” is found anywhere in it with her name beside it (owner, 8 December 2026: “Ruby speaks
+nonstop even when I say Ruby, stop”). “Ruby, stop” between her sentences gets no reply. Either way
+a running session's body scan keeps its advice back for `SCAN_HUSH_S`; alerts are never held.
+Return still interrupts her and opens the next turn. Without an OpenAI key or a connection she keeps her exact phrases.
 
 Her personality is `Ruby training/personality.txt`; the reply format and the action labels are
 added after it in `gesture_control/openai_ruby.py`, so editing the personality cannot break

@@ -3,7 +3,7 @@
 The first scan (I2, `body_scan.py`) measured each part close up and added the height up across
 three pictures. On 8 December its two cameras disagreed on his height by 11%, a thigh came out
 48 cm wide, a foot 10 cm long. The research the owner asked for (summarised at the end) shows what
-accurate systems do instead. This plan combines those practices for two cameras on one Mac.
+accurate systems do instead. This plan combines those practices for the cameras on one Mac.
 
 ## What the accurate systems have in common
 
@@ -18,23 +18,26 @@ accurate systems do instead. This plan combines those practices for two cameras 
 
 ## The combined method
 
-### M1. Two cameras, two views, one moment
+### M1. One camera that sees the whole body
 
-His cameras are already placed for it: the Mac's camera in front, the Kreo at his side. Both
-take their picture at the same moment, so he never turns and nothing moves between the views.
+Revised by the owner on 8 December 2026: the Mac's camera sits on the desk and cannot see him from
+head to toe; only the Kreo can. So the Kreo takes both views, the front and then, after he turns,
+the side. The Mac's camera only checks his face, and names the Kreo's body through the one-person
+link (docs/identity/PLAN.md) when the Kreo is too far away to see his face itself.
 
 - **The Kreo turned on its side** (portrait), 1.5-2 m away at waist height: a tall picture holds
   him head to toe much closer than a wide one. The scan turns its frames upright in software;
-  the cursor never uses a turned camera.
-- **The Mac's camera,** in front: he steps back until Ruby sees his head and his feet. If the room
-  is too small for that, the front view comes from the Kreo instead and he turns once.
-- Ruby guides him into place: "Step back. I can see you from your head to your knees."
+  the cursor never uses a turned camera. While the Kreo has gesture control its picture is the
+  small cursor one, so Ruby asks for gesture control to go to the Mac's camera first.
+- With only the Mac's camera connected, it is used, and Ruby says it has to see his feet.
+- Ruby guides him into place: "Kreo can't see your feet. Step back, or lower it, keeping it level."
+- The front and side views must agree on the shoulders' and hips' heights above the soles within
+  2%, or he or the camera moved between them and the side is taken again.
 
 ### M2. The scale inside each picture
 
 - His told height, 178 cm, against the top of his head and his soles **in the same picture**.
-  Each camera sets its own scale; the two must agree on every shared length (shoulder width,
-  leg length) within 2%, or Ruby asks him to level that camera and takes it again.
+  Each picture sets its own scale.
 - The printed marker (`scale.py`) stays as a check for someone whose height is not known.
 - A camera that is tilted is caught by his own body: a standing person's vertical line through
   head and ankles should be upright in the picture.
@@ -42,8 +45,8 @@ take their picture at the same moment, so he never turns and nothing moves betwe
 ### M3. A set pose, said and checked
 
 - **One pose for both views:** A-pose, arms about 30 degrees from the body, feet hip-width apart,
-  looking ahead. Both pictures are taken at the same moment, so the side view has the same pose;
-  from the side the arms lie in the plane of the body and cover no depth.
+  looking ahead. He keeps it as he turns; from the side the arms lie in the plane of the body and
+  cover no depth.
 - Ruby checks the pose from the joints before counting a reading, as the arm step does now.
 - He is asked for close-fitting clothes; what he wore is noted with the scan.
 
@@ -92,7 +95,8 @@ needs the owner's decision on licence before it is built.
 
 ## Owner's decisions (8 December 2026)
 
-- The Kreo is turned on its side and placed 1.5-2 m away at his side, at waist height, for a scan.
+- The Kreo is turned on its side and placed 1.5-2 m away, at waist height, for a scan. It alone
+  takes the pictures; the Mac's camera on the desk cannot see his feet (revised the same day).
 - He takes one set of tape measurements and tells them to Ruby.
 - SMPL is acceptable for personal use (S5), built only if S3 shows it is needed.
 
@@ -118,9 +122,10 @@ comparison decides whether they are kept.
   depth at every centimetre of height; head, neck and foot from the side.
 - `watch_camera.py` and `app.py`: a watching camera that shows no upright body for SCAN_TURN_S is
   tried turned a quarter each way, and set back when the scan ends.
-- `body_scan.py`: with two cameras, one step for both views at once; with one, the front then the
-  side; the marker first for someone whose height is not known. The two views must agree within
-  SCAN_AGREE, or both start again.
+- `body_scan.py`: the Kreo alone, the front then the side; the marker first for someone whose
+  height is not known. The two views must agree within SCAN_AGREE, or the side is taken again.
+  "Ruby, stop" or "Ruby, wait" keeps her advice back for SCAN_HUSH_S while it goes on measuring,
+  and new advice waits at least SCAN_SAY_S (10 s).
 - `body_check.py`, `identity_ask.told_tape`, `body_profile.tell_tape`: the tape by voice, adult
   ranges, the tape comparison (TAPE_ROUND_CM), doubtful sizes kept as `doubtful_<size>_cm`. A scan
   replaces the last scan's sizes instead of averaging with them. The 1% and 1 cm targets for

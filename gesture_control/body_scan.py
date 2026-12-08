@@ -5,27 +5,29 @@ accurate body-measurement systems do (owner, 8 December 2026):
 
   - The whole body in each picture, head to soles, so the height the person told Ruby sets the
     scale inside that picture (body_measure.py). Nothing is added up across pictures.
-  - A front view and a side view at the same moment: the camera in front, and the one at their
-    side, which may stand on its side for a taller picture (the scan turns it upright, app.py).
-    With one camera, the front first, then they turn.
+  - One camera that sees the whole body: the Kreo, which may stand on its side for a taller
+    picture (the scan turns it upright, app.py). The Mac's camera sits on the desk and cannot see
+    him head to toe (owner, 8 December 2026), so it only checks his face. A front view, then he
+    turns side on.
   - One pose for both: the A-pose, arms about 30 degrees out, feet hip-width apart.
-  - The two cameras must agree on the shoulders' and hip joints' heights above the soles within
-    SCAN_AGREE, or one is tilted or not level and both views are taken again.
+  - The two views must agree on the shoulders' and hip joints' heights above the soles within
+    SCAN_AGREE, or he moved or the camera did, and the side view is taken again.
   - Sizes checked against the range adults fall in and against the person's own tape measure
     (body_check.py) before they are kept as measurements.
 
 Someone whose height is not known holds the printed marker at the chest first (scale.py), which
 gives their height from the same kind of picture.
 
-She does not move on from a step until every camera in it has steady readings for every size it
-needs (SCAN_READINGS readings within SCAN_SPREAD), then says what she got. No time limit. Only
-"stop the scan" ends it early, keeping what was measured.
+She does not move on from a step until it has steady readings for every size it needs
+(SCAN_READINGS readings within SCAN_SPREAD), then says what she got. No time limit. Only "stop the
+scan" ends it early, keeping what was measured. "Ruby, stop" or "Ruby, wait" (Command.HUSH) keeps
+her advice back for SCAN_HUSH_S while the scan goes on measuring; what she got is said after.
 
-No camera names anyone from another camera's face unless the session linked them (one person in
-each camera's view; face_id.linked_person). A reading counts only while that camera has the name:
-its face check named the person with the body beside the face (continuity.belongs), or a link
-named them, and a body has been in view since with no gap longer than SCAN_GAP_S. Ruby says one
-thing at a time.
+The camera names no one from another camera's face unless the session linked them (one person in
+each camera's view; face_id.linked_person). A reading counts only while it has the name: its face
+check named the person with the body beside the face (continuity.belongs), or a link named them,
+and a body has been in view since with no gap longer than SCAN_GAP_S. Ruby says one thing at a
+time.
 
 The sizes are estimates from the cameras: a description of a body, never a health result. One
 owner: the camera loop. Saving happens off it.
@@ -39,7 +41,7 @@ from gesture_control.body_check import DOUBTFUL, checks
 from gesture_control.body_measure import depth_at, ellipse, framing, front, side
 from gesture_control.body_profile import FIELDS, summarise, values
 from gesture_control.config import (SCAN_AGREE, SCAN_GAP_S, SCAN_READINGS, SCAN_REPEAT_S, SCAN_SAY_S, SCAN_SPREAD,
-                                    SCAN_STILL, SCAN_TURN_S, SCAN_VISIBLE)
+                                    SCAN_HUSH_S, SCAN_STILL, SCAN_TURN_S, SCAN_VISIBLE)
 from gesture_control.continuity import belongs
 from gesture_control.scale import marker_cm_per_pixel
 
@@ -78,32 +80,21 @@ _POSE = ("arms out from your sides like an A, about a hand's width from your hip
 class Step:
     key: str
     said: str  # "you from the front"
-    views: tuple  # ((camera, FRONT, SIDE or SCALE), ...)
+    kind: str  # FRONT, SIDE or SCALE
     say: str  # what Ruby says as it starts
 
 
-def _steps(cameras, spoken, told):
-    front_camera = cameras[0]
+def _steps(camera, spoken, told):
     steps = [] if told else [Step(
-        "scale", "your height", ((front_camera, SCALE),),
-        f"First, your height. Stand where {spoken[front_camera]} sees you from the top of your head to your "
-        "feet, and hold the marker card flat against your chest, the printed square facing it.")]
-    if len(cameras) > 1:
-        side_camera = cameras[1]
-        steps.append(Step(
-            "both", "you from the front and the side", ((front_camera, FRONT), (side_camera, SIDE)),
-            f"Stand facing {spoken[front_camera]}, far enough back that it sees you from the top of your head to "
-            f"your feet, with {spoken[side_camera]} at your side seeing you the same way. If "
-            f"{spoken[side_camera]} is standing on its side, that's fine: I'll turn its picture. Hold your "
-            f"{_POSE} Then hold still."))
-    else:
-        camera = front_camera
-        steps.append(Step("front", "you from the front", ((camera, FRONT),),
-                          f"Stand facing {spoken[camera]}, far enough back that it sees you from the top of your head "
-                          f"to your feet. Hold your {_POSE} Then hold still."))
-        steps.append(Step("side", "you from the side", ((camera, SIDE),),
-                          f"Now turn so your left side faces {spoken[camera]}, keeping your arms and feet as they "
-                          "are, and hold still."))
+        "scale", "your height", SCALE,
+        f"First, your height. Stand where {spoken[camera]} sees you from head to feet, and hold the marker card "
+        "flat against your chest, the printed square facing it.")]
+    steps.append(Step("front", "you from the front", FRONT,
+                      f"Stand facing {spoken[camera]}, far enough back that it sees you from head to feet. Hold "
+                      f"your {_POSE} Then hold still."))
+    steps.append(Step("side", "you from the side", SIDE,
+                      f"Now turn so your left side faces {spoken[camera]}. Keep your arms and feet as they are, "
+                      "and hold still."))
     return steps
 
 
@@ -129,8 +120,8 @@ def advice(key, camera):
         "unsettled": "Hold still a little longer. The readings are still changing.",
         "marker": f"I can't see the marker yet. Hold the card flat against your chest, the printed square facing "
                   f"{camera}.",
-        "disagree": "The two cameras don't agree on your proportions, so one of them is tilted or not level. Make "
-                    "sure both are level and see you from head to toe, and I'll measure again.",
+        "disagree": f"Your side view doesn't match your front view. Keep {camera} where it was, stand side on "
+                    "again, and hold still.",
     }[key]
 
 
@@ -236,26 +227,25 @@ def kept(result, tapes=None):
 
 
 class BodyScan:
-    """One person's guided scan. `cameras`: the cameras on, the one in front first. `spoken`: how
-    each camera is said aloud. `told_height_cm`: the height they told Ruby, or None."""
+    """One person's guided scan on `camera`, the one that sees the whole body. `spoken`: how each
+    camera is said aloud. `told_height_cm`: the height they told Ruby, or None."""
 
-    def __init__(self, name, cameras, spoken, now, told_height_cm=None):
+    def __init__(self, name, camera, spoken, now, told_height_cm=None):
         self.name = name
+        self.camera = camera
         self._spoken = spoken
-        self._steps = _steps(cameras, spoken, told_height_cm)
+        self._steps = _steps(camera, spoken, told_height_cm)
         self._at = 0
-        self._named = {camera: False for camera in cameras}
-        self._ever_named = set()
-        self._seen_at = {camera: None for camera in cameras}  # when a body was last in view, per camera
-        self._upright_at = {camera: now for camera in cameras}  # when an upright body was last in view
-        self._last = {camera: None for camera in cameras}  # the newest body reading counted per camera
+        self._named = self._ever_named = False
+        self._seen_at = None  # when a body was last in view
+        self._upright_at = now  # when an upright body was last in view
+        self._last = None  # the newest body reading counted
         self.readings = {}
         self.height_cm = told_height_cm
         self._scale = "told" if told_height_cm else None
         self._said = (None, float("-inf"))
-        start = (f"Let's measure your whole body, {name}. I need to see all of you at once, from the top of your "
-                 "head to your feet, so you'll stand further back than for gesture control. I won't move on until "
-                 "I have steady readings, so take as long as you need. Say stop the scan to end it early.")
+        self._hushed_until = float("-inf")
+        start = f"Let's measure you, {name}. I'll use {spoken[camera]}, and I need all of you in view."
         self._pending = [f"{start} {self._steps[0].say}"]
         self.result = None
 
@@ -264,50 +254,44 @@ class BodyScan:
         return self._steps[self._at]
 
     def needs_turn(self, camera, now):
-        """Whether `camera` is in this step and has shown no upright body for SCAN_TURN_S: perhaps it
+        """Whether `camera` is the scan's and has shown no upright body for SCAN_TURN_S: perhaps it
         stands on its side."""
-        return self.result is None and camera in dict(self.step.views) and \
-            now - self._upright_at[camera] >= SCAN_TURN_S
+        return self.result is None and camera == self.camera and now - self._upright_at >= SCAN_TURN_S
 
-    def turned(self, camera, now):
-        """`camera`'s picture was just turned upright: give it SCAN_TURN_S before trying again."""
-        self._upright_at[camera] = now
+    def turned(self, now):
+        """The picture was just turned upright: give it SCAN_TURN_S before trying again."""
+        self._upright_at = now
 
-    def _follow(self, camera, now, raw, face_name, linked):
-        """Whether `camera` has the name now: named by its own face check, or linked, then a body
+    def _follow(self, now, raw, face_name, linked):
+        """Whether the camera has the name now: named by its own face check, or linked, then a body
         followed since."""
         confirmed = face_name == self.name and (linked or belongs(raw))
         if face_name is not None and face_name != self.name:
-            self._named[camera] = False
+            self._named = False
         elif confirmed:
-            self._named[camera] = True
-            self._ever_named.add(camera)
-        last = self._seen_at[camera]
+            self._named = self._ever_named = True
         if raw.body is not None and any(_seen(raw.body, name) for name in _BODY):
-            if last is not None and now - last > SCAN_GAP_S and not confirmed:
-                self._named[camera] = False
-            self._seen_at[camera] = now
-        elif last is None or now - last > SCAN_GAP_S:
-            self._named[camera] = False
-        return self._named[camera]
+            if self._seen_at is not None and now - self._seen_at > SCAN_GAP_S and not confirmed:
+                self._named = False
+            self._seen_at = now
+        elif self._seen_at is None or now - self._seen_at > SCAN_GAP_S:
+            self._named = False
+        return self._named
 
     def see(self, camera, now, raw, derived_body, face_name, frame=None, linked=False):
-        """One fresh reading from `camera`. `face_name`: whom its face check names now, or None;
-        `linked`: that name came from the other camera or the voice, not this camera's face. `frame`:
-        the picture, needed only while the marker is read."""
-        if self.result is not None or camera not in self._named:
+        """One fresh reading from `camera`; any camera but the scan's is ignored. `face_name`: whom its
+        face check names now, or None; `linked`: that name came from the other camera or the voice,
+        not this camera's face. `frame`: the picture, needed only while the marker is read."""
+        if self.result is not None or camera != self.camera:
             return
         body = raw.body
         if body is not None and body.valid and _seen(body, "nose") and any(
                 _seen(body, f"{s}_ankle") for s in ("left", "right")):
-            self._upright_at[camera] = now
-        named = self._follow(camera, now, raw, face_name, linked)
-        kind = dict(self.step.views).get(camera)
-        if kind is None:
-            return
+            self._upright_at = now
+        kind = self.step.kind
         found, problem = {}, None
-        if not named:
-            problem = "lost" if camera in self._ever_named else "unnamed"
+        if not self._follow(now, raw, face_name, linked):
+            problem = "lost" if self._ever_named else "unnamed"
         elif derived_body is not None and derived_body.shoulder_speed is not None \
                 and derived_body.shoulder_speed > SCAN_STILL:
             problem = "moving"
@@ -326,36 +310,42 @@ class BodyScan:
                 found.update(values(derived_body))
         else:
             found, problem = side(raw, self.height_cm)
-        if problem is None and body.source_timestamp_ns != self._last[camera]:
-            self._last[camera] = body.source_timestamp_ns
+        if problem is None and body.source_timestamp_ns != self._last:
+            self._last = body.source_timestamp_ns
             store = self.readings.setdefault((camera, kind), {})
             for name, value in found.items():
                 store.setdefault(name, []).append(value)
-            if all(len(store.get(name, [])) >= SCAN_READINGS for name in _NEEDS[kind]) \
-                    and not self._steady(camera, kind):
+            if all(len(store.get(name, [])) >= SCAN_READINGS for name in _NEEDS[kind]) and not self._steady():
                 problem = "unsettled"
         if problem is not None:
             self._advise(advice(problem, self._spoken[camera]), now)
 
-    def _steady(self, camera, kind):
-        store = self.readings.get((camera, kind), {})
+    def _steady(self):
+        kind = self.step.kind
+        store = self.readings.get((self.camera, kind), {})
         return all(_steady(store.get(name, [])) for name in _NEEDS[kind])
 
     def _done(self, now):
-        """Every camera in the step steady, and two views agreeing; on disagreement both start again."""
-        if not all(self._steady(camera, kind) for camera, kind in self.step.views):
+        """The step steady; the side view agreeing with the front, or taken again."""
+        if not self._steady():
             return False
-        if {FRONT, SIDE} <= {kind for _, kind in self.step.views}:
+        if self.step.kind == SIDE:
             gap = self._result(False).agreement()
             if gap is not None and gap > SCAN_AGREE:
-                for view in self.step.views:
-                    self.readings.pop(view, None)
-                self._advise(advice("disagree", ""), now)
+                self.readings.pop((self.camera, SIDE), None)
+                self._advise(advice("disagree", self._spoken[self.camera]), now)
                 return False
         return True
 
+    def hush(self, now):
+        """"Ruby, wait": no advice for SCAN_HUSH_S. The scan goes on measuring."""
+        self._hushed_until = now + SCAN_HUSH_S
+        self._pending = []
+
     def _advise(self, text, now):
         said, when = self._said
+        if now < self._hushed_until:
+            return
         if text != said and now - when >= SCAN_SAY_S or now - when >= SCAN_REPEAT_S:
             self._said = (text, now)
             self._pending.append(text)
@@ -367,8 +357,7 @@ class BodyScan:
         """What she got in the step just done, in centimetres."""
         step = self.step
         if step.key == "scale":
-            camera = step.views[0][0]
-            return (f"I've got your height from the marker on {self._spoken[camera]}: {self.height_cm:.0f} "
+            return (f"I've got your height from the marker on {self._spoken[self.camera]}: {self.height_cm:.0f} "
                     "centimetres. Tell me your height some time, say, my height is, and the centimetres, and "
                     "I'll use that instead of the card.")
         result = self._result(False)
@@ -376,18 +365,13 @@ class BodyScan:
         names = ("shoulder_width", "chest_width", "waist_width", "hip_width") if step.key == "front" else \
             ("shoulder_width", "chest_circ", "waist_circ", "hip_circ", "thigh_circ")
         said = [_said(name, sizes[name][0]) for name in names if name in sizes]
-        cameras = " and ".join(self._spoken[camera] for camera, _ in step.views)
-        text = f"I've got {step.said}, on {cameras}" + (": " + ", ".join(said) if said else "") + "."
-        gap = result.agreement()
-        if step.key == "both" and gap is not None:
-            text += f" The two cameras agreed within {gap * 100:.1f}%."
-        return text
+        return f"I've got {step.said}" + (": " + ", ".join(said) if said else "") + "."
 
     def tick(self, now):
         """Move on when the step is done. Returns what Ruby should say."""
         if self.result is None and self._done(now):
             if self.step.key == "scale":
-                found = self.readings.get((self.step.views[0][0], SCALE), {}).get("height_cm", [])
+                found = self.readings.get((self.camera, SCALE), {}).get("height_cm", [])
                 self.height_cm, self._scale = statistics.median(found[-SCAN_READINGS:]), "marker"
             text = self.confirmation()
             self._said = (None, float("-inf"))
@@ -397,6 +381,8 @@ class BodyScan:
             else:
                 self._finish(True)
             self._pending.append(text)
+        if now < self._hushed_until:
+            return []
         said, self._pending = self._pending, []
         return said
 
@@ -411,8 +397,7 @@ class BodyScan:
 
 
 def _missing_words(result):
-    said = {"scale": "your height", "both": "the front and side views", "front": "the front view",
-            "side": "the side view"}
+    said = {"scale": "your height", "front": "the front view", "side": "the side view"}
     return ", ".join(said[key] for key in result.missing)
 
 
@@ -443,16 +428,20 @@ def closing_words(result, saved_where, tapes=None):
 def note_block(result, spoken, day, tapes=None):
     """The Markdown for the person's note in the Family tree: every size in centimetres, with its check."""
     lines = [f"## Body scan, {day}", "",
-             "Measured by Ruby with the cameras: the whole body in each picture, front and side at once. Estimates: "
+             "Measured by Ruby with a camera: the whole body in each picture, front then side. Estimates: "
              "a description of a body, not a health result. Circumferences are ellipses around a width and a "
              "depth; clothes add to them.", ""]
-    views = [f"{spoken[camera]} ({view})" for (camera, view), seen in result.readings.items() if seen]
-    lines.append("Cameras: " + ", ".join(views) + ".")
+    views = defaultdict(list)
+    for (camera, view), seen in result.readings.items():
+        if seen:
+            views[camera].append(view)
+    lines.append("Camera: " + "; ".join(f"{spoken[camera]} ({', '.join(kinds)})" for camera, kinds in views.items())
+                 + ".")
     if result.scale_words():
         lines.append(f"Scale: {result.scale_words()}.")
     gap = result.agreement()
     if gap is not None:
-        lines.append(f"The two cameras agreed within {gap * 100:.1f}%.")
+        lines.append(f"The front and side views agreed within {gap * 100:.1f}%.")
     if result.missing:
         lines.append(f"Not done: {_missing_words(result)}.")
     sizes = result.sizes()

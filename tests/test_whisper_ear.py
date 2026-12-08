@@ -104,6 +104,26 @@ class WhisperEarTest(unittest.TestCase):
         ear = WhisperEar(transcribe, LoudIsSpeech())
         self.assertEqual(settle(ear, feed(ear, audio(whisper_ear.MAX_S + 0.5, True))), ["a long one"])
 
+    def test_while_she_talks_the_sound_is_written_down_every_few_seconds(self):
+        """Owner, 8 December 2026: her voice keeps a sentence from ending in quiet, so "Ruby, stop" was
+        heard only when she finished. Cut every `cut_s`, overlapping so the words are not split."""
+        heard = []
+
+        def transcribe(pcm, listen=None):
+            heard.append(len(pcm) // 2 / RATE)
+            return {"text": "ruby stop", "language": "en"}
+
+        ear = WhisperEar(transcribe, LoudIsSpeech())
+        ear.cut_s = 2.5
+        results = settle(ear, feed(ear, audio(2.6, True)))
+        self.assertEqual(results, ["ruby stop"])  # before she has stopped talking
+        self.assertAlmostEqual(heard[0], 2.5, delta=0.1)
+        feed(ear, audio(1.6, True))
+        time.sleep(0.2)
+        feed(ear, audio(0.05, True))
+        self.assertGreaterEqual(len(heard), 2)  # the next window starts with the last second of this one
+        self.assertAlmostEqual(heard[1], 2.5, delta=0.1)
+
     def test_whisper_rests_when_no_one_speaks_and_comes_back_for_the_next_sentence(self):
         transcribe = mock.Mock(return_value={"text": "Ruby, show me.", "language": "en"})
         rest = mock.Mock()

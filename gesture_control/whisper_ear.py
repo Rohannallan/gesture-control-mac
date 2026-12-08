@@ -30,6 +30,7 @@ START_FRAMES = 2  # 64 ms of speech starts a sentence
 END_S = 0.5  # this much quiet ends it
 PREROLL_S = 0.3  # audio kept from just before the speech was detected
 MAX_S = 15.0  # a sentence this long is sent anyway
+OVERLAP_S = 1.0  # a sentence cut at `cut_s` keeps this much for the next, so "Ruby, stop" is not split
 REPLY_S = 10.0  # a transcription that takes longer than this is abandoned
 # Whisper holds about 2.3 GB. It is closed after this long with no sentence to write
 # down, and the next sentence loads it again (about 3 s).
@@ -138,6 +139,9 @@ class WhisperEar:
         self._result = {"text": "", "language": "en"}
         self._voice = None
         self.listen = None  # the language besides English to expect, set by Ruby from her preferences
+        # Seconds, set by Ruby while she talks: her voice keeps the sentence from ending in quiet, so it
+        # is written down this often, overlapping by OVERLAP_S. None: sentences end in quiet.
+        self.cut_s = None
         # voice_id.Voiceprints, set by Ruby when the voice model is here: each sentence is also read
         # for who said it, beside Whisper, so it adds no wait.
         self.voices = None
@@ -190,8 +194,13 @@ class WhisperEar:
             return
         self._sentence.append(frame)
         self._quiet = self._quiet + 1 if probability < QUIET else 0
-        if self._quiet * FRAME / RATE >= END_S or len(self._sentence) * FRAME / RATE >= MAX_S:
+        seconds = len(self._sentence) * FRAME / RATE
+        ended = self._quiet * FRAME / RATE >= END_S or seconds >= MAX_S
+        if ended or (self.cut_s is not None and seconds >= self.cut_s):
             self._jobs.put((self._generation, np.concatenate(self._sentence).tobytes()))
+            if not ended:
+                self._sentence = self._sentence[-max(1, int(OVERLAP_S * RATE / FRAME)):]
+                return
             self._sentence = []
             self._before.clear()
             self._voiced = 0

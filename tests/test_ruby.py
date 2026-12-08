@@ -18,8 +18,8 @@ from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from datetime import datetime
 
 from gesture_control.ruby import (
-    EMERGENCY_REPLY, Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson, RubyAsleep,
-    RubyListener, SpokenReply, correct_hearing, echoes_playback, exit_command, greeting, is_stop_phrase,
+    _HUSH_WINDOW_S, EMERGENCY_REPLY, Command, CommandInterpreter, CommandRequest, HearingCorrections, PhraseLesson,
+    RubyAsleep, RubyListener, SpokenReply, correct_hearing, echoes_playback, exit_command, greeting, is_stop_phrase,
 )
 from gesture_control.vertical import SessionLaunch, Vertical
 from test_dual_pinch import _EditsOutput
@@ -1024,6 +1024,50 @@ class RubyLaunch(unittest.TestCase):
             listener._decode(stream, 48000, decoder)
         self.assertIn(Command.SLEEP, listener._commands)
 
+    def test_ruby_stop_inside_her_own_sentence_stops_her_and_quiets_the_scan(self):
+        """Owner, 8 December 2026: "Ruby speaks nonstop even when I say Ruby, stop." Her sentence says
+        "stop the scan", so "stop" alone was taken for her echo; with her name beside it, it is his."""
+        listener = RubyListener()
+        listener._speaking = "Hold still. Say stop the scan to end it early."
+        stream = mock.Mock()
+        playback = mock.Mock()
+        playback.is_alive.return_value = True
+
+        def read(_frames):
+            if stream.read.call_count == 2:
+                listener._stop.set()
+            return b"\x00\x00", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps({"text": "hold still ruby stop say stop the scan"})
+        with mock.patch.object(listener, "_play_reply", return_value=playback), mock.patch("builtins.print"), \
+                mock.patch.object(listener, "interrupt") as interrupt:
+            listener._decode(stream, 48000, decoder)
+        interrupt.assert_called()
+        self.assertEqual(set(listener._commands), {Command.HUSH})  # the session's scan holds its advice
+        self.assertEqual(decoder.cut_s, _HUSH_WINDOW_S)  # written down every few seconds while she talks
+
+    def test_ruby_wait_between_her_sentences_gets_no_reply(self):
+        listener = RubyListener()
+        stream = mock.Mock()
+
+        def read(_frames):
+            if stream.read.call_count == 2:
+                listener._stop.set()
+            return b"\x01\x00", False
+
+        stream.read.side_effect = read
+        decoder = mock.Mock()
+        decoder.AcceptWaveform.return_value = True
+        decoder.Result.return_value = json.dumps({"text": "Ruby, wait."})
+        decoder.take_voice.return_value = None
+        with mock.patch.object(listener, "_route") as route, mock.patch("builtins.print"):
+            listener._decode(stream, 16000, decoder)
+        route.assert_not_called()
+        self.assertEqual(set(listener._commands), {Command.HUSH})
+
     def test_an_empty_sentence_is_not_routed(self):
         listener = RubyListener()
         stream = mock.Mock()
@@ -1131,6 +1175,16 @@ class StopTalking(unittest.TestCase):
         for text in ("Ruby, stop", "Ruby, wait", "Ruby, be quiet", "stop talking", "okay Ruby, hold on"):
             self.assertTrue(hush_command(text), text)
             self.assertIsNone(exit_command(text), text)  # gesture control keeps running
+
+    def test_heard_inside_her_own_sentence_it_still_stops_her(self):
+        """Over her voice the microphone hears her words and his together."""
+        from gesture_control.ruby import hush_heard
+        spoken = "Hold still. Say stop the scan to end it early."
+        self.assertTrue(hush_heard("hold still say ruby stop the scan", spoken))
+        self.assertTrue(hush_heard("to end it ruby wait early", spoken))
+        self.assertTrue(hush_heard("stop talking", spoken))
+        self.assertFalse(hush_heard("say stop the scan to end it early", spoken))  # only her own words
+        self.assertFalse(hush_heard("ruby stop", "I'll say it: Ruby, stop."))  # her own sentence
 
     def test_ordinary_words_do_not_stop_her(self):
         from gesture_control.ruby import hush_command

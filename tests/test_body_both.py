@@ -225,6 +225,43 @@ class _Faces:
         pass
 
 
+class _Rohan(_Faces):
+    """A face check that names Rohan."""
+
+    def person(self):
+        return app.Person(app.PERSON_ID, "named", "Rohan")
+
+    def knows(self, name):
+        return name == "Rohan"
+
+
+class TheScanCamera(_Bodies):
+    """Owner, 8 December 2026: only the Kreo sees him head to toe; the Mac's camera sits on the desk."""
+
+    def scan(self, argv):
+        with tempfile.TemporaryDirectory() as bridge:
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def send():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(f"{Command.BODY_SCAN.name}\n")
+
+            run_v0(script((12, hand(**OPEN))), {3: send}, argv=[*argv, "--ruby-session", bridge],
+                   cameras=["mac", "kreo"], faces=_Rohan)
+            return Path(bridge, "replies").read_text(encoding="utf-8")
+
+    def test_the_kreo_measures_and_the_mac_camera_only_checks_his_face(self):
+        replies = self.scan(["--vertical", "combined"])
+        self.assertIn("Let's measure you, Rohan. I'll use the Kreo webcam", replies)
+        self.assertNotIn("Stand facing the Mac", replies)
+
+    def test_with_gesture_control_on_the_kreo_she_asks_for_it_to_be_moved(self):
+        replies = self.scan(["--vertical", "combined", "--camera", "kreo"])
+        self.assertIn("The Kreo webcam has gesture control", replies)
+        self.assertIn("Say give the Mac camera gesture control, then do a body scan.", replies)
+
+
 class EveryOpenCameraChecksFaces(_Bodies):
     """Owner, 8 December 2026: "Ruby needs to use all the cameras that she has access to". With both
     cameras open, each checks faces in its own pictures, whichever one the body is followed on."""

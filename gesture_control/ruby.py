@@ -109,6 +109,9 @@ class Command(Enum):
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
     HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
+    # "Ruby, stop" or "Ruby, wait": she stops talking, and the camera session keeps the body scan's
+    # advice back for a while (body_scan.py). Never an alert. Sent by her, not a phrase of its own.
+    HUSH = "hush"
 
 
 @dataclass(frozen=True)
@@ -370,6 +373,7 @@ _COURTESY = re.compile(r"^(?:please )?(?:(?:can|could|would) you )?(?:please )?"
 _WAKE_WINDOW_S = 3.0
 _ATTENTION_S = 10.0
 _SPEECH_ECHO_S = 0.2
+_HUSH_WINDOW_S = 2.5  # while she talks, what the microphone hears is written down this often
 _CONVERSATION_S = 15.0
 _STATUS_AGE_S = 2.0
 _QUOTED = re.compile(r"""(?<!\w)(?:"[^"]+"|“[^”]+”|‘[^’]+’|'[^']+')(?!\w)""")
@@ -627,6 +631,20 @@ def hush_command(text):
     addressed, phrase = _request(text)
     phrase = phrase.removesuffix(" ruby").removeprefix("ok ").removeprefix("okay ")
     return (addressed and phrase in _HUSH_NAMED) or phrase in _HUSH_ANY
+
+
+def hush_heard(text, spoken):
+    """True when "Ruby, stop" (or "Ruby, wait" and the rest) is somewhere in a sentence heard while she
+    talks, with her name beside it, and she is not saying those words herself. Over her voice the
+    sentence holds her own words as well, so the whole of it is never one command (owner, 8 December
+    2026: "Ruby speaks nonstop even when I say Ruby, stop")."""
+    if not text:
+        return False
+    heard = f" {' '.join(re.findall(r'[a-z0-9]+', correct_hearing(text)))} "
+    said = f" {' '.join(re.findall(r'[a-z0-9]+', (spoken or '').casefold()))} "
+    asked = [f" ruby {phrase} " for phrase in _HUSH_NAMED] + [f" {phrase} ruby " for phrase in _HUSH_NAMED] + \
+        [f" {phrase} " for phrase in _HUSH_ANY]
+    return any(phrase in heard and phrase not in said for phrase in asked)
 
 
 def is_stop_phrase(result):
@@ -1147,7 +1165,7 @@ class RubyListener:
                 else:
                     self.speak(words)
                 continue
-            if command is Command.URGENT:  # its card was spoken when it was heard
+            if command in (Command.URGENT, Command.HUSH):  # the card was spoken when heard; no session to quiet
                 continue
             if command in _IDLE_ASSIST:
                 self.speak(_IDLE_ASSIST[command])
@@ -1255,6 +1273,13 @@ class RubyListener:
             self.theme.stop()
         elif reply := self.theme.request():
             self._queue_speech(SpokenReply(reply, self._turn))
+
+    def _hush(self):
+        """"Ruby, stop": she stops talking, and a running session keeps its scan's advice back."""
+        self.interrupt()
+        with self._condition:
+            self._commands.append(Command.HUSH)
+            self._condition.notify_all()
 
     def interrupt(self):
         self._interrupt.set()
@@ -1536,6 +1561,9 @@ class RubyListener:
                     playback = self._play_reply()
                     if playback is None and not self._replies:
                         self._quiet.set()
+                # Over her voice a sentence never ends in quiet: it is cut every few seconds instead,
+                # so "Ruby, stop" is heard while she is still talking.
+                ear.cut_s = _HUSH_WINDOW_S if playback is not None else None
                 buffer, overflowed = stream.read(max(1, rate // 12))
                 data = resample_pcm(bytes(buffer), rate)
                 if not heard_audio:
@@ -1555,9 +1583,9 @@ class RubyListener:
                         heard = exit_command(heard_text)
                         if heard is not None and not echoes_playback(heard_text, self._speaking):
                             self._queue_exit(heard)
-                        elif hush_command(heard_text) and not echoes_playback(heard_text, self._speaking):
+                        elif hush_heard(heard_text, self._speaking):
                             print(f"Heard: {heard_text} (she stops talking)", flush=True)
-                            self.interrupt()
+                            self._hush()
                     continue
                 if not accept_waveform(ear, data):
                     continue
@@ -1577,6 +1605,9 @@ class RubyListener:
                 print(f"Heard: {heard}", flush=True)
                 if text != heard:
                     print(f"Using: {text}", flush=True)
+                if hush_command(text):  # between her sentences: no reply, which would only be more talk
+                    self._hush()
+                    continue
                 self._route({"text": text}, lesson, parser)
         finally:
             self._stop.set()

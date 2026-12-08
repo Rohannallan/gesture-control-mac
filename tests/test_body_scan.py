@@ -1,6 +1,7 @@
-"""The guided body scan (docs/identity/MEASURE_PLAN.md, S1-S3): the whole body in each picture,
-the told height setting the scale inside it, front and side at once, a set pose, lines found on the
-body, the two cameras agreeing, and every size checked for sense and against the tape."""
+"""The guided body scan (docs/identity/MEASURE_PLAN.md, S1-S3): the whole body in each picture of
+the Kreo, the told height setting the scale inside it, front then side, a set pose, lines found on
+the body, the two views agreeing, every size checked for sense and against the tape, and quiet when
+he says "Ruby, wait"."""
 
 import json
 import tempfile
@@ -15,7 +16,7 @@ from gesture_control.body_check import CHECKED, DOUBTFUL, SCALE, UNCHECKED, chec
 from gesture_control.body_measure import Outline, ellipse, front, side
 from gesture_control.body_profile import BodyProfiles
 from gesture_control.body_scan import BodyScan, closing_words, kept, note_block
-from gesture_control.config import SCAN_READINGS, SCAN_STILL, SCAN_TURN_S
+from gesture_control.config import SCAN_HUSH_S, SCAN_READINGS, SCAN_STILL, SCAN_TURN_S
 from gesture_control.family import write_body_scan
 from gesture_control.scale import write_sheet
 from gesture_control.signals import BodyDerivedSignals
@@ -98,16 +99,11 @@ class Checks(unittest.TestCase):
         self.assertEqual(found["thigh_circ"], (DOUBTFUL, "made from a doubtful width or depth"))
 
 
-def _feed(scan, t, count, mac=None, kreo=None, mac_face="Rohan", kreo_face="Rohan", kreo_linked=True, frame=None,
-          derived=STILL):
-    """`count` readings at a tenth of a second: `mac` and `kreo` make each camera's picture from a stamp."""
+def _feed(scan, t, count, picture, face="Rohan", linked=False, frame=None, derived=STILL, camera=KREO):
+    """`count` readings at a tenth of a second from `camera`; `picture` makes its picture from a stamp."""
     for _ in range(count):
         t += 0.1
-        stamp = round(t * 10)
-        if mac is not None:
-            scan.see(MAC, t, mac(stamp), derived, mac_face, frame)
-        if kreo is not None:
-            scan.see(KREO, t, kreo(stamp), derived, kreo_face, frame, linked=kreo_linked)
+        scan.see(camera, t, picture(round(t * 10)), derived, face, frame, linked=linked)
     return t
 
 
@@ -116,70 +112,110 @@ def _front(stamp):
 
 
 def _side(stamp):
+    """Side on, his face out of view: the name holds by his body."""
     return drawn.side(stamp)
 
 
-def _two(told=TALL):
-    scan = BodyScan("Rohan", [MAC, KREO], SPOKEN, 0.0, told_height_cm=told)
+def _scan(told=TALL):
+    scan = BodyScan("Rohan", KREO, SPOKEN, 0.0, told_height_cm=told)
     scan.tick(0.0)
     return scan
 
 
-class TwoCamerasAtOnce(unittest.TestCase):
-    def test_front_and_side_at_the_same_moment_then_done(self):
-        scan = _two()
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, _side)
+def _scanned(told=TALL):
+    scan = _scan(told)
+    t = _feed(scan, 0.0, SCAN_READINGS, _front)
+    scan.tick(t)
+    t = _feed(scan, t, SCAN_READINGS, _side, face=None)
+    scan.tick(t)
+    return scan
+
+
+class TheKreoAlone(unittest.TestCase):
+    """Owner, 8 December 2026: only the Kreo sees him head to toe; the Mac's camera sits on the desk."""
+
+    def test_the_front_then_he_turns(self):
+        scan = BodyScan("Rohan", KREO, SPOKEN, 0.0, told_height_cm=TALL)
+        opening = scan.tick(0.0)[0]
+        self.assertIn("I'll use the Kreo webcam", opening)
+        self.assertIn("Stand facing the Kreo webcam", opening)
+        t = _feed(scan, 0.0, SCAN_READINGS, _front)
         said = scan.tick(t)
-        self.assertIn("I've got you from the front and the side, on the Mac's camera and the Kreo webcam", said[-1])
-        self.assertIn("agreed within 0.0%", said[-1])
+        self.assertIn("I've got you from the front: shoulder width, joint to joint 34 centimetres", said[-1])
+        self.assertIn("Now turn so your left side faces the Kreo webcam", said[-1])
+        t = _feed(scan, t, SCAN_READINGS, _side, face=None)
+        self.assertIn("I've got you from the side", scan.tick(t)[-1])
         self.assertTrue(scan.result.finished)
         sizes = scan.result.sizes()
         self.assertAlmostEqual(sizes["chest_circ"][0], ellipse(32.0, 24.0), delta=1.0)
         self.assertAlmostEqual(sizes["hip_circ"][0], ellipse(36.0, 22.0), delta=1.0)
         self.assertEqual(sizes["height"][0], TALL)
+        self.assertEqual(scan.result.agreement(), 0.0)
 
-    def test_cameras_that_disagree_start_again(self):
-        """The side camera tilted: its shoulders sit 4 cm lower than the front camera's."""
-        scan = _two()
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, lambda stamp: drawn.side(stamp, shoulder_y=36))
+    def test_the_mac_camera_counts_for_nothing(self):
+        scan = _scan()
+        _feed(scan, 0.0, SCAN_READINGS, _front, camera=MAC)
+        self.assertEqual(scan.readings, {})
+
+    def test_a_side_view_that_does_not_match_the_front_is_taken_again(self):
+        """He or the camera moved between the views: the shoulders sit 4 cm lower side on."""
+        scan = _scan()
+        t = _feed(scan, 0.0, SCAN_READINGS, _front)
+        scan.tick(t)
+        t = _feed(scan, t, SCAN_READINGS, lambda stamp: drawn.side(stamp, shoulder_y=36), face=None)
         said = scan.tick(t)
         self.assertIsNone(scan.result)
-        self.assertIn("The two cameras don't agree", " ".join(said))
-        self.assertEqual(scan.readings, {})
-        t = _feed(scan, t, SCAN_READINGS, _front, _side)
+        self.assertIn("Your side view doesn't match your front view.", " ".join(said))
+        self.assertNotIn((KREO, "side"), scan.readings)
+        self.assertIn((KREO, "front"), scan.readings)
+        t = _feed(scan, t, SCAN_READINGS, _side, face=None)
         scan.tick(t)
         self.assertIsNotNone(scan.result)
 
-    def test_each_camera_counts_only_with_the_name(self):
-        """The side camera never saw his face: without a link it counts nothing."""
-        scan = _two()
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, _side, kreo_linked=False)
-        said = scan.tick(t)
-        self.assertIsNone(scan.result)
+    def test_it_counts_only_with_the_name(self):
+        scan = _scan()
+        said = scan.tick(_feed(scan, 0.0, SCAN_READINGS, _side, face=None))
+        self.assertEqual(scan.readings, {})
         self.assertIn("Look at the Kreo webcam for a moment, so it can see your face.", said)
 
+    def test_a_name_linked_from_the_mac_camera_counts(self):
+        """His face far away on the Kreo: the Mac's camera named him, one person in each view."""
+        scan = _scan()
+        _feed(scan, 0.0, SCAN_READINGS, lambda stamp: drawn.front(stamp, face=False), linked=True)
+        self.assertIn((KREO, "front"), scan.readings)
+
     def test_someone_else_s_face_counts_for_nothing(self):
-        scan = _two()
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, _side, mac_face="Nani")
-        scan.tick(t)
-        self.assertNotIn((MAC, "front"), scan.readings)
+        scan = _scan()
+        scan.tick(_feed(scan, 0.0, SCAN_READINGS, _front, face="Nani"))
+        self.assertEqual(scan.readings, {})
 
     def test_moving_counts_for_nothing(self):
-        scan = _two()
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, _side,
-                  derived=BodyDerivedSignals(0, 0, shoulder_speed=SCAN_STILL * 2))
+        scan = _scan()
+        t = _feed(scan, 0.0, SCAN_READINGS, _front, derived=BodyDerivedSignals(0, 0, shoulder_speed=SCAN_STILL * 2))
         self.assertIn("Good. Now hold still for a moment.", scan.tick(t))
         self.assertEqual(scan.readings, {})
 
     def test_the_wrong_pose_is_said_once_not_again_and_again(self):
-        scan = _two()
-        t = _feed(scan, 0.0, 100, lambda stamp: drawn.front(stamp, arms_deg=5), _side)
-        said = scan.tick(t)
+        scan = _scan()
+        said = scan.tick(_feed(scan, 0.0, 100, lambda stamp: drawn.front(stamp, arms_deg=5)))
         self.assertEqual(sum("like an A" in text for text in said), 1)
+
+    def test_ruby_wait_keeps_her_quiet_while_the_scan_goes_on(self):
+        """Owner, 8 December 2026: "Ruby speaks nonstop even when I say Ruby, stop or Ruby, wait." """
+        scan = _scan()
+        scan.hush(0.0)
+        t = _feed(scan, 0.0, SCAN_READINGS, _front)
+        self.assertEqual(scan.tick(t), [])  # measured, said nothing
+        self.assertEqual(scan.step.key, "side")
+        t = _feed(scan, t, 50, lambda stamp: drawn.front(stamp, arms_deg=5))  # facing it still: advice kept back
+        self.assertEqual(scan.tick(t), [])
+        said = scan.tick(SCAN_HUSH_S + 0.1)
+        self.assertEqual(len(said), 1)
+        self.assertIn("I've got you from the front", said[0])
 
     def test_a_camera_on_its_side_is_turned(self):
         """No upright body for SCAN_TURN_S: the Kreo may be standing on its side."""
-        scan = _two()
+        scan = _scan()
         sideways = drawn.side()
         joints = tuple(j.__class__(j.name, j.landmark.__class__(j.landmark.y, j.landmark.x, 0.0, 0.0, 0.0))
                        for j in sideways.body.joints)  # nothing seen surely: the pose model finds no one upright
@@ -187,47 +223,33 @@ class TwoCamerasAtOnce(unittest.TestCase):
         scan.see(KREO, 1.0, sideways, STILL, None)
         self.assertFalse(scan.needs_turn(KREO, SCAN_TURN_S - 0.1))
         self.assertTrue(scan.needs_turn(KREO, SCAN_TURN_S))
-        scan.turned(KREO, SCAN_TURN_S)
+        self.assertFalse(scan.needs_turn(MAC, SCAN_TURN_S))  # only the scan's camera
+        scan.turned(SCAN_TURN_S)
         self.assertFalse(scan.needs_turn(KREO, SCAN_TURN_S + 1.0))
         scan.see(KREO, 2 * SCAN_TURN_S + 1, drawn.side(1), STILL, None)
         self.assertFalse(scan.needs_turn(KREO, 2 * SCAN_TURN_S + 1))
-
-
-class OneCamera(unittest.TestCase):
-    def test_the_front_then_he_turns(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=TALL)
-        self.assertIn("Stand facing the Mac's camera", scan.tick(0.0)[0])
-        t = _feed(scan, 0.0, SCAN_READINGS, _front)
-        self.assertIn("Now turn so your left side faces the Mac's camera", scan.tick(t)[-1])
-        t = _feed(scan, t, SCAN_READINGS, lambda stamp: drawn.side(stamp, face=True))
-        scan.tick(t)
-        self.assertIsNotNone(scan.result)
-        self.assertAlmostEqual(scan.result.sizes()["waist_depth"][0], 20.0, delta=1.0)
 
     def test_without_a_height_the_marker_gives_it(self):
         frame = np.full((drawn.HEIGHT, drawn.WIDTH), 255, np.uint8)
         marker = cv2.aruco.generateImageMarker(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50), 0, 60)
         frame[300:360, 240:300] = marker  # 15 cm across in 60 pixels: 4 pixels a centimetre, as drawn
         frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
+        scan = BodyScan("Rohan", KREO, SPOKEN, 0.0)
         self.assertIn("hold the marker card flat against your chest", scan.tick(0.0)[0])
-        t = _feed(scan, 0.0, SCAN_READINGS, _front, frame=frame)
-        said = scan.tick(t)
+        said = scan.tick(_feed(scan, 0.0, SCAN_READINGS, _front, frame=frame))
         self.assertIn("I've got your height from the marker", said[-1])
         self.assertAlmostEqual(scan.height_cm, TALL, delta=1.0)
 
     def test_stopping_keeps_what_was_measured_and_says_what_was_not_done(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=TALL)
-        t = _feed(scan, 0.0, SCAN_READINGS, _front)
-        scan.tick(t)
+        scan = _scan()
+        scan.tick(_feed(scan, 0.0, SCAN_READINGS, _front))
         scan.stop()
         self.assertEqual(scan.result.missing, ["side"])
-        words = closing_words(scan.result, "Saved.")
-        self.assertIn("We stopped before the side view.", words)
+        self.assertIn("We stopped before the side view.", closing_words(scan.result, "Saved."))
         self.assertIn("chest_width", scan.result.sizes())
 
     def test_without_the_scale_no_centimetres_are_kept(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
+        scan = BodyScan("Rohan", KREO, SPOKEN, 0.0)
         scan.stop()
         self.assertEqual(scan.result.sizes(), {})
         self.assertIn("Nothing was saved", closing_words(scan.result, ""))
@@ -263,8 +285,7 @@ class Kept(unittest.TestCase):
         self.assertEqual(profile["torso_m"][0], 0.5)
 
     def test_doubtful_sizes_are_not_kept_as_measurements(self):
-        scan = _two()
-        scan.tick(_feed(scan, 0.0, SCAN_READINGS, _front, _side))
+        scan = _scanned()
         trusted, doubtful = kept(scan.result, {"waist_circ": 70.0})
         self.assertIn("waist_circ", doubtful)  # 6 cm over the tape
         self.assertNotIn("waist_circ", trusted)
@@ -284,16 +305,14 @@ class FamilyNote(unittest.TestCase):
         return root
 
     def scanned(self, tapes=None):
-        scan = _two()
-        scan.tick(_feed(scan, 0.0, SCAN_READINGS, _front, _side))
-        return note_block(scan.result, SPOKEN, "8 December 2026", tapes)
+        return note_block(_scanned().result, SPOKEN, "8 December 2026", tapes)
 
     def test_every_size_with_its_check(self):
         block = self.scanned({"chest_circ": 88.0})
         self.assertIn("| height | 180.0 cm |", block)
         self.assertIn("Scale: the told height, 180 cm, top of the head to the soles in each picture.", block)
-        self.assertIn("Cameras: the Mac's camera (front), the Kreo webcam (side).", block)
-        self.assertIn("The two cameras agreed within 0.0%.", block)
+        self.assertIn("Camera: the Kreo webcam (front, side).", block)
+        self.assertIn("The front and side views agreed within 0.0%.", block)
         self.assertRegex(block, r"\| chest circumference \| 88\.\d cm \| .* \| checked: within 0\.\d cm of the tape \|")
         self.assertIn("| waist circumference |", block)
 

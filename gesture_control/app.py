@@ -725,7 +725,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     heard = None  # (VoiceCheck, session seconds) of the last sentence Ruby checked, while she runs
     asked_who = None  # (request, when) while "who do you see" waits for a fresh look
     scan = None  # the guided body scan while it runs (body_scan.py)
-    scan_started = (False, False)  # (started the second camera, followed the body on both) for it
+    scan_started = False  # the scan started the second camera
     scan_said = []  # what the scan's saving thread has for Ruby to say
     asked_what = None  # (request, command, when, the look before) while "what am I holding" waits for a fresh look
     # (request, WHO or SEE, [(camera, its look, offered frames by step)]) while "who do you see
@@ -1010,6 +1010,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = tell_height(request.argument if request else None)
             elif command is Command.TAPE:
                 outcome, text = tell_tape(request.argument if request else None)
+            elif command is Command.HUSH:  # "Ruby, wait": the scan keeps its advice back; nothing else changes
+                if scan is not None:
+                    scan.hush(to_seconds(last_ns or 0))
+                continue
             elif command is Command.BODY_SCAN_OFF:
                 if scan is None:
                     outcome, text = "already_set", "No body scan is running."
@@ -1365,8 +1369,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         return "applied", both_words(camera_choice, True)
 
     def start_scan(name):
-        """"Do a body scan": the person, by face, on every camera that can be on. (outcome, what Ruby says)."""
-        nonlocal scan, scan_started, body_both, control_body
+        """"Do a body scan": the person, by face, on the camera that sees the whole body. (outcome, what Ruby
+        says)."""
+        nonlocal scan, scan_started
         if body_tracker is None or face_identity is None:
             return "blocked", "I can't do a body scan: the body and face models aren't installed. See README.md (Setup)."
         if scan is not None:
@@ -1377,23 +1382,25 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if not face_identity.knows(name):
             return "blocked", (f"I don't know {name}'s face yet. The scan needs the face first: say remember me, "
                                f"my name is {name}.")
+        # The camera that sees him head to toe (owner, 8 December 2026): the Kreo, whenever it is
+        # connected. The Mac's camera sits on the desk and only checks his face.
+        there = present()
+        camera = next((choice for choice in there if choice != DEFAULT_CAMERA), DEFAULT_CAMERA)
+        if camera == camera_choice and camera != DEFAULT_CAMERA:
+            return "blocked", (f"{spoken(camera)[0].upper()}{spoken(camera)[1:]} has gesture control, so its picture "
+                               "is the small one the cursor uses, and I can't turn it upright. Say give the Mac "
+                               "camera gesture control, then do a body scan.")
         started = False
-        if watcher is None and other_room is None and other(camera_choice) in present():
+        if camera != camera_choice and watcher is None and other_room is None:
             started = start_watching()[0] == "applied"
-        two = watcher is not None and other_room is None
-        followed = False
-        if two and not body_both:
-            body_both, followed = True, True
-            if control_body is None:
-                control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control")
-        cameras = [camera_choice, watcher.choice] if two else [body_camera()]
-        cameras.sort(key=lambda choice: (camera_views.get(choice) != FRONT, choice != DEFAULT_CAMERA))
-        scan_started = (started, followed)
-        scan = BodyScan(name, cameras, {choice: spoken(choice) for choice in cameras}, to_seconds(last_ns or 0),
+        if camera != camera_choice and (watcher is None or watcher.choice != camera):
+            return "blocked", f"I can't open {spoken(camera)} for the scan right now."
+        scan_started = started
+        scan = BodyScan(name, camera, {choice: spoken(choice) for choice in there}, to_seconds(last_ns or 0),
                         profiles.told_height(name) if profiles is not None else None)
         text = " ".join(scan.tick(to_seconds(last_ns or 0)))
-        if not two:
-            text += f" Only {spoken(cameras[0])} is on, so I'll measure all of you with it."
+        if camera == DEFAULT_CAMERA:
+            text += f" Only {spoken(camera)} is connected, so it has to be low enough to see your feet."
         return "applied", text
 
     def tell_height(argument):
@@ -1475,20 +1482,16 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if watcher is not None and scan.needs_turn(watcher.choice, now):
             turns = (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE)
             watcher.turn = turns[(turns.index(watcher.turn) + 1) % len(turns)]
-            scan.turned(watcher.choice, now)
+            scan.turned(now)
 
     def end_scan():
         """Put the camera set-up back, keep the scan (Keychain and the Family note, off the camera
         loop), and have Ruby say what was measured."""
-        nonlocal scan, body_both
+        nonlocal scan
         done, scan = scan, None
-        started, followed = scan_started
-        if followed:
-            body_both = False
-            medical_other.reset()
         if watcher is not None:
             watcher.turn = None
-        if started:
+        if scan_started:
             stop_watching()
         result = done.result
         names = {choice: spoken(choice) for choice, _ in result.readings}

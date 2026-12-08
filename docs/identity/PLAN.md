@@ -81,11 +81,11 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
 - **I2** (`body_scan.py`, `body_measure.py`, `body_check.py`, `scale.py`): the guided scan of the
   whole body, rebuilt on 8 December 2026 to the method in docs/identity/MEASURE_PLAN.md (S1-S3).
   The first version measured each part close up and added the height up across pictures; its two
-  cameras disagreed by 11%. Now each camera sees him from head to soles, the Mac's camera in front
-  and the Kreo at his side (turned upright in software when it stands on its side), both at the
-  same moment, in one A-pose. His told height sets the scale inside each picture. Widths are read
-  at lines found on the outline (below the armpits, the narrowest waist, the widest hips, below the
-  crotch, the widest calf), depths at the same heights from the side. The two cameras must agree on
+  cameras disagreed by 11%. Now the Kreo sees him from head to soles (turned upright in software
+  when it stands on its side), from the front and then side on, in one A-pose; the Mac's camera
+  on the desk cannot see his feet and only checks his face. His told height sets the scale inside
+  each picture. Widths are read at lines found on the outline (below the armpits, the narrowest waist, the widest hips, below the
+  crotch, the widest calf), depths at the same heights from the side. The two views must agree on
   the shoulder and hip joints' heights within SCAN_AGREE. Every size is checked against adult
   ranges and against his tape measure ("my waist is 86 centimetres"); a doubtful one is kept apart
   and never read as a measurement. No time limit; Ruby moves on only with steady readings, and
