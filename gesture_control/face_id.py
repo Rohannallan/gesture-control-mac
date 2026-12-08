@@ -6,7 +6,8 @@ people who asked Ruby to remember them, and are deleted when they ask. Recogniti
 measurements and incidents these are. It is not security: it unlocks and authorises nothing.
 
 The two models are loaded for each check and released after it (about 30 ms on an M5), so they
-hold no memory between checks. Checks run on their own thread, never in the cursor path. Once
+hold no memory between checks; a wake look, which checks every picture for a few seconds, loads
+them once for the look (Faceprints). Checks run on their own thread, never in the cursor path. Once
 someone is named, the face tracker that already runs keeps the name while their face stays in
 view; a check confirms it now and then.
 """
@@ -58,6 +59,33 @@ class Person:
 
 
 NOBODY = Person(PERSON_ID, "no_face")
+
+
+# OpenCV 5's DNN engine warns, for every model it loads, that it ignores the processor target it
+# was given (owner, 8 December 2026: "what are these warnings?"). Errors are still printed.
+cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
+
+
+class Faceprints:
+    """faceprint() with both models loaded once, for one look's pictures, on one thread."""
+
+    def __init__(self, detector_path, recognizer_path):
+        self._paths = (str(detector_path), str(recognizer_path))
+        self._detector = self._recognizer = None
+
+    def __call__(self, frame, *_paths):
+        height, width = frame.shape[:2]
+        if self._detector is None:
+            self._detector = cv2.FaceDetectorYN.create(self._paths[0], "", (width, height))
+        self._detector.setInputSize((width, height))
+        _, faces = self._detector.detect(frame)
+        if faces is None or len(faces) == 0:
+            return None, 0
+        largest = max(faces, key=lambda face: face[2] * face[3])
+        if self._recognizer is None:
+            self._recognizer = cv2.FaceRecognizerSF.create(self._paths[1], "")
+        feature = self._recognizer.feature(self._recognizer.alignCrop(frame, largest))
+        return np.asarray(feature, np.float32).reshape(-1), len(faces)
 
 
 def faceprint(frame, detector_path, recognizer_path):
@@ -128,7 +156,7 @@ def look(enrolled, detector_path, recognizer_path, timeout=WAKE_LOOK_S, body=Non
     body_only: someone is there, and nobody is named from it.
     `camera` is which of CAMERAS to look through. Raises CameraUnavailable when it cannot be opened.
     """
-    read = read or faceprint  # `read`: a stand-in for faceprint, as OneLook passes its own
+    read = read or Faceprints(detector_path, recognizer_path)  # `read`: a stand-in, as OneLook passes its own
     cap = open_camera(camera)
     last = []
     try:

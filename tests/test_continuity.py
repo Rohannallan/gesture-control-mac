@@ -91,7 +91,7 @@ class WakeLook(unittest.TestCase):
         camera = mock.Mock()
         camera.read.return_value = (True, np.zeros((4, 4, 3), np.uint8))
         with mock.patch.object(face_id, "open_camera", return_value=camera), \
-                mock.patch.object(face_id, "faceprint", return_value=(None, faces)):
+                mock.patch.object(face_id, "Faceprints", return_value=lambda *_: (None, faces)):
             return face_id.look({}, "d", "r", timeout=0.05, body=body)
 
     def test_no_face_but_a_body_is_someone_not_nobody(self):
