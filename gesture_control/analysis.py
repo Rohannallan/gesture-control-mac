@@ -101,7 +101,7 @@ class SessionAnalysis:
 
     def add(self, row):
         kind = row["record_type"]
-        if kind == "toggle":
+        if kind not in ("signal_frame", "camera_stall"):  # a toggle, place, person or what Ruby heard
             return
         stamp = row["timestamp_ns"]
         if self.origin is None:

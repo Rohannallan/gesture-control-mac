@@ -227,7 +227,16 @@ Each phase gets its own commit and tests.
    the medical layer already measures (shoulder width in the person's body profile), and later
    from the two cameras together, once calibrated. Its own recorded experiment, read by nothing
    until it is shown to work.
-7. **C4 Evidence:**
+7. **Both cameras in the lab and the medical layer (owner, 8 December 2026). Built:**
+   - Where the cursor is still (lab, medical) both cameras follow the body by default, from the start
+     or on switching there; combined mode keeps it on request, beside the cursor.
+   - Each recording writes who its own camera's face check confirmed (`camera_person`), when it
+     changes.
+   - The lab runner replays a take's `watch/` recording with it, on their shared clock: the medical
+     layer reads the camera the live app would (`app.body_camera`), and the other camera adds its
+     flags only while both named the same person (`medical.combine`), as live. The report marks
+     those takes "(2 cameras)". Takes from before this have no names, so their cameras never link.
+8. **C4 Evidence:**
    - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
    - side-view recordings for the medical layer;
    - your face enrolled through the Kreo.

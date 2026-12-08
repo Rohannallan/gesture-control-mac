@@ -9,7 +9,9 @@ from unittest import mock
 
 from gesture_control import assist, lab_runner
 from gesture_control.lab_runner import Run, labelled, report, run
-from gesture_control.recording import Frame, Heard, load
+from gesture_control.medical import MedicalWatch
+from gesture_control.recording import Frame, Heard, Placed, Seen, SessionRecorder, load
+from gesture_control.signals import BodyJoint, BodyObservation, Landmark
 from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 
@@ -74,6 +76,68 @@ class Report(unittest.TestCase):
         self.assertIn("Not recorded yet", text)
         self.assertIn("- E05: Wi-Fi down during an alert", text)
         self.assertIn("Emergencies no rule catches yet: RW02, RW04.", text)
+
+
+class TwoCameras(unittest.TestCase):
+    """Both cameras' recordings of one take, replayed together (owner, 8 December 2026)."""
+
+    MAC, KREO = "camera:MacBook Air Camera", "camera:Kreo Owl Camera"
+    BODY = BodyObservation(1, (BodyJoint("left_shoulder", Landmark(0.65, 0.6, 0.0)),
+                               BodyJoint("right_shoulder", Landmark(0.35, 0.6, 0.0))), True)
+
+    def _camera(self, take, source, view, name, body):
+        frames = [event for event in take.events if isinstance(event, Frame)]
+        first = frames[0].raw.processed_timestamp_ns
+        said = (Placed(first - 2, view), *((Seen(first - 1, name),) if name else ()))
+        return dataclasses.replace(take, events=(*said, *(Frame(dataclasses.replace(
+            event.raw, camera=dataclasses.replace(event.raw.camera, source_name=source),
+            body=self.BODY if body else None), event.recorded) for event in frames)))
+
+    def _replay(self, mac_name, kreo_name, *, mac_body=True):
+        take = load(FIXTURES / "index_pinch_front_a.jsonl")
+        control = self._camera(take, self.MAC, "front", mac_name, mac_body)
+        watching = self._camera(take, self.KREO, "right", kreo_name, True)
+        given = []
+
+        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
+            given.append((raw.camera.source_name, view, person, also is not None))
+            return []
+
+        with mock.patch.object(MedicalWatch, "frame", frame):
+            result = run(control, "take", "D24", watching)
+        return result, given
+
+    def test_the_front_camera_is_read_and_the_side_one_adds_its_flags_for_the_same_person(self):
+        result, given = self._replay("Rohan", "Rohan")
+        self.assertEqual(result.cameras, 2)
+        self.assertEqual({item[:3] for item in given}, {(self.MAC, "front", "Rohan")})
+        self.assertTrue(given[-1][3])
+
+    def test_another_person_or_no_name_never_adds(self):
+        for kreo in ("Amma", None):
+            with self.subTest(kreo=kreo):
+                _, given = self._replay("Rohan", kreo)
+                self.assertFalse(any(item[3] for item in given))
+        _, given = self._replay(None, None)
+        self.assertFalse(any(item[3] for item in given))
+
+    def test_without_a_body_on_the_front_camera_the_watching_one_is_read_as_live(self):
+        _, given = self._replay("Rohan", "Rohan", mac_body=False)
+        self.assertEqual({item[:2] for item in given}, {(self.KREO, "right")})
+
+    def test_who_a_camera_named_is_written_and_read_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            recorder = SessionRecorder(Path(folder) / "take", {"format": "gesture-control-recording", "version": 2,
+                                                                "camera": {"width": 640, "height": 480},
+                                                                "display": {"x": 0, "y": 0, "width": 1, "height": 1}})
+            recorder.person(5, "Rohan")
+            recorder.person(9, None)
+            recorder.close()
+            self.assertEqual(load(Path(folder) / "take").events, (Seen(5, "Rohan"), Seen(9, None)))
+
+    def test_the_report_says_which_takes_had_both_cameras(self):
+        text = report([Run("rw05", "RW05", 120.0, E_SIM, ((8.0, "collapse"),), 53.0, cameras=2)])
+        self.assertIn("| rw05 (2 cameras) | RW05", text)
 
 
 class Gate(unittest.TestCase):

@@ -137,7 +137,10 @@ class _Awake:
 def _with_hook(faces):
     """The app builds LatestIdentity with an on_learnt hook: give it to the stand-in, as the real one keeps it."""
     def build(*args, on_learnt=None, **kwargs):
-        faces._on_learnt = on_learnt
+        # The other camera's check is built without a hook. The app keeps it apart from this one
+        # (app.other_face), so it must not clear the hook the first one was given.
+        if on_learnt is not None:
+            faces._on_learnt = on_learnt
         return faces
     return build
 

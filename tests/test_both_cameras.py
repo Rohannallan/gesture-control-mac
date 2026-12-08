@@ -16,7 +16,7 @@ from v0_harness import CLICK, OPEN, _point, hand, run_v0, script
 from gesture_control import app, cameras, capture, hud
 from gesture_control.config import WATCH_MODEL_SIZE
 from gesture_control.perception import HandDetection, _landmarks
-from gesture_control.recording import MANIFEST, SIGNALS
+from gesture_control.recording import MANIFEST, SIGNALS, Seen, load
 from gesture_control.ruby import Command, CommandRequest, _known_command, idle_camera
 from gesture_control.watch_camera import WatchReading
 
@@ -140,8 +140,11 @@ class TheWatchingCameraChecksFaces(_Both):
         read = identity._read
         identity._read = lambda frame, *models: shapes.append(frame.shape) or read(frame, *models)
         learnt = []
+        # No camera placed: the watching camera is the one read. (With one in front and the body
+        # followed on both, as the medical layer now does, the front one would be: test_body_both.)
         with tempfile.TemporaryDirectory() as bridge, \
-                mock.patch.object(app, "learnt_on", lambda name, choice: learnt.append((name, choice))):
+                mock.patch.object(app, "learnt_on", lambda name, choice: learnt.append((name, choice))), \
+                mock.patch.object(app, "camera_places", lambda: {}):
             commands = Path(bridge) / "commands"
             commands.touch()
 
@@ -155,6 +158,28 @@ class TheWatchingCameraChecksFaces(_Both):
         self.assertTrue(shapes)
         self.assertEqual(set(shapes), {(1080, 1920, 3)})
         self.assertEqual(learnt, [("Rohan", "kreo")])
+
+
+    def test_who_each_camera_named_is_recorded_beside_its_own_signals(self):
+        identity, face, _ = _identity()
+        face.face = ROHAN
+        with tempfile.TemporaryDirectory() as bridge, tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(app, "learnt_on", lambda name, choice: None), \
+                mock.patch.object(app, "camera_places", lambda: {}):
+            commands = Path(bridge) / "commands"
+            commands.touch()
+
+            def enrol():
+                with commands.open("a", encoding="ascii") as stream:
+                    stream.write(CommandRequest(Command.ENROL, 1, None, "Rohan").encode() + "\n")
+
+            run_v0(script((450, hand(**OPEN))), {3: enrol},
+                   argv=["--vertical", "medical", "--both-cameras", "--ruby-session", bridge, "--record", "take"],
+                   faces=identity, cameras=["mac", "kreo"], recordings_dir=folder)
+            watching = [event for event in load(Path(folder) / "take" / "watch").events if isinstance(event, Seen)]
+            control = [event for event in load(Path(folder) / "take").events if isinstance(event, Seen)]
+        self.assertEqual(watching[0].name, "Rohan")  # the Kreo watched, and its face check named him
+        self.assertNotIn("Rohan", [event.name for event in control])  # the Mac's camera had no face check
 
 
 class TheWatchingCamerasRecord(_Both):

@@ -18,6 +18,10 @@ Lines of signals.jsonl.gz, by "record_type":
 - "camera_place": where this camera was said to be ("view", None when not said) and the named
   person's calibrated upright on it ("upright", or None), as the medical rules were given them
   from this line on (views.py). Recordings made before it have none.
+- "camera_person": who this camera's own face check has confirmed ("name"), or None when it has
+  confirmed nobody, from this line on. With two cameras, the lab links their readings only when
+  both name the same person, as the live app does. Recordings made before 8 December 2026 have
+  none, so their two cameras are never linked.
 
 Numbers are written in full, so a replay starts from exactly what the live program saw.
 
@@ -60,6 +64,7 @@ from gesture_control.signals import (
 
 FORMAT, VERSION = "gesture-control-recording", 2
 MANIFEST, SIGNALS, ANNOTATIONS = "manifest.json", "signals.jsonl.gz", "annotations.jsonl"
+WATCH = "watch"  # the second camera's recording of the same session, inside the session's folder
 TOGGLES = ("control", "clicking", "drag", "two_hand")
 ANNOTATION_LABELS = (
     "expected_click", "expected_scroll_start", "expected_scroll_end", "expected_drag", "expected_no_action",
@@ -110,6 +115,13 @@ class Placed:
 
 
 @dataclass(frozen=True)
+class Seen:
+    """Who this camera's face check has confirmed from here on: a name, or None."""
+    timestamp_ns: int
+    name: Optional[str]
+
+
+@dataclass(frozen=True)
 class Annotation:
     timestamp_ns: int
     label: str
@@ -119,7 +131,7 @@ class Annotation:
 class Recording:
     width: int
     height: int
-    events: tuple  # of Frame, Stall, Toggle and Heard, in the order they happened
+    events: tuple  # of Frame, Stall, Toggle, Heard, Placed and Seen, in the order they happened
     display: Optional[Display] = None  # the display it was recorded on; None in a V1 recording
     manifest: Optional[dict] = None
     annotations: tuple = ()
@@ -256,6 +268,9 @@ class SessionRecorder:
     def place(self, timestamp_ns, view, upright):
         self._offer("camera_place", timestamp_ns, (view, upright), None)
 
+    def person(self, timestamp_ns, name):
+        self._offer("camera_person", timestamp_ns, name, None)
+
     def close(self):
         """Write out everything still queued, then the final counts. Safe to call twice."""
         while self._thread.is_alive():
@@ -298,6 +313,8 @@ class SessionRecorder:
                         row["kind"], row["argument"] = subject
                     elif kind == "camera_place":
                         row["view"], row["upright"] = subject
+                    elif kind == "camera_person":
+                        row["name"] = subject
                     else:
                         if subject is not None:
                             row["raw"] = encode(subject)
@@ -341,6 +358,9 @@ def _load_session(folder):
                     continue
                 if kind == "camera_place":
                     events.append(Placed(timestamp_ns, row["view"], row.get("upright")))
+                    continue
+                if kind == "camera_person":
+                    events.append(Seen(timestamp_ns, row["name"]))
                     continue
                 recorded = {key: row[key] for key in ("derived", "intent", "control", "commands")}
                 if "lab" in row:

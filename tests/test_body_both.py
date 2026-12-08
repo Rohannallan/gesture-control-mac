@@ -73,7 +73,7 @@ class _Bodies(_Both):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def read(self, argv, keys=None, frames=20):
+    def read(self, argv, keys=None, frames=20, vertical="medical"):
         """Which camera's record the medical layer was given, each frame: (source, view, a body in it)."""
         given = []
 
@@ -82,23 +82,53 @@ class _Bodies(_Both):
             return []
 
         with mock.patch.object(MedicalWatch, "frame", frame):
-            run = run_v0(script((frames, hand(**OPEN))), keys or {}, argv=["--vertical", "medical", *argv],
+            run = run_v0(script((frames, hand(**OPEN))), keys or {}, argv=["--vertical", vertical, *argv],
                          cameras=["mac", "kreo"])
         return run, given
 
 
-class OneCameraByDefault(_Bodies):
+class OneCameraByDefaultBesideTheCursor(_Bodies):
+    """Combined mode: the camera with gesture control follows no body unless he asks (6 December 2026)."""
+
     def test_the_control_camera_follows_no_body_and_the_watching_one_is_read(self):
-        _, given = self.read(["--both-cameras"])
+        _, given = self.read(["--both-cameras"], vertical="combined")
         self.assertNotIn("body-control", _Body.made)
         self.assertEqual(given[-1], (KREO, "right", False))  # the stand-in watcher has no body model
 
     def test_the_control_cameras_recording_has_no_body(self):
         with tempfile.TemporaryDirectory() as folder:
-            run_v0(script((10, hand(**OPEN))), argv=["--vertical", "medical", "--both-cameras", "--record", "take"], cameras=["mac", "kreo"],
-                   recordings_dir=folder)
+            run_v0(script((10, hand(**OPEN))), argv=["--vertical", "combined", "--both-cameras", "--record", "take"],
+                   cameras=["mac", "kreo"], recordings_dir=folder)
             bodies = _bodies(Path(folder) / "take")
         self.assertEqual(set(bodies), {None})
+
+
+class BothCamerasInTheLabAndTheMedicalLayer(_Bodies):
+    """Where the cursor is still, both cameras follow the body and both are recorded, so the lab and
+    the medical layer can combine their views (owner, 8 December 2026)."""
+
+    def test_both_follow_the_body_and_the_front_one_is_read(self):
+        for vertical in ("medical", "lab"):
+            with self.subTest(vertical=vertical):
+                _Body.made = []
+                _, given = self.read(["--both-cameras"], vertical=vertical)
+                self.assertIn("body-control", _Body.made)
+                self.assertEqual(given[-1], (MAC, "front", True))
+
+    def test_each_camera_is_recorded_with_its_own_body(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run_v0(script((10, hand(**OPEN))), argv=["--vertical", "lab", "--both-cameras", "--record", "take"],
+                   cameras=["mac", "kreo"], recordings_dir=folder)
+            control = _bodies(Path(folder) / "take")
+            watching = _bodies(Path(folder) / "take" / "watch")
+        self.assertIn(MAC, control)
+        self.assertTrue(watching)
+        self.assertNotIn(MAC, watching)
+
+    def test_opening_the_lab_from_gesture_control_follows_both(self):
+        _, replies = _session(["--vertical", "combined", "--both-cameras"], {3: ["LAB"]}, frames=script((8, hand(**OPEN))),
+                              cameras=["mac", "kreo"])
+        self.assertIn("body-control", _Body.made)
 
 
 class OnBoth(_Bodies):
@@ -137,7 +167,7 @@ class AskingRuby(_Bodies):
             return []
 
         with mock.patch.object(MedicalWatch, "frame", frame):
-            _, replies = _session(["--vertical", "medical", "--both-cameras"],
+            _, replies = _session(["--vertical", "combined", "--both-cameras"],
                                   {3: ["BODY_BOTH"], 8: ["BODY_BOTH"], 12: ["BODY_ONE"]},
                                   frames=script((18, hand(**OPEN))), cameras=["mac", "kreo"])
         self.assertIn("I'm following your body on both cameras now, sir. I'm reading your posture through the "
@@ -149,7 +179,7 @@ class AskingRuby(_Bodies):
         self.assertEqual(given[-1], KREO)
 
     def test_with_one_camera_on_she_keeps_it_for_when_both_are(self):
-        _, replies = _session(["--vertical", "medical"], {3: ["BODY_BOTH"]}, frames=script((8, hand(**OPEN))),
+        _, replies = _session(["--vertical", "combined"], {3: ["BODY_BOTH"]}, frames=script((8, hand(**OPEN))),
                               cameras=["mac", "kreo"])
         self.assertIn("I'll follow your body on both cameras once both cameras are on, sir.", replies)
 
@@ -187,7 +217,7 @@ class NothingCarriesOver(unittest.TestCase):
     def test_the_medical_layer_starts_again_when_the_camera_it_reads_changes(self):
         resets = []
         with mock.patch.object(MedicalWatch, "reset", lambda self_: resets.append(True)):
-            run_v0(script((10, hand(**OPEN))), {4: "b"}, argv=["--vertical", "medical"], cameras=["mac", "kreo"])
+            run_v0(script((10, hand(**OPEN))), {4: "b"}, argv=["--vertical", "combined"], cameras=["mac", "kreo"])
         self.assertEqual(len(resets), 1)  # the Mac's camera, then the Kreo watching
 
 

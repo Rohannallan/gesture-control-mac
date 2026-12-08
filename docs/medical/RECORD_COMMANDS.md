@@ -4,6 +4,23 @@ Paste one line into Terminal. Say "Ruby, open the lab", show one hand until she 
 act the scenario, then "Ruby, close the lab". Open the lab again for another take
 (saved as rw05-2, rw05-3...). Quit Ruby before starting the next scenario.
 
+## Two cameras (owner, 8 December 2026)
+
+Every take records both cameras at once: the camera with gesture control in `recordings/NAME/`,
+the other in `recordings/NAME/watch/`. In the lab and the medical layer both follow the body, and
+each recording says who its own camera's face check named. The lab runner replays both together:
+it reads the camera in front, and the side camera adds its own flags only while both named you.
+
+Before a session:
+1. Both cameras plugged in, and both on (`--both-cameras` once; it is remembered).
+2. Tell Ruby where each is: "Ruby, the Mac's camera is in front of me", "the Kreo webcam is on my
+   right". Swapping them round is fine: say the new places before recording.
+3. "Ruby, calibrate the cameras", sitting upright for 10 seconds.
+4. Look at each camera for a moment at the start of a take, so each one names you.
+
+The side camera's own pose rules have no thresholds yet (docs/cameras/PLAN.md, C7 step 3): its
+recordings are the evidence they will be set from.
+
 ## Postures (record these first: phase B)
 
 Each in the lab, no Ruby needed. Get into the posture, hold it still for about 30 seconds, then press q.

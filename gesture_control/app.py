@@ -82,7 +82,7 @@ from gesture_control.vision import DetailedLook, face_in_close_up
 from gesture_control.room import Room
 from gesture_control.surroundings import describe as describe_surroundings, holding_reply, seen_reply, surroundings
 from gesture_control.pipeline import Pipeline
-from gesture_control.recording import ANNOTATION_LABELS, SessionRecorder, new_manifest
+from gesture_control.recording import ANNOTATION_LABELS, WATCH, SessionRecorder, new_manifest
 from gesture_control.watch_camera import WatchingCamera
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
@@ -595,9 +595,11 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         models["pose_landmarker"] = POSE_MODEL_PATH
     else:
         print(f"Body tracking is off: no model file at {POSE_MODEL_PATH}. See README.md (Setup). Hands and head work without it.")
-    # Combined mode: the camera with gesture control follows the body too, only when he asks (owner,
-    # 6 December 2026). Its own model, so each camera's readings stay its own.
-    body_both = bool(args.body_on_both) and body_tracker is not None
+    # The camera with gesture control follows the body too: always in the lab and the medical layer,
+    # where the cursor is still, so both cameras' views are recorded and combined (owner, 8 December
+    # 2026); in combined mode only when he asks (6 December 2026), since it would share the Mac with
+    # the cursor. Its own model, so each camera's readings stay its own.
+    body_both = (bool(args.body_on_both) or vertical in CURSOR_STILL) and body_tracker is not None
     control_body = LatestModel(PoseLandmarker(POSE_MODEL_PATH), name="body-control") if body_both else None
     objects_tracker = None
     if OBJECT_MODEL_PATH.exists():
@@ -713,6 +715,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     views_checked = set()  # the cameras whose view Ruby has checked or been told this session
     calibrating = None  # the Look while "calibrate the cameras" runs
     placed_in = {}  # recording ("control" or "watch") -> the (view, upright) last written to it
+    seen_in = {}  # recording ("control" or "watch") -> (the recorder, the name last written to it)
     body_from = None  # the camera the medical layer and the face check last read (body_camera)
 
     def current_state():
@@ -813,6 +816,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if other_room is not None:
                 other_room.medical.reset()
         if requested in CURSOR_STILL:
+            if not body_both and body_tracker is not None:
+                track_body(True)  # both cameras' views, as when the session starts there
             narration = LabNarration()
             turning_off = pipeline.control
             releases = pipeline.set_flag("control", False) if turning_off else ()
@@ -1252,6 +1257,28 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if now_placed != (known[1] if known is not None and known[0] is into else (None, None)):
             into.place(timestamp_ns, *now_placed)
         placed_in[role] = (into, now_placed)
+
+    def name_through(camera):
+        """Who the face check reading `camera` has confirmed, or None. A room's camera reads the
+        room's person; with the body on one camera, the other camera has no face check."""
+        if other_room is not None and watcher is not None and camera == watcher.choice:
+            seen = other_room.person
+        elif camera == body_camera():
+            seen = person
+        elif both_bodies() and other_face() is not None:
+            seen = other_face().person()
+        else:
+            seen = None
+        return seen.name if seen is not None and seen.state == "named" else None
+
+    def note_person(role, into, camera, timestamp_ns):
+        """Write to a recording who its camera's face check confirmed, when that changes, so the lab
+        links two cameras' readings only as the live app did."""
+        name = name_through(camera)
+        known = seen_in.get(role)
+        if name != (known[1] if known is not None and known[0] is into else None):  # none written: nobody
+            into.person(timestamp_ns, name)
+        seen_in[role] = (into, name)
 
     def start_watching():
         """Combined mode: the camera without gesture control starts watching. (outcome, what Ruby says)."""
@@ -1714,6 +1741,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     watch_recorder = start_watch_recording(watch_raw)
                 if watch_recorder:
                     note_place("watch", watch_recorder, watcher.choice, watch_raw.processed_timestamp_ns)
+                    note_person("watch", watch_recorder, watcher.choice, watch_raw.processed_timestamp_ns)
                     watch_recorder.frame(watch_raw, watch_result)
             if watch_raw is not None:
                 if other_room is None:  # a second angle on the owner; a room's camera is its own room's
@@ -1920,6 +1948,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                       + "  v voluntary movement  i involuntary movement")
         if recorder:
             note_place("control", recorder, camera_choice, raw.processed_timestamp_ns)
+            note_person("control", recorder, camera_choice, raw.processed_timestamp_ns)
             recorder.frame(raw, result)
 
         if raw.hands:
@@ -2076,7 +2105,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     def start_watch_recording(first):
         """The watching camera's measurements, in a folder of their own beside the session's."""
         try:
-            return SessionRecorder(record_path / "watch", new_manifest(
+            return SessionRecorder(record_path / WATCH, new_manifest(
                 f"{session_name}-watch", first.camera, output.display, models, args.label, args.notes,
                 vertical=vertical.value))
         except OSError as error:
@@ -2268,7 +2297,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 watch_recorder.close()
             except OSError as error:
                 print(f"Could not finalize the watching camera's recording: {error}")
-            print(f"Saved {watch_recorder.frames} frames from the watching camera to {record_path / 'watch'}")
+            print(f"Saved {watch_recorder.frames} frames from the watching camera to {record_path / WATCH}")
         stop_watching()
         if other_room is not None:
             other_room.close()
