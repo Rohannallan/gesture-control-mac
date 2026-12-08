@@ -510,13 +510,12 @@ SCAN_ARM_DEG = 150.0
 SCAN_STILL = 0.05
 SCAN_SPREAD = 0.15
 SCAN_SAY_S = 5.0
-# The scale (scale.py; owner, 8 December 2026): a printed ArUco marker (4x4, id 0) whose black
-# square is MARKER_SIDE_CM, held flat at his side in the scan's first step. It counts only when
-# its sides agree to MARKER_FLAT (shortest over longest, diagonals too): flat to the camera. His
-# told height checks the scale; a scan height further off than SCAN_HEIGHT_AGREE is said.
+# The scale (owner, 8 December 2026): the height the person told Ruby, or, for someone whose height
+# is not known, a printed ArUco marker (scale.py; 4x4, id 0) whose black square is MARKER_SIDE_CM,
+# held flat at their side. It counts only when its sides agree to MARKER_FLAT (shortest over
+# longest, diagonals too): flat to the camera.
 MARKER_SIDE_CM = 15.0
 MARKER_FLAT = 0.9
-SCAN_HEIGHT_AGREE = 0.03
 # Where the scan reads the body's widths and depths (body_measure.py), as fractions of the way
 # from the shoulders' line (0) to the hips' line (1), or from hip to knee and knee to ankle.
 # First values, to be set from scans.

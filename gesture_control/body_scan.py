@@ -3,10 +3,14 @@
 Ruby starts it on request ("do a body scan", "scan Nani's body") and guides the person through
 the whole body, one step at a time:
 
-  1. The scale: they hold the printed marker flat at their side (scale.py). This gives their
-     shoulder span in centimetres, which every other size is in proportion to. Once per scan.
-  2. Facing a camera, from the head down: head; neck, shoulders and chest; arms (out to the
-     sides, with the arm span); torso, waist and hips; legs; then the whole height.
+  1. The scale, once per scan. With the height they told Ruby (owner, 8 December 2026: "I am 5
+     feet 10, so that should act as a reference"), they stand straight, head to feet in view, and
+     their height in the picture becomes that many centimetres. Without one, they hold the printed
+     marker flat at their side (scale.py). Either gives their shoulder span in centimetres, which
+     every other size is in proportion to, on any camera, at any distance.
+  2. Facing a camera: the whole height (with a told height, this is step 1), then from the head
+     down: head; neck, shoulders and chest; arms (out to the sides, with the arm span); torso,
+     waist and hips; legs.
   3. Side on to the same camera: the depths of the head, neck, chest, waist, hips and thigh, so
      each of those also gets a circumference.
 
@@ -14,7 +18,7 @@ She does not move on from a step until the camera has steady readings for every 
 (SCAN_READINGS readings within SCAN_SPREAD), and then says what she got, in centimetres, and what
 comes next. There is no time limit: moving a camera may take several tries. Only "stop the scan"
 ends it early, keeping what was measured. With a second camera, the person goes through steps 2
-and 3 again facing it. Their told height checks the scale.
+and 3 again facing it, and its height says how well the two cameras agree.
 
 No camera names anyone from another camera's face. A reading counts only while that camera has
 the name: its face check named the person with the body beside the face (continuity.belongs), and
@@ -32,7 +36,7 @@ from dataclasses import dataclass, field
 
 from gesture_control.body_measure import ellipse, front, side, skeleton
 from gesture_control.body_profile import FIELDS, summarise, values
-from gesture_control.config import (CONTINUITY_GAP_S, SCAN_ARM_DEG, SCAN_HEIGHT_AGREE, SCAN_READINGS, SCAN_SAY_S,
+from gesture_control.config import (CONTINUITY_GAP_S, SCAN_ARM_DEG, SCAN_READINGS, SCAN_SAY_S,
                                     SCAN_SPREAD, SCAN_STILL, SCAN_VISIBLE)
 from gesture_control.continuity import belongs
 from gesture_control.scale import marker_cm_per_pixel
@@ -93,9 +97,15 @@ SCALE_STEP = Step(
     "scale", "the scale", SCALE, ("shoulder_cm",),
     "First, the scale. Hold the marker card flat in one hand, with that arm hanging straight down at your side, "
     "the printed square facing {camera}, and your shoulders in view.")
+_WHOLE_SAY = ("stand straight, barefoot if you can, feet together, arms at your sides. {camera} needs to see you "
+              "from the top of your head to your feet.")
+WHOLE = Step("whole", "your height", FRONT, ("height",), "Now " + _WHOLE_SAY, ("nose",) + _FEET)
+HEIGHT_SCALE_STEP = Step("whole", "your height", FRONT, ("height",),
+                         "First, your height, which sets the scale: " + _WHOLE_SAY, ("nose",) + _FEET)
 PARTS = (
+    WHOLE,
     Step("head", "your head", FRONT, ("ear_width_m", "head_w", "head_top"),
-         "Now stand facing {camera}, so it sees your whole head and your shoulders. Look straight at it, arms down, "
+         "Stand facing {camera}, so it sees your whole head and your shoulders. Look straight at it, arms down, "
          "and hold still.", _HEAD),
     Step("shoulders", "your neck, shoulders and chest", FRONT, ("neck_w", "shoulder_width_m", "chest_w"),
          "Keep facing {camera}, with your arms hanging a little away from your sides, so it sees you from your head "
@@ -108,9 +118,6 @@ PARTS = (
     Step("legs", "your legs", FRONT, ("thigh_m", "shin_m", "thigh_w", "calf_w"),
          "Stand with your feet a little apart. {camera} needs to see you down to your feet.",
          _HIPS + _KNEES + _FEET, ("foot_m",)),
-    Step("whole", "your height", FRONT, ("height",),
-         "Now stand straight, barefoot if you can, feet together, arms at your sides. {camera} needs to see you from "
-         "the top of your head to your feet.", ("nose",) + _FEET),
     Step("side", "your depths, side on", SIDE, ("head_d", "neck_d", "chest_d", "waist_d", "hips_d", "thigh_d"),
          "Last on this camera: turn so your left side faces {camera}, arms down by your sides, and hold still. It "
          "needs to see you from your head to your knees."),
@@ -216,7 +223,8 @@ class ScanResult:
     readings: dict  # (camera, view) -> {size: [values]}; views FRONT, SIDE and SCALE
     finished: bool  # every step done on every camera, or stopped early
     missing: list = field(default_factory=list)  # (camera, step key) not done
-    told_height_cm: float = None
+    told_height_cm: float = None  # the height they told Ruby: the scale, when there is no marker reading
+    scale_camera: str = None  # the camera whose height reading the told height scales
 
     def summary(self):
         """{profile field: [middle, low, high, count]} in the pose model's own metres (body_profile.FIELDS)."""
@@ -229,10 +237,23 @@ class ScanResult:
         return summarise(merged)
 
     def shoulder_cm(self):
-        """The shoulder span the marker gave, or None: no scale."""
+        """The shoulder span in centimetres, from the marker or else from the told height, or None: no scale."""
         found = [value for (_, view), seen in self.readings.items() if view == SCALE
                  for value in seen.get("shoulder_cm", [])]
-        return statistics.median(found) if found else None
+        if found:
+            return statistics.median(found)
+        heights = self.readings.get((self.scale_camera, FRONT), {}).get("height")
+        if self.told_height_cm and heights:
+            return self.told_height_cm / statistics.median(heights)  # the height in shoulder spans
+        return None
+
+    def scale_words(self):
+        """How the scale was set, for the note."""
+        if any(seen.get("shoulder_cm") for (_, view), seen in self.readings.items() if view == SCALE):
+            return "the printed marker"
+        if self.shoulder_cm() is not None:
+            return f"the told height, {self.told_height_cm:.0f} cm"
+        return None
 
     def factors(self, camera):
         """(centimetres per model metre, cm per shoulder span, cm per torso length) for one camera, each or None."""
@@ -279,14 +300,6 @@ class ScanResult:
                 sizes[f"{place}_circ"] = [ellipse(width[i], depth[i]) for i in range(3)] + [min(width[3], depth[3])]
         return {name: sizes[name] for name in SIZES if name in sizes}
 
-    def height_check(self):
-        """How far the measured height is from the told one, as a fraction, or None."""
-        sizes = self.sizes()
-        if not self.told_height_cm or "height" not in sizes:
-            return None
-        return (sizes["height"][0] - self.told_height_cm) / self.told_height_cm
-
-
 class BodyScan:
     """One person's guided scan. `cameras`: the cameras on, the one in front first. `spoken`: how
     each camera is said aloud. `told_height_cm`: the height they told Ruby, or None."""
@@ -294,7 +307,10 @@ class BodyScan:
     def __init__(self, name, cameras, spoken, now, told_height_cm=None):
         self.name = name
         self._spoken = spoken
-        self._steps = [(cameras[0], SCALE_STEP)] + [(camera, step) for camera in cameras for step in PARTS]
+        # A told height sets the scale with the first camera's height step; without one, the marker comes first.
+        self._steps = [] if told_height_cm else [(cameras[0], SCALE_STEP)]
+        self._steps += [(camera, HEIGHT_SCALE_STEP if told_height_cm and at == 0 and step is WHOLE else step)
+                        for at, camera in enumerate(cameras) for step in PARTS]
         self._at = 0
         self._named = {camera: False for camera in cameras}
         self._seen_at = {camera: None for camera in cameras}  # when a body was last in view, per camera
@@ -305,9 +321,11 @@ class BodyScan:
         start = (f"Let's scan your whole body, {name}, one part at a time, from your head down. I won't move on from "
                  "a part until I have steady readings for it, so take as long as you need to move the cameras. "
                  "Say stop the scan to end it early.")
+        if told_height_cm:
+            start += f" I'll use your height, {told_height_cm:.0f} centimetres, as the scale."
         if len(cameras) > 1:
             start += f" First with {spoken[cameras[0]]}, then with {spoken[cameras[1]]}."
-        self._pending = [f"{start} {_instruction(SCALE_STEP, spoken[cameras[0]])}"]
+        self._pending = [f"{start} {_instruction(self._steps[0][1], spoken[cameras[0]])}"]
         self.result = None
 
     @property
@@ -392,7 +410,7 @@ class BodyScan:
     def confirmation(self):
         """"I've got your head, on the Mac's camera: ..." with the middle of the steady readings, in centimetres."""
         camera, step = self._steps[self._at]
-        result = ScanResult(self.name, self.readings, False, told_height_cm=self.told_height_cm)
+        result = self._result(False)
         kept = self.readings.get((camera, step.kind), {})
         sizes = []
         for name in step.fields + step.extra:
@@ -409,20 +427,15 @@ class BodyScan:
         lacking = [SAID[_CM[name]] for name in step.extra if not kept.get(name)]
         if lacking:
             text += f" I couldn't see your {' or '.join(lacking)}."
-        if step.key == "whole":
-            text += " " + self._height_words(result)
+        if step is HEIGHT_SCALE_STEP:
+            text += f" That's the {self.told_height_cm:.0f} you told me, and every size from here is measured from it."
+        elif step is SCALE_STEP:
+            text += (" Tell me your height some time, say, my height is, and the centimetres, and I'll use that "
+                     "instead of the card.")
         return text
 
-    def _height_words(self, result):
-        off = result.height_check()
-        if off is None:
-            return ("To check the scale, tell me your height some time: say, my height is, and the centimetres."
-                    if not self.told_height_cm else "")
-        if abs(off) <= SCAN_HEIGHT_AGREE:
-            return f"That agrees with the {self.told_height_cm:.0f} you told me, to within {abs(off) * 100:.0f}%."
-        return (f"That's {abs(off) * 100:.0f}% {'more' if off > 0 else 'less'} than the {self.told_height_cm:.0f} you "
-                "told me. Shoes or hair add a little; more than that means the marker wasn't flat or the printed "
-                "square isn't 15 centimetres. I'll keep going, and you can scan again after.")
+    def _result(self, finished, missing=()):
+        return ScanResult(self.name, self.readings, finished, list(missing), self.told_height_cm, self._steps[0][0])
 
     def tick(self, now):
         """Move on when the step has steady readings. Returns what Ruby should say."""
@@ -452,7 +465,7 @@ class BodyScan:
 
     def _finish(self, finished):
         missing = [] if finished else [(camera, step.key) for camera, step in self._steps[self._at:]]
-        self.result = ScanResult(self.name, self.readings, finished, missing, self.told_height_cm)
+        self.result = self._result(finished, missing)
 
 
 def _missing_words(result, spoken):
@@ -486,15 +499,13 @@ def closing_words(result, spoken, saved_where):
 def note_block(result, spoken, day):
     """The Markdown for the person's note in the Family tree: every size, in centimetres."""
     lines = [f"## Body scan, {day}", "",
-             "Measured by Ruby with the cameras, scaled by the printed marker. Estimates: a description of a "
+             "Measured by Ruby with the cameras. Estimates: a description of a "
              "body, not a health result. Circumferences are ellipses around a width and a depth; clothes add to "
              "them.", ""]
     views = [f"{spoken[camera]} ({view})" for (camera, view), seen in result.readings.items() if seen]
     lines.append("Cameras: " + ", ".join(views) + ".")
-    if result.told_height_cm:
-        off = result.height_check()
-        lines.append(f"Told height: {result.told_height_cm:.0f} cm"
-                     + (f"; measured {off * 100:+.1f}% from it." if off is not None else "."))
+    if result.scale_words():
+        lines.append(f"Scale: {result.scale_words()}.")
     if result.missing:
         lines.append("Not done: " + "; ".join(_missing_words(result, spoken)) + ".")
     sizes = result.sizes()

@@ -15,7 +15,7 @@ import numpy as np
 
 from gesture_control.body_measure import ellipse, front, side
 from gesture_control.body_profile import BodyProfiles
-from gesture_control.body_scan import PARTS, SCALE_STEP, BodyScan, closing_words, framing, note_block
+from gesture_control.body_scan import PARTS, SCALE_STEP, WHOLE, BodyScan, closing_words, framing, note_block
 from gesture_control.config import MARKER_SIDE_CM, SCAN_READINGS, SCAN_STILL
 from gesture_control.family import write_body_scan
 from gesture_control.scale import marker_cm_per_pixel, write_sheet
@@ -71,7 +71,8 @@ def _derived(speed=0.0, elbows=175.0, **changed):
     return BodyDerivedSignals(0, 0, shoulder_speed=speed, left_elbow_deg=elbows, right_elbow_deg=elbows, **sizes)
 
 
-HEAD, SHOULDERS, ARMS, TORSO, LEGS, WHOLE, SIDE_STEP = PARTS
+_, HEAD, SHOULDERS, ARMS, TORSO, LEGS, SIDE_STEP = PARTS
+_TOLD = 0.9 * 480 / _SHOULDER_PX * _SHOULDER_CM  # 101.25 cm: the same scale as the marker's
 
 
 class Framing(unittest.TestCase):
@@ -129,14 +130,14 @@ class Scale(unittest.TestCase):
         self.assertIn(b"/MediaBox [0 0 595.28 841.89]", data)  # A4, so it prints at actual size
 
 
-def _feed(scan, t, stamp, frames, camera=MAC, other=None, raw=None, face="Rohan", **derived):
+def _feed(scan, t, stamp, frames, camera=MAC, other=None, raw=None, face="Rohan", frame=_FRAME, **derived):
     """`frames` readings from `camera`; `other`, if given, sees him without a face."""
     for _ in range(frames):
         t, stamp = t + 0.1, stamp + 1
         seen = raw(stamp) if raw is not None else _raw(stamp)
-        scan.see(camera, t, seen, _derived(**derived), face if raw is None else None, _FRAME)
+        scan.see(camera, t, seen, _derived(**derived), face if raw is None else None, frame)
         if other is not None:
-            scan.see(other, t, _raw(stamp, face=False), _derived(**derived), None, _FRAME)
+            scan.see(other, t, _raw(stamp, face=False), _derived(**derived), None, frame)
     return t, stamp
 
 
@@ -152,35 +153,31 @@ def _whole_round(scan, t, stamp, camera=MAC, other=None):
 
 
 class Procedure(unittest.TestCase):
-    def test_the_scale_first_then_from_the_head_down_with_what_she_got(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=101.0)
+    def test_his_height_comes_first_and_sets_the_scale_then_from_the_head_down(self):
+        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=_TOLD)
         first = scan.tick(0.0)[0]
         self.assertIn("from your head down", first)
-        self.assertIn("Hold the marker card flat", first)
-        for n in range(SCAN_READINGS):  # no marker in the picture: nothing counts
-            scan.see(MAC, n * 0.1, _raw(n), _derived(), "Rohan", np.full((480, 640, 3), 255, np.uint8))
-        self.assertIn("I can't see the marker", scan.tick(3.0)[-1])
-        t, stamp = _feed(scan, 3.0, 100, SCAN_READINGS)
-        said = scan.tick(t)[0]
-        self.assertIn("I've got the scale, on the Mac's camera: shoulder width, joint to joint 30 centimetres", said)
-        self.assertIn("Now moving on to your head.", said)
-        t, stamp = _feed(scan, t, stamp, SCAN_READINGS - 1)
+        self.assertIn("I'll use your height, 101 centimetres, as the scale. First, your height", first)
+        t, stamp = _feed(scan, 0.0, 0, SCAN_READINGS - 1, frame=None)
         self.assertEqual(scan.tick(t), [])  # not yet: one reading short
-        t, stamp = _feed(scan, t, stamp, 1)
+        t, stamp = _feed(scan, t, stamp, 1, frame=None)
+        said = scan.tick(t)[0]
+        self.assertIn("I've got your height, on the Mac's camera: height 101 centimetres. That's the 101 you told me",
+                      said)
+        self.assertIn("Now moving on to your head.", said)
+        t, stamp = _feed(scan, t, stamp, SCAN_READINGS, frame=None)
         said = scan.tick(t)[0]
         # 0.15 model metres at 30 / 0.36 centimetres a model metre; 1.2 shoulder spans of 30 cm.
         self.assertIn("I've got your head, on the Mac's camera: width between the ears", said)
         self.assertIn("head width 36 centimetres", said)
         self.assertIn("Now moving on to your neck, shoulders and chest.", said)
         said = []
-        for _ in PARTS[1:-1]:
-            t, stamp = _feed(scan, t, stamp, SCAN_READINGS)
+        for _ in PARTS[2:-1]:
+            t, stamp = _feed(scan, t, stamp, SCAN_READINGS, frame=None)
             said += scan.tick(t)
         self.assertEqual([line.split(",")[0] for line in said],
-                         ["I've got your neck", "I've got your arms", "I've got your torso", "I've got your legs",
-                          "I've got your height"])
+                         ["I've got your neck", "I've got your arms", "I've got your torso", "I've got your legs"])
         self.assertIn("I couldn't see your hand length", said[1])  # no 3D skeleton in this picture
-        self.assertIn("height 101 centimetres. That agrees with the 101 you told me", said[-1])
         self.assertIn("turn so your left side faces the Mac's camera", said[-1])
         t, stamp = _feed(scan, t, stamp, SCAN_READINGS, raw=_side_raw)
         said = scan.tick(t)[0]
@@ -189,13 +186,29 @@ class Procedure(unittest.TestCase):
         result = scan.result
         self.assertTrue(result.finished)
         self.assertEqual(result.missing, [])
+        self.assertNotIn((MAC, "scale"), result.readings)  # no marker was needed
         sizes = result.sizes()
-        self.assertAlmostEqual(sizes["height"][0], 101.25)
+        self.assertAlmostEqual(sizes["height"][0], _TOLD)
+        self.assertAlmostEqual(sizes["shoulder_width"][0], _SHOULDER_CM)
         self.assertAlmostEqual(sizes["thigh"][0], 0.43 * 30 / 0.36)
         self.assertAlmostEqual(sizes["leg_length"][0], (0.43 + 0.4) * 30 / 0.36)
         torso_cm = 0.5 * 30 / 0.36
         self.assertAlmostEqual(sizes["waist_depth"][0], 0.64 * torso_cm, places=1)  # the torso leans a little
         self.assertAlmostEqual(sizes["waist_circ"][0], ellipse(36, 0.64 * torso_cm), places=1)
+
+    def test_without_a_height_the_marker_sets_the_scale(self):
+        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
+        self.assertIn("Hold the marker card flat", scan.tick(0.0)[0])
+        for n in range(SCAN_READINGS):  # no marker in the picture: nothing counts
+            scan.see(MAC, n * 0.1, _raw(n), _derived(), "Rohan", np.full((480, 640, 3), 255, np.uint8))
+        self.assertIn("I can't see the marker", scan.tick(3.0)[-1])
+        t, stamp = _feed(scan, 3.0, 100, SCAN_READINGS)
+        said = scan.tick(t)[0]
+        self.assertIn("I've got the scale, on the Mac's camera: shoulder width, joint to joint 30 centimetres", said)
+        self.assertIn("Tell me your height some time", said)
+        self.assertIn("Now moving on to your height.", said)
+        t, stamp = _feed(scan, t, stamp, SCAN_READINGS)
+        self.assertIn("height 101 centimetres", scan.tick(t)[0])
 
     def test_no_time_limit_a_part_waits_for_its_readings(self):
         scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
@@ -204,14 +217,14 @@ class Procedure(unittest.TestCase):
         cut = ((0.38, 0.0), (0.62, 0.0), (0.62, 0.95), (0.38, 0.95))  # the top of the head is cut off
         for n in range(SCAN_READINGS):
             scan.see(MAC, t + n * 0.1, _raw(1000 + n, outline=cut), _derived(), "Rohan")
-        self.assertIn("can't see your whole head", scan.tick(t + 10)[-1])
+        self.assertIn("needs to see all of you at once", scan.tick(t + 10)[-1])
         self.assertEqual(scan.tick(100000.0), [])
         self.assertIsNone(scan.result)
 
     def test_readings_that_do_not_agree_do_not_count_as_done(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
+        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=_TOLD)
         t, stamp = _feed(scan, 0.0, 0, SCAN_READINGS)
-        scan.tick(t)
+        scan.tick(t)  # the height: now the head
         for n in range(SCAN_READINGS * 2):
             scan.see(MAC, t + n * 0.1, _raw(1000 + n), _derived(ear_width_m=0.1 if n % 2 else 0.2), "Rohan")
         said = scan.tick(t + 10)
@@ -261,7 +274,7 @@ class Procedure(unittest.TestCase):
         self.assertFalse(scan.result.finished)
         self.assertEqual(scan.result.missing, [(MAC, step.key) for step in PARTS[1:]])
         words = closing_words(scan.result, SPOKEN, "")
-        self.assertIn("We stopped before your neck, shoulders and chest, your arms", words)
+        self.assertIn("We stopped before your head, your neck, shoulders and chest, your arms", words)
         empty = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
         empty.stop()
         self.assertEqual(empty.result.missing[0], (MAC, SCALE_STEP.key))
@@ -311,10 +324,8 @@ class FamilyNote(unittest.TestCase):
         return root
 
     def scanned(self):
-        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=101.0)
-        t, stamp = _feed(scan, 0.0, 0, SCAN_READINGS)
-        scan.tick(t)
-        _whole_round(scan, t, stamp)
+        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=_TOLD)
+        _whole_round(scan, 0.0, 0)
         return note_block(scan.result, SPOKEN, "7 December 2026")
 
     def test_the_scan_goes_into_his_note_and_a_new_scan_replaces_it(self):
@@ -324,7 +335,7 @@ class FamilyNote(unittest.TestCase):
         block = self.scanned()
         self.assertIn("| height | 101.2 cm |", block)
         self.assertIn("| waist circumference |", block)
-        self.assertIn("Told height: 101 cm; measured +0.2% from it.", block)
+        self.assertIn("Scale: the told height, 101 cm.", block)
         write_body_scan("Rohan", block, root=root)
         write_body_scan("Rohan", block.replace("7 December", "9 December"), root=root)
         text = note.read_text()

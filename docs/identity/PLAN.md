@@ -82,16 +82,19 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   8 December 2026: no time limit, since moving the cameras may take several tries; one step at a
   time, from the head down; Ruby does not move on until the camera faced has steady readings for
   every size of the step (SCAN_READINGS readings within SCAN_SPREAD), then says what she got, in
-  centimetres, and what comes next. The steps: the scale (a printed ArUco marker, 15 cm, held flat
-  at the side, gives the shoulder span in centimetres; `python -m gesture_control.scale` writes the
-  sheet); head; neck, shoulders and chest; arms with the arm span; torso, waist and hips; legs; the
-  whole height; then side on, the depths, so head, neck, chest, waist, hips and thigh also get a
+  centimetres, and what comes next. The steps: the scale; the whole height; head; neck, shoulders
+  and chest; arms with the arm span; torso, waist and hips; legs; then side on, the depths, so head, neck, chest, waist, hips and thigh also get a
   circumference (an ellipse around width and depth). Each step needs only its own joints in view,
   so a camera can be raised for the head and lowered for the legs. With two cameras the person goes
   through the steps facing the Mac's camera, then again facing the Kreo; the scale is read once, as
   it is a size of the person. Each camera counts a reading only while it has the name (within the
-  scan one shoulder is enough to follow, so the name holds side on). The height he tells Ruby ("my
-  height is 178 centimetres") checks the scale, and a difference over SCAN_HEIGHT_AGREE is said.
+  scan one shoulder is enough to follow, so the name holds side on). The scale (owner, 8 December
+  2026: "I am 5 feet 10 so that should act as a reference"): the height the person told Ruby ("my
+  height is 178 centimetres", kept with their body profile) is their height in the first camera's
+  picture, which then comes first. Only for someone whose height is not known, a printed ArUco
+  marker (15 cm, held flat at the side; `python -m gesture_control.scale` writes the sheet) gives it
+  instead. At a few metres the whole body is far more pixels than the marker, so the height is the
+  finer scale.
   Only "stop the scan" ends it early, keeping what was measured. Every size goes into the Keychain
   profile as `<size>_cm` (the one record the 3D model, the lab and the medical layer read) and into
   the person's note in the `Family` tree, between `%% body-scan` markers, replacing the last scan.
