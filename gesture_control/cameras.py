@@ -50,8 +50,9 @@ def remembered(path=None):
 
 
 def remembered_both(path=None):
-    """Whether the other camera was left watching (combined mode). False when nothing is saved."""
-    return _load(CHOICE_PATH if path is None else path).get("both") is True
+    """Whether the other camera watches (combined mode). True unless he said "use one camera": every
+    connected camera opens for every vertical (owner, 8 December 2026: "use all the tools at once")."""
+    return _load(CHOICE_PATH if path is None else path).get("both") is not False
 
 
 def remember(choice, path=None, both=None):

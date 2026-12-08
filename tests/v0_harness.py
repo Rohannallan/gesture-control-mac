@@ -334,6 +334,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
     fake_time = types.SimpleNamespace(perf_counter=lambda: clock[0], sleep=lambda s: None)
     out = io.StringIO()
     choice_dir = tempfile.TemporaryDirectory()  # the remembered camera never touches the real one
+    # Every connected camera opens unless he said "use one camera" (8 December 2026). The harness
+    # starts from "use one camera", so a test runs one camera unless it asks for both (--both-cameras).
+    (Path(choice_dir.name) / "camera.json").write_text('{"both": false}', encoding="utf-8")
     with contextlib.ExitStack() as stack:
         stack.callback(choice_dir.cleanup)
         for target, name, value in [

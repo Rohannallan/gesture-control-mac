@@ -232,6 +232,16 @@ class RubyWords(unittest.TestCase):
                                 ("turn off the second camera", Command.CAMERA_ONE)):
             self.assertIs(_known_command(phrase), command, phrase)
 
+    def test_every_connected_camera_opens_unless_he_said_use_one_camera(self):
+        # Owner, 8 December 2026: "use all the tools at once".
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "camera.json"
+            with mock.patch.object(cameras, "CHOICE_PATH", path):
+                self.assertTrue(cameras.remembered_both())  # nothing saved
+                self.assertEqual(idle_camera(Command.CAMERA_ONE, {"mac", "kreo"}),
+                                 "Done, sir. Only the Mac's camera will be on when it starts.")
+                self.assertFalse(cameras.remembered_both())
+
     def test_with_nothing_running_the_choice_is_kept(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "camera.json"

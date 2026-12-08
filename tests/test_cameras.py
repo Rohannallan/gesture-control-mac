@@ -144,9 +144,10 @@ class RubyWords(unittest.TestCase):
                 self.assertEqual(idle_camera(Command.CAMERA_KREO, both),
                                  "Done, sir. Gesture control will use the Kreo webcam when it starts.")
                 self.assertEqual(cameras.remembered(path), "kreo")
+                # Nothing saved: every connected camera opens, so the other one watches (8 December 2026).
                 self.assertEqual(idle_camera(Command.CAMERA_WHICH, both),
-                                 "Gesture control will use the Kreo webcam when it starts, sir. "
-                                 "Connected: the Mac's camera and the Kreo webcam.")
+                                 "Gesture control will use the Kreo webcam when it starts, sir. The Mac's camera will "
+                                 "watch. Connected: the Mac's camera and the Kreo webcam.")
                 self.assertEqual(idle_camera(Command.CAMERA_SWAP, both),
                                  "Done, sir. Gesture control will use the Mac's camera when it starts.")
                 self.assertEqual(idle_camera(Command.CAMERA_KREO, {"mac": "MacBook Air Camera"}),

@@ -90,6 +90,8 @@ the Kreo gesture control"), and the other takes over watching.
   2026: the Kreo alone, to his side, saw no face and he was "not the owner"). Each camera checks
   faces in its own pictures; the answer is the first camera, the chosen one first, whose own check
   named someone. A face turned away from one is seen by the other.
+- **Every connected camera opens for every vertical (owner, 8 December 2026):** gesture control
+  stays on the chosen camera and the others watch, unless he says "use one camera", which is kept.
 - **Face checks on every open camera, all the time (owner, 8 December 2026):** in gesture control,
   the medical layer and the lab, with or without Ruby. Each camera's check names only the body that
   camera sees; the HUD and Ruby's state show each camera's answer (`faces_seen`). Ruby says his
