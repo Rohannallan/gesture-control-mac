@@ -70,3 +70,20 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
 3. **Granting authority** happens only by his voice, with no other way (not his face, not typing, not
    another person). After he asks, Ruby confirms with him before it takes effect, and he answers with
    his own words for it. Taking it back is the same.
+
+## Built (8 December 2026)
+
+- **I1** (`identity_ask.py`): face, voice and body requests in any words, for the speaker, a named
+  person, or someone unnamed (Ruby asks the name). "Who is this" only looks. "Remember me" with no
+  name now takes the name of the person in view, or the owner's only while his face is not yet
+  known; a visitor is asked for their name instead of being learnt as him. A face being learnt
+  never keeps a look that matches someone else already enrolled.
+- **I2** (`body_scan.py`): the guided scan in turns, as answered above. Ruby turns the second camera
+  on for the scan if it is plugged in, follows the body on both, and puts things back after. Each
+  camera counts a reading only while it has the name. She says one thing at a time (step into
+  view, look at the camera, step back, raise or lower a camera, arms out, hold still). The result
+  is folded into the Keychain profile (the 3D model reads it) and written into the person's note in
+  the `Family` tree, between `%% body-scan` markers, replacing the last scan. A person not in the
+  tree gets no new note. The scan's settings in `config.py` are first values, to be set from scans.
+- Not yet: forgetting a body scan by itself (forgetting the face forgets it), authority checks
+  (I5), combining the three signals (I4).

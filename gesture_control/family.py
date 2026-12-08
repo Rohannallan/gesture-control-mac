@@ -224,11 +224,13 @@ def write_body_scan(name, block, root=None):
     if vault is None or title is None:
         return None
     folder = Path(vault) / FOLDER
-    path = folder / f"{title}.md"
     data = load(vault)
-    listed = data is not None and any(isinstance(person, dict) and str(person.get("name", "")).casefold()
-                                      == title.casefold() for person in data["people"])
-    if ".obsidian" in path.parts or not _inside(path, vault) or not (path.exists() or listed):
+    listed = next((str(person["name"]) for person in (data or {}).get("people", [])
+                   if isinstance(person, dict) and str(person.get("name", "")).casefold() == title.casefold()), None)
+    if listed is not None and _title(listed) is not None:
+        title = _title(listed)  # the tree's own spelling
+    path = folder / f"{title}.md"
+    if ".obsidian" in path.parts or not _inside(path, vault) or not (path.exists() or listed is not None):
         return None
     existing = path.read_text(encoding="utf-8") if path.exists() else ""
     section = _SCAN_START + "\n" + block.rstrip() + "\n" + _SCAN_END + "\n"
