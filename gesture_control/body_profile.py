@@ -39,6 +39,13 @@ FIELDS = {
     "head_top_widths": ("head_top_widths",),
 }
 _SURE_POINTS = ("left_shoulder", "right_shoulder", "left_ear", "right_ear")
+# A guided scan's sizes in centimetres (body_scan.SIZES, scaled by the marker), kept as "<size>_cm",
+# and the height the person told Ruby, "told_height_cm". The scan adds them; live learning never does.
+TOLD_HEIGHT = "told_height_cm"
+
+
+def _kept(field):
+    return field in FIELDS or field == TOLD_HEIGHT or field.endswith("_cm")
 
 
 def sure(body):
@@ -98,7 +105,7 @@ class KeychainBodies:
         except ValueError:
             return {}
         return {field: entry for field, entry in stored.items()
-                if field in FIELDS and isinstance(entry, list) and len(entry) == 4} if isinstance(stored, dict) else {}
+                if _kept(field) and isinstance(entry, list) and len(entry) == 4} if isinstance(stored, dict) else {}
 
     def save(self, name, profile):
         keychain_write(self._service, name, json.dumps({field: [round(v, 4) for v in entry[:3]] + [entry[3]]
@@ -161,14 +168,31 @@ class BodyProfiles:
         for name, profile in merged.items():
             self._store.save(name, profile)
 
-    def add_scan(self, person, summary):
-        """Fold a guided scan's summary into the person's saved profile and keep it. OSError if the
-        Keychain refused. Off the camera loop."""
+    def add_scan(self, person, summary, sizes=None):
+        """Fold a guided scan into the person's saved profile and keep it: `summary` in the pose model's
+        metres, `sizes` in centimetres ({size: [middle, low, high, count]}). OSError if the Keychain
+        refused. Off the camera loop."""
+        scan = dict(summary)
+        scan.update({f"{size}_cm": entry for size, entry in (sizes or {}).items()})
         with self._lock:
-            merged = fold(self._saved_of(person), summary)
+            merged = fold(self._saved_of(person), scan)
             self._saved[person] = merged
         self._store.save(person, merged)
         return merged
+
+    def tell_height(self, person, centimetres):
+        """The height the person told Ruby, replacing an earlier one. OSError if the Keychain refused. Off the
+        camera loop."""
+        with self._lock:
+            merged = dict(self._saved_of(person))
+            merged[TOLD_HEIGHT] = [centimetres, centimetres, centimetres, 1]
+            self._saved[person] = merged
+        self._store.save(person, merged)
+
+    def told_height(self, person):
+        with self._lock:
+            entry = self._saved_of(person).get(TOLD_HEIGHT)
+        return entry[0] if entry else None
 
     def forget(self, person):
         with self._lock:
@@ -183,12 +207,17 @@ class BodyProfiles:
 _SAID = (("shoulder_width_m", "shoulders {:.2f} m"), ("upper_arm_m", "upper arm {:.2f} m"),
          ("forearm_m", "forearm {:.2f} m"), ("torso_m", "torso {:.2f} m"),
          ("head_width_widths", "head {:.2f} shoulder-widths wide"), ("chest_width_widths", "chest {:.2f}"))
+_SAID_CM = (("height_cm", "height"), ("shoulder_width_cm", "shoulders"), ("chest_circ_cm", "chest"),
+            ("waist_circ_cm", "waist"), ("hip_circ_cm", "hips"), ("arm_length_cm", "arm"), ("leg_length_cm", "leg"))
 
 
 def describe(name, profile):
-    """One line for the lab: whose profile, how many readings, and its main sizes."""
+    """One line for the lab: whose profile, how many readings, and its main sizes, in centimetres once scanned."""
     if not profile:
         return f"Body profile, {name}: learning"
-    count = max(entry[3] for entry in profile.values())
+    count = max(entry[3] for field, entry in profile.items() if field in FIELDS) if any(
+        field in FIELDS for field in profile) else 0
     sizes = ", ".join(text.format(profile[field][0]) for field, text in _SAID if field in profile)
-    return f"Body profile, {name}: {count} readings; {sizes}"
+    scanned = ", ".join(f"{label} {profile[field][0]:.0f} cm" for field, label in _SAID_CM if field in profile)
+    line = f"Body profile, {name}: {count} readings; {sizes}"
+    return f"{line}; scanned: {scanned}" if scanned else line

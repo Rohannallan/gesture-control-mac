@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from gesture_control import ruby
-from gesture_control.identity_ask import BODY, CHECK, FACE, LEARN, VOICE, Ask, ask
+from gesture_control.identity_ask import BODY, CHECK, FACE, LEARN, VOICE, Ask, ask, told_height
 
 
 class Wordings(unittest.TestCase):
@@ -67,6 +67,19 @@ class Routing(unittest.TestCase):
         listener, request = self.request("scan her body")
         self.assertIsNone(request)
         self.assertIn("name", listener._replies[-1].text)
+
+
+class Height(unittest.TestCase):
+    def test_heights_in_the_words_people_use(self):
+        self.assertEqual(told_height("my height is 178 centimetres"), (None, 178.0))
+        self.assertEqual(told_height("i am 178 cm tall"), (None, 178.0))
+        self.assertAlmostEqual(told_height("i m 5 foot 10")[1], 177.8)
+        self.assertEqual(told_height("nani s height is 1 52 metres"), ("Nani", 152.0))
+        self.assertEqual(told_height("rohan is 178 cm tall"), ("Rohan", 178.0))
+
+    def test_not_a_height(self):
+        for phrase in ("what is my height", "my height is 12 cm", "she is 160 cm", "i am fine", "the room is 300 cm"):
+            self.assertIsNone(told_height(phrase), phrase)
 
 
 if __name__ == "__main__":

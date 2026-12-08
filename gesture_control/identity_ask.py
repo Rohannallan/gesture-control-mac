@@ -98,3 +98,37 @@ def ask(phrase):
     if match and match[1].split()[0] not in _NOT_NAMES and match[1] not in _OTHER | _SELF:
         return Ask(FACE, LEARN, match[1].title())
     return None
+
+
+# "My height is 178 centimetres", "I'm 5 foot 10", "Nani's height is 1.52 metres" (heard "1 52 metres").
+# The scan's scale is checked against it (body_scan.py; owner, 8 December 2026).
+_HEIGHT = re.compile(
+    r"(?:remember (?:that )?)?(my|[a-z]+ s|i am|i m|[a-z]+ is) (?:height is |height s )?(?:about |around )?"
+    r"(?:(\d{2,3}) (?:centimetres|centimeters|cm|cms)"
+    r"|(\d)(?: point)? (\d{1,2}) (?:metres|meters|m)"
+    r"|(\d) (?:foot|feet|ft)(?: (\d{1,2})(?: inches| inch| in)?)?)(?: tall)?")
+_HEIGHT_RANGE = (50.0, 250.0)
+
+
+def told_height(phrase):
+    """(name or None for the speaker, centimetres) from a sentence telling a height, or None."""
+    phrase = " ".join((phrase or "").split())
+    match = _HEIGHT.fullmatch(phrase)
+    if match is None:
+        return None
+    who, centimetres, metres, hundredths, feet, inches = match.groups()
+    if centimetres is not None:
+        value = float(centimetres)
+    elif metres is not None:
+        value = float(f"{metres}.{hundredths.ljust(2, '0')}") * 100
+    else:
+        value = (int(feet) * 12 + int(inches or 0)) * 2.54
+    if not _HEIGHT_RANGE[0] <= value <= _HEIGHT_RANGE[1]:
+        return None
+    if who in ("my", "i am", "i m"):
+        return None, value
+    name = who.removesuffix(" s").removesuffix(" is")
+    if name.split()[0] in _NOT_NAMES | _OTHER | {"he", "she", "they", "it"}:
+        return None
+    return name.title(), value
+

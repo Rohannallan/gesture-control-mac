@@ -78,18 +78,23 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   name now takes the name of the person in view, or the owner's only while his face is not yet
   known; a visitor is asked for their name instead of being learnt as him. A face being learnt
   never keeps a look that matches someone else already enrolled.
-- **I2** (`body_scan.py`): the guided scan. Owner, 8 December 2026: no time limit, since moving
-  the cameras may take several tries; one part at a time from the head down (head, neck and
-  shoulders, arms, torso and hips, legs); Ruby does not move on from a part until the camera faced
-  has steady readings for every measurement of it (SCAN_READINGS readings within SCAN_SPREAD), and
-  then says what she got ("I've got your head: ...") and what comes next. Each part needs only its
-  own joints in view, so a camera can be raised for the head and lowered for the legs. With two
-  cameras the person goes through every part facing the Mac's camera, then again facing the Kreo,
-  as answered above; the camera at their side adds only lengths (no widths from the side) and never
-  holds the scan up. Each camera counts a reading only while it has the name. Only "stop the scan"
-  ends it early, keeping what was measured. The result is folded into the Keychain profile (the 3D
-  model reads it) and written into the person's note in the `Family` tree, between `%% body-scan`
-  markers, replacing the last scan. A person not in the tree gets no new note. The scan's settings
-  in `config.py` are first values, to be set from scans.
+- **I2** (`body_scan.py`, `body_measure.py`, `scale.py`): the guided scan of the whole body. Owner,
+  8 December 2026: no time limit, since moving the cameras may take several tries; one step at a
+  time, from the head down; Ruby does not move on until the camera faced has steady readings for
+  every size of the step (SCAN_READINGS readings within SCAN_SPREAD), then says what she got, in
+  centimetres, and what comes next. The steps: the scale (a printed ArUco marker, 15 cm, held flat
+  at the side, gives the shoulder span in centimetres; `python -m gesture_control.scale` writes the
+  sheet); head; neck, shoulders and chest; arms with the arm span; torso, waist and hips; legs; the
+  whole height; then side on, the depths, so head, neck, chest, waist, hips and thigh also get a
+  circumference (an ellipse around width and depth). Each step needs only its own joints in view,
+  so a camera can be raised for the head and lowered for the legs. With two cameras the person goes
+  through the steps facing the Mac's camera, then again facing the Kreo; the scale is read once, as
+  it is a size of the person. Each camera counts a reading only while it has the name (within the
+  scan one shoulder is enough to follow, so the name holds side on). The height he tells Ruby ("my
+  height is 178 centimetres") checks the scale, and a difference over SCAN_HEIGHT_AGREE is said.
+  Only "stop the scan" ends it early, keeping what was measured. Every size goes into the Keychain
+  profile as `<size>_cm` (the one record the 3D model, the lab and the medical layer read) and into
+  the person's note in the `Family` tree, between `%% body-scan` markers, replacing the last scan.
+  A person not in the tree gets no new note. The settings in `config.py` are first values.
 - Not yet: forgetting a body scan by itself (forgetting the face forgets it), authority checks
   (I5), combining the three signals (I4).

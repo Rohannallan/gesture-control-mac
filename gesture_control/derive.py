@@ -358,7 +358,7 @@ def outline_measurements(outline, points, width, height):
         lines["neck_width_widths"] = (ears_y + shoulders_y) / 2
     values = {}
     for name, y in lines.items():
-        across = _width_at(shape, y, centre)
+        across = width_at(shape, y, centre)
         if across is not None:
             values[name] = across / span
     top = min(y for _, y in shape)
@@ -367,7 +367,7 @@ def outline_measurements(outline, points, width, height):
     return values
 
 
-def _width_at(shape, y, centre):
+def width_at(shape, y, centre):
     """How wide the outline is along the level line at `y`, around `centre` (the body's middle).
 
     The nearest edge on each side of the centre: a hand or arm held apart from the body, beside

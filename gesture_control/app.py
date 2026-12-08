@@ -980,6 +980,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     outcome, text = "blocked", "I'm already learning a face. Give me a moment."
             elif command is Command.BODY_SCAN:
                 outcome, text = start_scan((request.argument if request else None) or named_now())
+            elif command is Command.HEIGHT:
+                outcome, text = tell_height(request.argument if request else None)
             elif command is Command.BODY_SCAN_OFF:
                 if scan is None:
                     outcome, text = "already_set", "No body scan is running."
@@ -1310,19 +1312,47 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         cameras = [camera_choice, watcher.choice] if two else [body_camera()]
         cameras.sort(key=lambda choice: (camera_views.get(choice) != FRONT, choice != DEFAULT_CAMERA))
         scan_started = (started, followed)
-        scan = BodyScan(name, cameras, {choice: spoken(choice) for choice in cameras}, to_seconds(last_ns or 0))
+        scan = BodyScan(name, cameras, {choice: spoken(choice) for choice in cameras}, to_seconds(last_ns or 0),
+                        profiles.told_height(name) if profiles is not None else None)
         text = " ".join(scan.tick(to_seconds(last_ns or 0)))
         if not two:
-            text += f" Only {spoken(cameras[0])} is on, so I'll measure you from the front with it."
+            text += f" Only {spoken(cameras[0])} is on, so I'll measure all of you with it."
         return "applied", text
+
+    def tell_height(argument):
+        """"My height is 178 centimetres": kept with the person's body profile, off the camera loop, to check
+        the scan's scale. (outcome, what Ruby says)."""
+        if not argument:
+            return "blocked", "Tell me the number with it: say, my height is 178 centimetres."
+        value, _, name = argument.partition("|")
+        name = name or named_now()
+        if profiles is None or face_identity is None:
+            return "blocked", "I can't keep a height: the face model isn't installed. See README.md (Setup)."
+        if not name:
+            return "blocked", "I don't recognise you yet, so I don't know whose height this is. Say remember me first."
+        if not face_identity.knows(name):
+            return "blocked", f"I don't know {name}'s face yet, so I can't keep their height. Register them first."
+        centimetres = float(value)
+
+        def keep():
+            try:
+                profiles.tell_height(name, centimetres)
+            except OSError as error:
+                print(f"Height was not saved in the Keychain: {error}", flush=True)
+                scan_said.append(f"I couldn't keep {name}'s height on this Mac.")
+
+        threading.Thread(target=keep, name="height-save", daemon=True).start()
+        return "applied", (f"Noted: {name} is {centimetres:.0f} centimetres tall. I'll use it to check the scale "
+                           "in the body scan.")
 
     def scan_frames(now, body, watched, control):
         """Give the scan this frame's fresh readings from each camera, with that camera's own face check.
-        `body`: (raw, result, fresh) of body_camera(); `watched`: (fresh, frame) of the watching camera;
+        `body`: (raw, result, fresh, frame) of body_camera(); `watched`: (fresh, frame) of the watching camera;
         `control`: (raw, result, frame) of the camera with gesture control."""
-        b_raw, b_result, b_fresh = body
+        b_raw, b_result, b_fresh, b_frame = body
         if b_fresh:
-            scan.see(body_camera(), now, b_raw, b_result.derived.body if b_result is not None else None, named_now())
+            scan.see(body_camera(), now, b_raw, b_result.derived.body if b_result is not None else None, named_now(),
+                     b_frame)
         if not both_bodies():
             return
         if body_camera() == camera_choice:
@@ -1336,7 +1366,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             who.offer(o_frame, now, o_raw.head is not None and o_raw.head.valid)
         seen = who.person() if who is not None else None
         scan.see(o_cam, now, o_raw, o_der.derived.body, seen.name if seen is not None and seen.state == "named"
-                 else None)
+                 else None, o_frame)
 
     def end_scan():
         """Put the camera set-up back, keep the scan (Keychain and the Family note, off the camera
@@ -1352,13 +1382,13 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         result = done.result
         names = {choice: spoken(choice) for choice, _ in result.readings} | \
             {choice: spoken(choice) for choice, _ in result.missing}
-        summary = result.summary()
+        summary, sizes = result.summary(), result.sizes()
 
         def keep():
             where = []
             if summary and profiles is not None:
                 try:
-                    profiles.add_scan(result.name, summary)
+                    profiles.add_scan(result.name, summary, sizes)
                     where.append("kept it on this Mac")
                 except OSError as error:
                     print(f"Body scan was not saved in the Keychain: {error}", flush=True)
@@ -1852,7 +1882,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             lab_assist.see(person)
         if scan is not None:
             scan_now = to_seconds(last_ns)
-            scan_frames(scan_now, (body_raw, body_result, body_fresh), (fresh, seen_frame if fresh else None),
+            scan_frames(scan_now, (body_raw, body_result, body_fresh, body_frame), (fresh, seen_frame if fresh else None),
                         (raw, result, control_frame))
             for text in scan.tick(scan_now):
                 announce(text)
