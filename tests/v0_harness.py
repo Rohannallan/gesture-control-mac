@@ -355,7 +355,9 @@ def run_v0(frames, keys=None, camera_frame=None, argv=(), recordings_dir=None, e
             (g, "KeepAwake", _Awake),
             (g, "FACE_DETECTOR_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-detector")),
             (g, "FACE_RECOGNIZER_PATH", Path(__file__) if faces else Path("/nonexistent/no-face-recognizer")),
-            (g, "LatestIdentity", _with_hook(faces) if faces else g.LatestIdentity),
+            # A class: one check of its own for each camera; an object: the one check every camera shares.
+            (g, "LatestIdentity", faces if isinstance(faces, type) else _with_hook(faces) if faces
+             else g.LatestIdentity),
             (capture, "_permitted", lambda: True),
             (capture, "connected", lambda: [DEVICES[name] for name in cameras]),
             (capture, "Camera", FakeCapture),

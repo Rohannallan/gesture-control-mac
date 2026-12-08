@@ -2,7 +2,8 @@
 with --body-on-both; one camera by default.
 
 The camera with gesture control follows the body with a pose model of its own, and its readings
-stay in its own record. The medical layer and the face check read one camera: the watching one, or,
+stay in its own record. Every open camera checks faces in its own pictures (8 December 2026). The
+medical layer reads one camera: the watching one, or,
 with the body followed on both, the one he said is in front of him when the watching one is not,
 since the pose rules read only the front (views.py). Nothing seen through one camera carries over
 to the other.
@@ -73,7 +74,7 @@ class _Bodies(_Both):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def read(self, argv, keys=None, frames=20, vertical="medical"):
+    def read(self, argv, keys=None, frames=20, vertical="medical", faces=None):
         """Which camera's record the medical layer was given, each frame: (source, view, a body in it)."""
         given = []
 
@@ -83,7 +84,7 @@ class _Bodies(_Both):
 
         with mock.patch.object(MedicalWatch, "frame", frame):
             run = run_v0(script((frames, hand(**OPEN))), keys or {}, argv=["--vertical", vertical, *argv],
-                         cameras=["mac", "kreo"])
+                         cameras=["mac", "kreo"], faces=faces)
         return run, given
 
 
@@ -192,6 +193,54 @@ class AskingRuby(_Bodies):
             self.assertIs(_contained_command(phrase), Command.BODY_ONE, phrase)
         self.assertIs(_contained_command("use both cameras"), Command.CAMERA_BOTH)
         self.assertIsNone(_contained_command("don t track my body on both cameras"))
+
+
+class _Faces:
+    """Stands in for LatestIdentity: the frames each camera's face check was offered."""
+    made = []
+
+    def __init__(self, *args, **kwargs):
+        self.offered, self.error = 0, None
+        _Faces.made.append(self)
+
+    def offer(self, frame, now, face_visible, body_holds=False):
+        self.offered += 1
+
+    def person(self):
+        return app.Person(app.PERSON_ID, "no_face")
+
+    def names(self):
+        return ()
+
+    def knows(self, name):
+        return False
+
+    def take_events(self):
+        return []
+
+    def restart(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class EveryOpenCameraChecksFaces(_Bodies):
+    """Owner, 8 December 2026: "Ruby needs to use all the cameras that she has access to". With both
+    cameras open, each checks faces in its own pictures, whichever one the body is followed on."""
+
+    def _checks(self, argv, vertical):
+        _Faces.made = []
+        self.read(argv, vertical=vertical, faces=_Faces)
+        return [faces.offered for faces in _Faces.made]
+
+    def test_in_combined_mode_both_cameras_check_faces(self):
+        checks = self._checks(["--both-cameras"], "combined")
+        self.assertEqual(len(checks), 2)
+        self.assertTrue(all(checks), checks)
+
+    def test_with_one_camera_on_one_check(self):
+        self.assertEqual(len(self._checks([], "control")), 1)
 
 
 class NothingCarriesOver(unittest.TestCase):

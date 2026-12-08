@@ -739,7 +739,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                                "connected": sorted(watch.present),
                                "watching": watcher.choice if watcher is not None else None,
                                "places": dict(camera_views),
-                               "body_followed_on": "both" if body_both else "one"},
+                               "body_followed_on": "both" if body_both else "one",
+                               "faces_seen": {choice: person_words(who) for choice, who in faces_seen().items()}},
                               room.words(to_seconds(last_ns or 0), spoken),
                               [other_room.summary(vertical is Vertical.LAB)]
                               if other_room is not None and vertical in WATCHING else None)
@@ -1138,18 +1139,36 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """The camera the surroundings are read from."""
         return watcher.choice if watcher is not None else camera_choice
 
+    def face_cameras():
+        """Every open camera that checks faces for him: each checks its own pictures (owner, 8
+        December 2026: "Ruby needs to use all the cameras that she has access to"). A room's camera
+        checks its own room's person instead."""
+        if watcher is None or other_room is not None:
+            return [camera_choice]
+        return [camera_choice, watcher.choice]
+
+    def faces_seen():
+        """{camera: Person} from each open camera's own face check: who each one names, never merged."""
+        seen = {}
+        for choice in face_cameras():
+            if choice == body_camera():
+                seen[choice] = person
+            elif other_identity is not None:
+                seen[choice] = other_identity.person()
+        return {choice: who for choice, who in seen.items() if who is not None}
+
     def face_check():
-        """Say so when the owner's face was never learnt through the camera that checks faces."""
+        """Say so when the owner's face was never learnt through any open camera that checks faces."""
         owner = load_contacts(CONTACTS_PATH)[0]
         if face_identity is not None and owner and face_identity.knows(owner) \
-                and body_camera() not in faces_learnt(owner):
+                and not set(face_cameras()) & set(faces_learnt(owner)):
             announce(unlearnt_words(body_camera()))
 
     def named_now():
         return person.name if person is not None and person.state == "named" else None
 
     def body_camera():
-        """The camera whose readings the medical layer and the face check read: the watching one in
+        """The camera whose readings the medical layer reads, and whose face check names its body: the watching one in
         combined mode, but not a room's camera, which has its own. With the body followed on both
         cameras, the one he said is in front of him when the watching one is not: the pose rules
         read only the front (views.py)."""
@@ -1273,7 +1292,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             seen = other_room.person
         elif camera == body_camera():
             seen = person
-        elif both_bodies() and other_face() is not None:
+        elif camera in face_cameras() and other_face() is not None:
             seen = other_face().person()
         else:
             seen = None
@@ -1396,9 +1415,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, control[0], control[1], True, control[2]
         if not o_fresh or o_raw is None or o_der is None:
             return
-        who = other_face()
-        if who is not None and o_frame is not None:
-            who.offer(o_frame, now, o_raw.head is not None and o_raw.head.valid)
+        who = other_face()  # offered its frames in step(), as every open camera's check is
         seen = who.person() if who is not None else None
         scan.see(o_cam, now, o_raw, o_der.derived.body, seen.name if seen is not None and seen.state == "named"
                  else None, o_frame)
@@ -1901,6 +1918,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 face_identity.offer(body_frame, to_seconds(last_ns),
                                     body_raw.head.valid if body_raw.head is not None else head is None,
                                     body_holds=holds)
+            if len(face_cameras()) > 1 and other_face() is not None:
+                # The other open camera checks faces in its own pictures, all the time. Its name
+                # is its own: it names the body that camera sees, never the one this camera sees.
+                if body_left:
+                    o_fresh, o_frame, o_raw = fresh, seen_frame if fresh else None, watch_raw
+                else:
+                    o_fresh, o_frame, o_raw = True, control_frame, raw
+                if o_fresh and o_frame is not None and o_raw is not None:
+                    other_face().offer(o_frame, to_seconds(last_ns), o_raw.head is not None and o_raw.head.valid)
             person = face_identity.person()
             if asked_who is not None:
                 answer = face_identity.take_answer()
@@ -1978,7 +2004,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         head_state = "off (no model file)" if head is None else f"FAILED ({head.error})" if head.error else None
         lines = status_lines(metrics, result, raw.hands, pipeline, sent, recording, head_state)
         debug_lines = len(lines)  # what follows is context: who is in view, Ruby, the lab, the medical layer
-        if person is not None:
+        if person is not None and len(faces_seen()) > 1:
+            lines.append("Person: " + "; ".join(f"{person_words(who)} ({CAMERAS[choice][1]})"
+                                                for choice, who in faces_seen().items()))
+        elif person is not None:
             lines.append(f"Person: {person_words(person)}")
         elif face_identity is not None and face_identity.error is not None:
             lines.append(f"Person: face recognition FAILED ({face_identity.error})")
@@ -2003,9 +2032,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:
                     o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, raw, result.derived, True, control_frame
                 if o_fresh and o_raw is not None and o_der is not None:
-                    who = other_face()
-                    if who is not None and o_frame is not None:
-                        who.offer(o_frame, now, o_raw.head is not None and o_raw.head.valid)
+                    who = other_face()  # offered its frames above, as every open camera's check is
                     seen = who.person() if who is not None else None
                     medical_other.reading(now, o_raw, o_der, view=camera_views.get(o_cam),
                                           upright=upright_of(seen.name if seen is not None and seen.state == "named"
