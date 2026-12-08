@@ -660,7 +660,12 @@ def correct_hearing(text):
 
 
 class HearingCorrections:
-    """Phrases Rohan has confirmed. A saved mishearing is replaced before Ruby acts."""
+    """Phrases Rohan has confirmed. A saved mishearing is replaced before Ruby acts.
+
+    Words that are already a command are never replaced: a correction saved before a command
+    existed ("open the labs" meant the medical layer before the lab was built) cannot turn that
+    command into another one.
+    """
 
     def __init__(self, path=CORRECTIONS_PATH):
         self._path = path

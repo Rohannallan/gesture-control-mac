@@ -62,6 +62,21 @@ class SpokenIntent(unittest.TestCase):
             self.assertEqual(corrections.apply("ruby kill the gesture control"),
                              "ruby kill the gesture control")
 
+    def test_a_saved_correction_never_turns_one_command_into_another(self):
+        # 8 December 2026: "Ruby, open the labs" opened the medical layer, from corrections
+        # saved before the lab existed.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "hearing-corrections.json"
+            path.write_text(json.dumps({
+                "ruby open the labs": "open the medical layer",
+                "close the labs": "close the medical layer",
+                "hoping the labs": "open the medical layer",
+            }), encoding="utf-8")
+            corrections = HearingCorrections(path)
+            self.assertEqual(corrections.apply("ruby open the labs"), "ruby open the labs")
+            self.assertEqual(corrections.apply("close the labs"), "close the labs")
+            self.assertEqual(corrections.apply("hoping the labs"), "open the medical layer")
+
     def test_greeting_follows_the_clock_and_sometimes_welcomes_her_back(self):
         self.assertEqual(greeting(datetime(2026, 12, 1, 9, 0)), "Good morning, sir.")
         self.assertEqual(greeting(datetime(2026, 12, 1, 9, 1)), "Welcome back, how are you doing?")
