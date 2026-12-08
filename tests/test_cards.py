@@ -7,6 +7,7 @@ from pathlib import Path
 
 from gesture_control.assist import SandboxAssist
 from gesture_control.cards import CARDS, REVIEW, urgent_report
+from gesture_control.config import URGENT_SEND_S, URGENT_SPEECH_MAX_S
 from gesture_control.places import NearbyPlaces
 from gesture_control.recording import Heard, load
 from gesture_control.ruby import Command, CommandInterpreter, CommandRequest, RubyListener, _request
@@ -34,6 +35,20 @@ class Matching(unittest.TestCase):
                 ("Ruby, he's having a seizure", "seizure", True),
                 ("Ruby, my mom fell", "fall", True),
                 ("Ruby, my chest hurts, what if it gets worse", "chest", False)):
+            with self.subTest(text=text):
+                report = _report(text)
+                self.assertEqual((report.card, report.about_other), (card, other))
+
+    def test_the_ways_people_really_say_it(self):  # docs/medical/REAL_WORLD.md
+        for text, card, other in (
+                ("I cant breathe", "breathing", False),  # speech-to-text drops the apostrophe
+                ("can't breathe", "breathing", False),
+                ("im having an asthma attack", "breathing", False),
+                ("my throat is closing", "breathing", False),
+                ("I can't catch my breath", "breathing", False),
+                ("I can't get up", "fall", False),
+                ("dad is unconscious", "unresponsive", True),
+                ("Amma fell", "fall", True)):
             with self.subTest(text=text):
                 report = _report(text)
                 self.assertEqual((report.card, report.about_other), (card, other))
@@ -103,11 +118,11 @@ class Scene(unittest.TestCase):
     def test_a_camera_reading_never_cancels_a_report_but_okay_ends_it_without_judging(self):  # §31 rule 6
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
-            box.report("stroke", False, 1)
-            for second in range(2, 11):
+            box.quiet(box.report("stroke", False, 1)[0], 6)
+            for second in range(2, 16):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(box.phase, "urgent")
-            self.assertEqual(box.answer("okay", 10.5), ["All right. If it comes back or gets worse, call 112."])
+            self.assertEqual(box.answer("okay", 15.5), ["All right. If it comes back or gets worse, call 112."])
             self.assertIsNone(box.card)
             self.assertEqual(sender.jobs, [])
 
@@ -115,14 +130,25 @@ class Scene(unittest.TestCase):
         """Someone who just said they can't breathe is not asked to speak a command."""
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
-            box.report("breathing", False, 0)
+            offer = box.report("breathing", False, 0)[0]
+            box.quiet("Call 112 now from your phone. Sit upright and loosen anything tight.", 4)  # the card
+            box.quiet(offer, 8)  # the wait counts from the end of her offer: "I'm okay" over her is not heard
             said = {}
-            for second in range(1, 12):
+            for second in range(1, 20):
                 said[second] = box.step(second, armed=True, present=True, collapse=False, shaking=False)
-            self.assertEqual([second for second, lines in said.items() if lines], [10])
+            self.assertEqual([second for second, lines in said.items() if lines], [18])
             self.assertEqual(len(sender.jobs), 1)
             self.assertIn("They said they cannot breathe properly. They did not tell me they were okay.",
                           sender.jobs[0].message)
+
+    def test_if_ruby_never_says_she_has_finished_the_report_still_sends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, sender = _scene(folder)
+            box.report("chest", False, 0)
+            sent = [second for second in range(1, 40)
+                    if box.step(second, armed=True, present=True, collapse=False, shaking=False)]
+            self.assertEqual(sent, [int(URGENT_SPEECH_MAX_S + URGENT_SEND_S)])
+            self.assertEqual(len(sender.jobs), 1)
 
     def test_a_raised_palm_or_the_help_sign_sends_a_report_at_once(self):  # signs: lab only until M4
         for sign in ("palm_warn", "help_signal"):
@@ -136,11 +162,11 @@ class Scene(unittest.TestCase):
     def test_okay_during_the_warning_stops_the_alert(self):
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
-            box.report("breathing", False, 0)
-            for second in range(1, 9):
+            box.quiet(box.report("breathing", False, 0)[0], 6)
+            for second in range(1, 15):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
-            box.answer("okay", 9)
-            for second in range(10, 60):
+            box.answer("okay", 15)
+            for second in range(16, 60):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(sender.jobs, [])
 

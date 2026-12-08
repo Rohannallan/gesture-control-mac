@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
-from gesture_control.config import PROMOTED_RULES, RECOVER_S, URGENT_SEND_S
+from gesture_control.config import PROMOTED_RULES, RECOVER_S, URGENT_SEND_S, URGENT_SPEECH_MAX_S
 from gesture_control.places import distance_text
 from gesture_control.risk import USUAL, advice, reasons, timings
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
@@ -245,6 +245,7 @@ class SandboxAssist:
         self._sending_follow_up = False
         self._hands_seen = True
         self._asked_at = None  # when Ruby asked; the escalation counts from here
+        self._offer = None  # an urgent report's offer line, until Ruby says she has finished saying it
         self._stage = 0  # 0 asked, 1 asked again, 2 said the alert is coming
         self._card = None  # the guidance card of a reported symptom (cards.py), while it applies
         self._about_other = False  # the report was about someone other than the speaker
@@ -273,8 +274,33 @@ class SandboxAssist:
         self._read_profile(card)
         self._places.start()
         self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
-        return [self._say(f"I'll message your emergency contacts in {round(URGENT_SEND_S)} seconds. "
-                          "Say I'm okay to stop me.")]
+        self._offer = (f"I'll message your emergency contacts in {round(URGENT_SEND_S)} seconds. "
+                       "Say I'm okay to stop me.")
+        return [self._say(self._offer)]
+
+    @property
+    def holds_cursor(self):
+        """True while the cursor should be let go and paused in combined mode: the camera noticed
+        something and Ruby has no answer. Someone who spoke (a report, "I need help") or signed is
+        awake, and may need the Mac to call for help."""
+        noticed = self.drill not in (None, "manual", "report")
+        return self.phase == "checkin" or (noticed and self.phase in ("help", "sending", "opened"))
+
+    @property
+    def urgent_offer(self):
+        """The offer line an urgent report is waiting for Ruby to finish, or None."""
+        return self._offer if self.phase == "urgent" else None
+
+    def quiet(self, line, now):
+        """Ruby has finished saying `line`. An urgent report's wait starts when its offer is said."""
+        if self.phase == "urgent" and self._offer is not None and line == self._offer:
+            self._asked_at, self._offer = now, None
+
+    def _urgent_left(self, now):
+        """Seconds until an urgent report sends; the offer still being said counts in full."""
+        if self._offer is not None:  # still being said, or Ruby never told: the longest it takes
+            return URGENT_SPEECH_MAX_S + URGENT_SEND_S - (now - self._asked_at)
+        return URGENT_SEND_S - (now - self._asked_at)
 
     def sign(self, sign, now):
         """A hand sign (hand_signs.py). In production only once "signs" is promoted (M4)."""
@@ -344,7 +370,7 @@ class SandboxAssist:
             if self.phase == "checkin":
                 status = f"Asked {round(waited)} s ago. Alert in {left} s."
             else:
-                left = max(0, round(URGENT_SEND_S - waited))
+                left = max(0, round(self._urgent_left(now)))
                 status = f"Alert in {left} s. Say I'm okay to stop it."
         whose = self._profile.name if self._profile is not None else None
         return whose, title, status, tuple(self._shared())
@@ -411,7 +437,7 @@ class SandboxAssist:
                 return self._begin("lean", now)
             return []
         if self.phase == "urgent":
-            if now - self._asked_at >= URGENT_SEND_S - 1e-6:
+            if self._urgent_left(now) <= 1e-6:
                 return self._enter_help(now, send=True, reason="reported")
             return []
         if self.phase != "checkin":

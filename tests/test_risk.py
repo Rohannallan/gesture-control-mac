@@ -69,7 +69,7 @@ class Incident(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             box, sender, _ = _scene(folder, _profile("1950-01-01", ["heart"], allergies="Penicillin"))
             box.see(Person("person_0", "named", "Rohan", 0.8))
-            box.report("chest", False, 0)
+            box.quiet(box.report("chest", False, 0)[0], 0)
             said = {second: box.step(second, armed=True, present=True, collapse=False, shaking=False)
                     for second in range(1, int(CHECKIN_SEND_S) + 1)}
             self.assertEqual([second for second, lines in said.items() if lines], [int(URGENT_SEND_S)])
@@ -88,7 +88,7 @@ class Incident(unittest.TestCase):
             box, _, _ = _scene(folder, _profile("1950-01-01", ["heart"], allergies="Penicillin"))
             self.assertIsNone(box.screen(0))
             box.see(Person("person_0", "named", "Rohan", 0.8))
-            box.report("chest", False, 0)
+            box.quiet(box.report("chest", False, 0)[0], 0)
             whose, title, status, shared = box.screen(4)
             self.assertEqual((whose, title), ("Amma", "URGENT REPORT"))
             self.assertIn(f"Alert in {int(URGENT_SEND_S) - 4} s.", status)

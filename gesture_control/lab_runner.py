@@ -121,6 +121,8 @@ def run(recording, name, scenario, watching=None):
                 if event.kind == "report":
                     card, about = event.argument.split(":", 1)
                     scene.report(card, about == "other", heard_at)
+                elif event.kind == "quiet":
+                    scene.quiet(event.argument, heard_at)
                 else:
                     scene.answer(event.kind, heard_at)
                 continue

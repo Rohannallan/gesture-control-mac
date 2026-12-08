@@ -86,7 +86,7 @@ CARDS = {card.key: card for card in (
 # Who a witness may be talking about. A name Ruby does not know is not matched: "it is not
 # responding" is about an app, not a person.
 _OTHER = (r"(?:he|she|they|someone|somebody|this person|the person|"
-          r"my (?:father|dad|mother|mom|mum|amma|appa|nana|nani|wife|husband|son|daughter|brother|"
+          r"(?:my )?(?:father|dad|mother|mom|mum|amma|appa|nana|nani|wife|husband|son|daughter|brother|"
           r"sister|grandfather|grandmother|grandpa|grandma|friend|partner|son|child|baby))")
 _IS = r"(?: is| s| has| just| has just)*"
 
@@ -94,7 +94,8 @@ _IS = r"(?: is| s| has| just| has just)*"
 # apostrophes as spaces ("can't" is "can t").
 _REPORTS = (
     ("unresponsive", True, rf"{_OTHER}{_IS} (?:collapsed|fainted|passed out|blacked out|unconscious|"
-                           r"not responding|not waking up|won t wake up|not breathing|stopped breathing)"),
+                           r"not responding|not waking up|won t wake up|not breathing|stopped breathing|"
+                           r"is unconscious|has collapsed|won t respond|is not responding)"),
     ("seizure", True, rf"{_OTHER}{_IS} (?:having a (?:seizure|fit)|fitting)"),
     ("fall", True, rf"{_OTHER}{_IS} (?:fallen|fell|fell down|hurt|injured|bleeding)"),
     ("choking", True, rf"{_OTHER}{_IS} choking"),
@@ -102,8 +103,10 @@ _REPORTS = (
     ("chest", True, rf"{_OTHER}{_IS} (?:got |having |has )?chest pain"),
     ("stroke", True, rf"{_OTHER}{_IS} (?:having a stroke|can t (?:move|lift) (?:his|her|their) arm)"),
     ("choking", False, r"i m choking|i am choking"),
-    ("breathing", False, r"i (?:can t|cannot) breathe|i m struggling to breathe|it s hard to breathe|"
-                         r"i m short of breath|i am short of breath"),
+    ("breathing", False, r"(?:^|i )(?:can t|cannot) breathe|i m struggling to breathe|it s hard to breathe|"
+                         r"i m short of breath|i am short of breath|i can t catch my breath|"
+                         r"(?:i m having |having )?an asthma attack|my throat is (?:closing|swelling|closing up)|"
+                         r"my tongue is swelling"),
     ("chest", False, r"my chest (?:hurts|is hurting|feels tight|is tight)|(?:i have |i ve got |i m having )?"
                      r"(?:chest pain|pain in my chest|pressure in my chest)|i m having a heart attack"),
     ("stroke", False, r"(?:sudden )?weakness in my (?:arm|leg|face)|my (?:face|arm|leg) (?:feels |is |went )?numb|"
@@ -111,7 +114,7 @@ _REPORTS = (
                       r"i can t (?:see|speak) properly|my speech is slurred|worst headache of my life|"
                       r"i think i m having a stroke|i m having a stroke"),
     ("seizure", False, r"i m having a seizure"),
-    ("fall", False, r"i (?:fell|fell down|have fallen|ve fallen|hit my head)"),
+    ("fall", False, r"i (?:fell|fell down|have fallen|ve fallen|hit my head)|i can t get up"),
 )
 _COMPILED = tuple((card, other, re.compile(rf"\b(?:{pattern})\b")) for card, other, pattern in _REPORTS)
 # A negation just before a report undoes it: "my chest doesn't hurt" never reaches a pattern,
@@ -127,8 +130,14 @@ class Report:
     about_other: bool
 
 
+# Speech-to-text often drops the apostrophe: "cant", "im", "dont" read as "can t", "i m", "don t".
+_UNSPLIT_WORDS = {"cant": "can t", "dont": "don t", "wont": "won t", "isnt": "isn t", "doesnt": "doesn t",
+                  "didnt": "didn t", "wasnt": "wasn t", "im": "i m", "ive": "i ve", "its": "it s"}
+
+
 def urgent_report(phrase):
     """The first acute report in a normalised phrase, or None. Denials and what-ifs are not reports."""
+    phrase = " ".join(_UNSPLIT_WORDS.get(word, word) for word in phrase.split())
     for card, other, pattern in _COMPILED:
         match = pattern.search(phrase)
         before = phrase[:match.start()] if match else ""

@@ -437,6 +437,11 @@ CHECKIN_SEND_S = 45.0
 # confirmation). The wait is only room to cancel a misheard report. "I need help", "send the
 # alert", the Signal for Help or a raised open palm send at once.
 URGENT_SEND_S = 10.0
+# The wait counts from when Ruby has finished saying that she will send: she cannot hear "I'm okay"
+# over her own voice, and the card and the offer take up to 15 s to say. If she never says she has
+# finished (Ruby stopped, or a recording made before she told), it counts from URGENT_SPEECH_MAX_S
+# after the report.
+URGENT_SPEECH_MAX_S = 20.0
 # The same steps, sooner, for a person at higher risk (risk.py: 65 or over, or a condition they
 # listed that matches what was noticed). Owner, 5 December 2026; awaiting a doctor's review.
 # Higher risk only ever shortens the waits: it never lengthens them or stops a check.

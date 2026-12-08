@@ -741,6 +741,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     placed_in = {}  # recording ("control" or "watch") -> the (view, upright) last written to it
     seen_in = {}  # recording ("control" or "watch") -> (the recorder, the name last written to it)
     body_from = None  # the camera the medical layer and the face check last read (body_camera)
+    # In combined mode the cursor is let go and paused while Ruby checks on something the camera
+    # noticed (SandboxAssist.holds_cursor): a slumped, fumbling or jerking hand must not click or drag
+    # on whatever is open (docs/medical/REAL_WORLD.md).
+    incident_paused = False
 
     def current_state():
         nonlocal revision, control_state
@@ -906,6 +910,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     ruby.reply_action(request, "applied" if changed else "already_set",
                                       describe_layers(request.argument) if changed else "It's already like that, sir.",
                                       current_state())
+                continue
+            if command is Command.QUIET:  # she finished a line: an urgent report's wait starts after its offer
+                if vertical in WATCHING and request is not None and request.argument:
+                    if recorder and request.argument == scene().urgent_offer:
+                        recorder.heard(last_ns or 0, "quiet", request.argument)
+                    scene().quiet(request.argument, to_seconds(last_ns or 0))
                 continue
             if command is Command.URGENT:  # Ruby has spoken its card; a watching session opens an incident
                 if vertical in WATCHING and request is not None and request.argument:
@@ -1729,6 +1739,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
         nonlocal visible_hands, camera_active, person, other_person, heard, asked_who, asked_what, thing_card, carded, teaching, detailed_look
         nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look, other_room, body_from
+        nonlocal incident_paused
         if shortcuts():
             stopped_by_voice = True
             return False
@@ -2153,6 +2164,20 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     say(line)
                 for line in look_at_view(now, body_raw.body, body_result.derived.body):
                     say(line)
+            incident = vertical is Vertical.COMBINED and watching.holds_cursor
+            if incident and pipeline.control:  # turned back on by hand meanwhile: paused again
+                incident_paused = True
+                send(pipeline.set_flag("control", False) or ())
+                if recorder is not None:
+                    recorder.toggle(last_ns or 0, "control")
+                print("Cursor paused while Ruby checks on him.", flush=True)
+            elif incident_paused and not incident:
+                incident_paused = False
+                if vertical is Vertical.COMBINED and not pipeline.control:
+                    send(pipeline.set_flag("control", True) or ())
+                    if recorder is not None:
+                        recorder.toggle(last_ns or 0, "control")
+                    print("Cursor back on.", flush=True)
             place_line = view_line(body_camera(), camera_views.get(body_camera()),
                                    upright_of(named, body_camera()) is not None)
             if vertical is Vertical.LAB:

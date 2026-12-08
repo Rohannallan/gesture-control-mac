@@ -93,6 +93,25 @@ class Scene(unittest.TestCase):
             log = Path(folder, "log", "sandbox.jsonl").read_text(encoding="utf-8")
             self.assertIn('"sandbox": true', log)
 
+    def test_the_cursor_is_held_only_while_a_noticed_event_has_no_answer(self):  # combined mode, REAL_WORLD.md
+        with tempfile.TemporaryDirectory() as folder:
+            box, _ = _box(folder)
+            self.assertFalse(box.holds_cursor)
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertTrue(box.holds_cursor)  # asked, no answer: a slumped hand must not click
+            _wait(box, COLLAPSE_HOLD_S, collapse=True)
+            self.assertTrue(box.holds_cursor)  # sent because nobody answered
+            box.answer("okay", COLLAPSE_HOLD_S + 100)
+            self.assertFalse(box.holds_cursor)
+        for opening in (lambda box: box.report("chest", False, 0), lambda box: box.answer("help", 0),
+                        lambda box: box.sign("help_signal", 0)):
+            with tempfile.TemporaryDirectory() as folder:
+                box, _ = _box(folder)
+                opening(box)
+                self.assertNotEqual(box.phase, "idle")
+                self.assertFalse(box.holds_cursor)  # awake and speaking or signing: may need the Mac
+
     def test_ruby_s_conversation_is_told_where_an_incident_stands(self):
         with tempfile.TemporaryDirectory() as folder:
             box, _sender = _box(folder, [{"name": "Ada", "whatsapp": "+91 98 000", "email": ""}])

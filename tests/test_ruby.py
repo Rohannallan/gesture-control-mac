@@ -239,6 +239,22 @@ class RubyLearning(unittest.TestCase):
         self.assertIs(mouse.command, Command.MOUSE_OFF)
         self.assertIsNone(self.route(listener, "who really killed a dutch and job", 14))
 
+    def test_a_check_in_is_answered_in_ordinary_words(self):  # docs/medical/REAL_WORLD.md
+        listener = RubyListener()
+        for second, (text, command) in enumerate((
+                ("I'm OK", Command.OKAY), ("I'm alright", Command.OKAY), ("I'm okay, thanks", Command.OKAY),
+                ("don't send it", Command.OKAY), ("help", Command.HELP), ("somebody help", Command.HELP),
+                ("I'm not okay", Command.HELP), ("call 112", Command.HELP)), start=20):
+            with self.subTest(text=text):
+                heard = self.route(listener, text, second * 5)
+                self.assertIs(heard.command if isinstance(heard, CommandRequest) else heard, command)
+        for second, text in enumerate(("help me with this report", "can you help me with my email",
+                                       "i need help with excel", "help me find the file"), start=100):
+            with self.subTest(text=text):
+                self.assertIsNone(self.route(listener, text, second * 5))  # in production: a real alert
+        heard = self.route(listener, "um i need help", 600)
+        self.assertIs(heard.command if isinstance(heard, CommandRequest) else heard, Command.HELP)
+
     def route(self, listener, text, now, parser=None, lesson=None):
         with listener._condition:
             return listener._command_from_transcript(self._result(text), now, lesson,

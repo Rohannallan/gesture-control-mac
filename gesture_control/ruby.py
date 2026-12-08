@@ -112,6 +112,10 @@ class Command(Enum):
     # "Ruby, stop" or "Ruby, wait": she stops talking, and the camera session keeps the body scan's
     # advice back for a while (body_scan.py). Never an alert. Sent by her, not a phrase of its own.
     HUSH = "hush"
+    # She has finished saying a line; the line travels as the argument. A camera session counts an
+    # urgent report's wait from the end of her offer, since she cannot hear "I'm okay" over her
+    # own voice (assist.py). Sent by her, not a phrase of its own.
+    QUIET = "quiet"
 
 
 @dataclass(frozen=True)
@@ -225,11 +229,22 @@ def _phrases():
     for phrase in ("keep an eye on me", "keep an eye out for me", "watch over me", "watch me",
                    "look after me", "keep watch over me", "monitor me"):
         phrases[phrase] = Command.WATCH
-    for phrase in ("i am okay", "i m okay", "im okay", "i am fine", "i m fine"):
+    # How people really answer "are you okay?" (docs/medical/REAL_WORLD.md). "Yes" and "no" are not
+    # here: they also answer her questions about the Mac, and "no" could mean either.
+    for phrase in ("i am okay", "i m okay", "im okay", "i am fine", "i m fine", "i am ok", "i m ok", "im ok",
+                   "i am alright", "i m alright", "i am all right", "i m all right", "i am good", "i m good",
+                   "i m okay thanks", "i m fine thanks", "i m okay thank you", "i m fine thank you",
+                   "i m okay now", "i m fine now", "i feel better now", "false alarm", "it was a false alarm",
+                   "cancel the alert", "don t send it", "don t send the alert", "do not send it",
+                   "do not send the alert", "stop the alert"):
         phrases[phrase] = Command.OKAY
     for phrase in ("i need help", "i need assistance", "help me", "get help", "get me help",
                    "call me an ambulance", "call an ambulance", "call me a doctor", "call a doctor",
-                   "get me a doctor"):
+                   "get me a doctor", "help", "help help", "help me please", "somebody help", "someone help",
+                   "somebody help me", "someone help me", "i m not okay", "i am not okay", "i m not ok",
+                   "i am not ok", "im not okay", "i m not alright", "i m not fine", "i need an ambulance",
+                   "call 112", "call one one two", "call emergency", "call emergency services", "emergency",
+                   "it s an emergency", "this is an emergency"):
         phrases[phrase] = Command.HELP
     for phrase in ("send the alert", "confirm send", "send it"):
         phrases[phrase] = Command.CONFIRM
@@ -481,6 +496,9 @@ _IDLE_OFF = {
     Command.MEDICAL_OFF: "The medical layer is already off, sir.",
     Command.LAB_OFF: "The lab is already closed, sir.",
 }
+# A check-in's answers. Said exactly, "I'm not okay" or "don't send it" mean what they say: the
+# negation guard below is for commands such as "don't turn on the mouse".
+_ANSWERS = (Command.OKAY, Command.HELP, Command.CONFIRM)
 _NEGATION = re.compile(r"\b(?:not|never|don t|dont|don’t|can t|cannot|cant|won t|wont|do nothing)\b")
 _DEACTIVATIONS = {phrase for phrase in _PHRASES if phrase.startswith("deactivate ")}
 _SPLIT_DEACTIVATIONS = {phrase.replace("deactivate ", "the activate ", 1): phrase
@@ -779,6 +797,8 @@ def _contained_command(phrase):
         return exact
     best = None
     for candidate, action in _PHRASES.items():
+        if action in _ANSWERS:  # "help me with this report" is not a call for help: an answer is the whole sentence
+            continue
         parts = [word for word in candidate.split() if word != "the"]
         if not parts or len(parts) > len(words):
             continue
@@ -1165,7 +1185,7 @@ class RubyListener:
                 else:
                     self.speak(words)
                 continue
-            if command in (Command.URGENT, Command.HUSH):  # the card was spoken when heard; no session to quiet
+            if command in (Command.URGENT, Command.HUSH, Command.QUIET):  # no session to tell
                 continue
             if command in _IDLE_ASSIST:
                 self.speak(_IDLE_ASSIST[command])
@@ -1552,6 +1572,10 @@ class RubyListener:
                     playback = None
                     self._speaking = ""
                     self._offer_clock(finished, now)
+                    if finished:
+                        with self._condition:
+                            self._commands.append(CommandRequest(Command.QUIET, self._turn, argument=finished))
+                            self._condition.notify_all()
                     # Her voice stays in the ear until this reset, and the next
                     # "kill" or "bye bye" is then mixed with that echo and dropped.
                     ear.Reset()
@@ -1681,7 +1705,7 @@ class RubyListener:
         quoted = bool(_QUOTED.search(text))
         # Her Terminal is already the conversation. A known command runs without her name.
         session_command = (parser.session and known is not None and known is not Command.THEME and not quoted
-                           and not _NEGATION.search(phrase) and not _MENTION.search(phrase))
+                           and (not _NEGATION.search(phrase) or known in _ANSWERS) and not _MENTION.search(phrase))
         if session_command:
             directed = True
         # A reported acute symptom: the card is spoken at once, here, with no model and no
