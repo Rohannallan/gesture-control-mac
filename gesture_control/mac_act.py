@@ -6,7 +6,8 @@ command. Each of those is printed in her Terminal and read aloud, and only his o
 it, said to her ("Ruby, send the message"), carry it out: a plain yes or okay from the room does
 not. Buying, paying, sudo, and changing security or the medical alerts are never hers.
 
-A send names a person, never a number (owner, 7 December 2026). The name is looked up on the
+A send names a person, never a number (owner, 7 December 2026). Every message she sends is signed
+as Ruby (introduce.signed; owner, 8 December 2026). The name is looked up on the
 Mac (mac_people.py). When he names the app she uses it; when he does not and the person can be
 reached more than one way, she asks which. WhatsApp is sent the way the emergency alerts are.
 
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.config import MAC_ACT_CONFIRM_S, MAC_ACT_S
-from gesture_control.introduce import resolve, render
+from gesture_control.introduce import resolve, render, signed
 from gesture_control.obsidian import link_notes, write_note
 from gesture_control.mac_people import find as find_people
 from gesture_control.mac_read import allowed_file, spotlight
@@ -488,11 +489,11 @@ def _send_to(person, channel, body, subject):
     thing = _THING[channel]
     if channel == "email":
         subject = subject or " ".join(body.split()[:6])
-        action = Action("send-mail", (person.name, person.address, subject, body), serious=True)
+        action = Action("send-mail", (person.name, person.address, subject, signed(body)), serious=True)
     else:
-        action = Action(_KIND[channel], (person.name, person.address, body), serious=True)
-    return Proposal(f"I'll send this {thing} to {person.name}: {body}. It will leave this Mac. "
-                    f"Say {action.words()} to send it.", action)
+        action = Action(_KIND[channel], (person.name, person.address, signed(body)), serious=True)
+    return Proposal(f"I'll send this {thing} to {person.name}: {body}. I'll sign it as Ruby. "
+                    f"It will leave this Mac. Say {action.words()} to send it.", action)
 
 
 def _body(raw, words):

@@ -10,6 +10,7 @@ from gesture_control import ruby
 from gesture_control.config import MAC_ACT_CONFIRM_S
 from gesture_control.mac_act import Action, Proposal, Result, confirms, pick, propose
 from gesture_control.mac_people import Person
+from gesture_control.introduce import SIGNATURE, signed
 
 
 def _apps(name):
@@ -117,7 +118,7 @@ class Proposals(unittest.TestCase):
         asked = self.propose("send a whatsapp to amma saying i m on my way",
                              raw="Ruby, send a WhatsApp to Amma saying I'm on my way.")
         self.assertEqual(asked.action.kind, "send-whatsapp")
-        self.assertEqual(asked.action.data, ("Amma", "919800000001", "I'm on my way."))
+        self.assertEqual(asked.action.data, ("Amma", "919800000001", signed("I'm on my way.")))
         self.assertIn("+919800000001", asked.action.shown())
         self.assertIn("Ruby, send the message", asked.speech)
         self.assertEqual(self.propose("whatsapp amma saying hi").action.kind, "send-whatsapp")
@@ -137,11 +138,11 @@ class Proposals(unittest.TestCase):
             asked = self.propose(plain, raw=raw)
             self.assertEqual(asked.action.kind, "send-whatsapp", plain)
             self.assertEqual(asked.action.data[:2], ("Amma", "919800000001"), plain)
-            self.assertEqual(asked.action.data[2].rstrip("."), "I'm on my way", plain)
+            self.assertEqual(asked.action.data[2].removesuffix("\n\n" + SIGNATURE).rstrip("."), "I'm on my way", plain)
 
     def test_the_longest_name_found_wins(self):
         asked = self.propose("whatsapp priya sharma i ll be late", raw="WhatsApp Priya Sharma I'll be late")
-        self.assertEqual(asked.action.data, ("Priya Sharma", "919800000002", "I'll be late"))
+        self.assertEqual(asked.action.data, ("Priya Sharma", "919800000002", signed("I'll be late")))
 
     def test_with_no_app_and_no_saying_she_still_asks_which_app(self):
         asked = self.propose("tell priya sharma i ll be late")
@@ -150,7 +151,7 @@ class Proposals(unittest.TestCase):
 
     def test_please_inside_the_message_is_kept(self):
         asked = self.propose("whatsapp amma saying please call me", raw="WhatsApp Amma saying please call me.")
-        self.assertEqual(asked.action.data[2], "please call me.")
+        self.assertEqual(asked.action.data[2], signed("please call me."))
 
     def test_ordinary_talk_is_not_a_send(self):
         for sentence in ("tell me a joke", "tell me about my day", "send me the weather"):
@@ -164,7 +165,7 @@ class Proposals(unittest.TestCase):
     def test_a_named_app_is_not_asked_again(self):
         asked = self.propose("email priya sharma about the trip saying see you friday")
         self.assertEqual(asked.action.kind, "send-mail")
-        self.assertEqual(asked.action.data, ("Priya Sharma", "priya@example.com", "the trip", "see you friday"))
+        self.assertEqual(asked.action.data, ("Priya Sharma", "priya@example.com", "the trip", signed("see you friday")))
 
     def test_no_app_named_is_a_question_when_there_are_two_ways(self):
         asked = self.propose("send a message to priya sharma saying hello")

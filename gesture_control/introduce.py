@@ -1,10 +1,14 @@
-"""How Ruby introduces herself.
+"""How Ruby introduces herself, and how she signs.
 
 Owner, 7 December 2026: one template, saved in the open vault as Family/introduction.json.
 She alters it for whoever he named. The family tree supplies who that person is to him
 (mother, father, friend, the WhatsApp group, or someone it does not list). The name he
 said starts nothing by itself: she shows the message, and it is sent only after his own
 words. She cannot send it on Instagram.
+
+Owner, 8 December 2026: she introduces herself the way a chief of staff would, as the one who
+takes care of things when he is busy or away, and every message she sends is signed, so no one
+mistakes her words for his.
 """
 
 import json
@@ -14,47 +18,71 @@ from gesture_control.family import FOLDER, load, _named
 from gesture_control.obsidian import open_vault
 
 FILE = "introduction.json"
+SIGNATURE = "Ruby\nPersonal Assistant to Rohan"
 _GROUP_WHO = {"my friends", "the group", "the friend group", "friend group", "my friend group",
               "our group", "the whatsapp group", "whatsapp group"}
 _FAMILY = {"mother", "father", "sister", "brother", "grandmother", "grandfather", "daughter", "son",
            "wife", "husband"}
 _CONTACTS = Path(__file__).resolve().parent / "assist_contacts.json"
+_PARTS = ("greeting", "opening", "work", "creator", "signing", "close")
 
-# The shared opening is his. The later lines change with the relationship, not with one saved name.
+# The lines change with the relationship, not with one saved name. The creator line is his own.
 DEFAULT = {
-    "opening": (
-        "{hello} I'm Ruby. I'm Rohan's personal AI assistant and his digital companion. "
-        "He asked me to introduce myself to {audience}.\n\n"
-        "I'm here to make his life a little easier, help him with his work, explore his ideas with him, "
-        "and take care of things so he can focus on what matters.\n\n"
-        "Rohan is not just the person I assist. He's also my creator. He's constantly teaching me "
-        "new things and helping me become more capable."
-    ),
-    "relation": {
-        "family": "You are his {role}. You have known him far longer than I have, and I will always be respectful with you.",
-        "friend": "You are his friend. You have known him longer than I have.",
-        "group": "This group is his circle, so you are part of what he is teaching me. You have known him longer than I have.",
-        "other": "He wanted you to know who I am.",
+    "greeting": {
+        "family": "Dear {name},",
+        "friend": "Hi {name},",
+        "group": "Hello everyone,",
+        "other": "Hello {name},",
     },
-    "talk": {
-        "family": "When you are with him, you can talk to me naturally. You can ask me a question, or simply say hello. If you reply to this message, it reaches him, and he can ask me to write back.",
-        "friend": "As for you, feel free to talk to me naturally. You can ask me questions, have a conversation with me, share your ideas, or simply have a little fun. If you reply to this message, it reaches him, and he can ask me to write back.",
-        "group": "When you are with him, talk to me naturally. Ask me something, share an idea, or have a little fun. If you reply here, it reaches him, and he can ask me to write back.",
-        "other": "As for you, feel free to talk to me naturally. You can ask me questions, have a conversation with me, share your ideas, or simply have a little fun. If you reply to this message, it reaches him, and he can ask me to write back.",
+    "opening": {
+        "family": "I'm Ruby, Rohan's personal AI assistant. You're one of the most important people in his "
+                  "life, so I wanted to introduce myself to you myself.",
+        "friend": "I'm Ruby, Rohan's personal AI assistant. He asked me to introduce myself, since you're "
+                  "someone he wants me to know.",
+        "group": "I'm Ruby, Rohan's personal AI assistant. Rohan asked me to introduce myself here.",
+        "other": "I'm Ruby, Rohan's personal AI assistant. He asked me to introduce myself to you.",
     },
-    "manner": {
-        "family": "I'd like to be approachable, patient, and careful with the people he loves.",
-        "friend": "I'd like to think I'm approachable, curious, resourceful, and occasionally witty.",
-        "group": "I'd like to think I'm approachable, curious, resourceful, and occasionally witty. I'll save the wit for the right moment.",
-        "other": "I'd like to think I'm approachable, curious, resourceful, and occasionally witty.",
+    "work": {
+        "family": "I work alongside Rohan every day. I keep his work and his days running, look after his "
+                  "messages and plans, and make sure nothing important slips past him. When he's busy or "
+                  "away, I'm here to take care of things in his place.",
+        "friend": "I look after his plans, his messages and the many small things in his day. When Rohan's "
+                  "busy, I'm the one keeping things moving for him.",
+        "group": "I work with him every day on his plans, his messages and his commitments. When he's busy "
+                 "or away, I'll be keeping things moving for him.",
+        "other": "I look after his plans, his messages and the many small things in his day. When Rohan's "
+                 "busy, I'm the one keeping things moving for him.",
+    },
+    "creator": "Rohan isn't only the person I assist. He's also my creator, and he keeps teaching me to be "
+               "more capable.",
+    "signing": {
+        "family": "From now on you may hear from me on his behalf. I'll always sign my messages as Ruby, so "
+                  "you'll know it's me and not Rohan. If you reply, it reaches him, and he can ask me to "
+                  "write back.",
+        "friend": "If you hear from me, it's on his behalf, and I'll always sign as Ruby so you know it's me. "
+                  "If you reply, it reaches him, and he can ask me to write back.",
+        "group": "From time to time I may post here on his behalf. Every message from me will be signed Ruby, "
+                 "so it's always clear when it's me and not Rohan. If you reply here, it reaches him, and he "
+                 "can ask me to write back.",
+        "other": "If you hear from me, it's on his behalf, and I'll always sign as Ruby so you know it's me. "
+                 "If you reply, it reaches him, and he can ask me to write back.",
     },
     "close": {
-        "family": "It's lovely to meet you, {name}.",
-        "friend": "Anyway, it's lovely to meet you, {name}.",
-        "group": "Anyway, it's lovely to meet you.",
-        "other": "Anyway, it's lovely to meet you, {name}.",
+        "family": "It's a real pleasure to meet you, {name}. I'll take good care of him.\n\nWarm regards,",
+        "friend": "Good to meet you.",
+        "group": "Looking forward to being part of the group.",
+        "other": "Good to meet you.",
     },
 }
+
+
+def signed(body):
+    """`body` with her signature under it, once. A line ending in a comma ("Warm regards,") takes
+    the signature on the next line; anything else leaves a blank line before it."""
+    text = str(body or "").rstrip()
+    if not text or text.endswith(SIGNATURE):
+        return text
+    return text + ("\n" if text.endswith(",") else "\n\n") + SIGNATURE
 
 
 class Intro:
@@ -69,23 +97,19 @@ class Intro:
 
 
 def render(name, role, *, root=None, _sheet=None):
-    """The introduction for someone whose relationship to Rohan is `role`."""
+    """The signed introduction for someone whose relationship to Rohan is `role`."""
     sheet = DEFAULT if _sheet is None and root is None else (_sheet or load_template(root))
     tone = _tone(role)
-    hello = f"Hi {name}." if name and tone != "group" else "Hi."
-    audience = "his friends" if tone == "group" else "you"
-    role_word = " ".join(str(role or "").split()) or "friend"
+    values = {"name": name or ("everyone" if tone == "group" else "there"),
+              "role": " ".join(str(role or "").split()) or "friend"}
     try:
-        opening = sheet["opening"].format(hello=hello, audience=audience)
-        relation = sheet["relation"][tone].format(role=role_word, name=name or "")
-        close = sheet["close"][tone].format(role=role_word, name=name or "")
-        talk, manner = sheet["talk"][tone], sheet["manner"][tone]
-    except (KeyError, IndexError, ValueError):
+        parts = [sheet[part] if isinstance(sheet[part], str) else sheet[part][tone] for part in _PARTS]
+        parts = [str(part).format(**values) for part in parts]
+    except (KeyError, IndexError, ValueError, TypeError):
         if sheet is not DEFAULT:
             return render(name, role, _sheet=DEFAULT)
         return ""
-    parts = [opening, relation, talk, manner, close]
-    return "\n\n".join(part.strip() for part in parts if str(part).strip())
+    return signed("\n\n".join(part.strip() for part in parts if part.strip()))
 
 
 def load_template(root):
@@ -96,7 +120,7 @@ def load_template(root):
         data = json.loads((Path(root) / FOLDER / FILE).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return DEFAULT
-    if isinstance(data, dict) and isinstance(data.get("opening"), str) and isinstance(data.get("relation"), dict):
+    if isinstance(data, dict) and all(part in data for part in _PARTS):
         return data
     return DEFAULT
 
