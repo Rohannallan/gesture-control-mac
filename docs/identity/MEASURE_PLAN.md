@@ -41,8 +41,9 @@ take their picture at the same moment, so he never turns and nothing moves betwe
 
 ### M3. A set pose, said and checked
 
-- **Front:** A-pose, arms about 30 degrees from the body, feet hip-width apart, looking ahead.
-- **Side:** arms out in front at shoulder height, so no hand covers the waist, hips or thighs.
+- **One pose for both views:** A-pose, arms about 30 degrees from the body, feet hip-width apart,
+  looking ahead. Both pictures are taken at the same moment, so the side view has the same pose;
+  from the side the arms lie in the plane of the body and cover no depth.
 - Ruby checks the pose from the joints before counting a reading, as the arm step does now.
 - He is asked for close-fitting clothes; what he wore is noted with the scan.
 
@@ -105,6 +106,25 @@ needs the owner's decision on licence before it is built.
 5. **S5** The fitted 3D body, if S3 shows the ellipse misses its target. (M8)
 
 Each phase is kept only if its scans, compared with the tape, beat the phase before.
+
+### Built (8 December 2026)
+
+S1-S3 are built and tested on a drawn body of known sizes (`tests/drawn_body.py`), where every
+size comes out within 0.5 cm. They have not yet been compared with his tape on a real scan; that
+comparison decides whether they are kept.
+
+- `body_measure.py`: the scale from the told height inside each picture; the A-pose, feet apart
+  and an upright body checked from the joints; widths at lines found on the outline; the side's
+  depth at every centimetre of height; head, neck and foot from the side.
+- `watch_camera.py` and `app.py`: a watching camera that shows no upright body for SCAN_TURN_S is
+  tried turned a quarter each way, and set back when the scan ends.
+- `body_scan.py`: with two cameras, one step for both views at once; with one, the front then the
+  side; the marker first for someone whose height is not known. The two views must agree within
+  SCAN_AGREE, or both start again.
+- `body_check.py`, `identity_ask.told_tape`, `body_profile.tell_tape`: the tape by voice, adult
+  ranges, the tape comparison (TAPE_ROUND_CM), doubtful sizes kept as `doubtful_<size>_cm`. A scan
+  replaces the last scan's sizes instead of averaging with them. The 1% and 1 cm targets for
+  lengths and widths are not checked yet: he tapes circumferences.
 
 ## The research behind it (8 December 2026)
 

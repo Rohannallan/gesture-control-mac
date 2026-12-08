@@ -1,38 +1,37 @@
-"""The whole body's sizes, a part at a time, for the guided scan (owner, 8 December 2026).
+"""The body's sizes from one picture of the whole body (docs/identity/MEASURE_PLAN.md, S1-S2).
 
-He has two cameras, and neither sees him from head to feet at once: the scan starts at the head
-and he moves the cameras down. So no size here needs the whole body in one picture. Each is in a
-unit seen in the same picture, and the units are linked through the pictures that hold two of them:
+Each picture shows the person from the top of the head to the soles, so the height they told Ruby
+sets the scale inside that picture: centimetres per pixel = height / (soles - top of the outline).
+Nothing is added up across pictures, and no unit is carried from one picture to another.
 
-  - shoulder spans (the span between the shoulder joints): the head, neck, chest, waist and hips
-    widths, the head's height above the shoulders, the arm span, and, with the hips in the same
-    picture, the torso's height and the span between the hip joints;
-  - hip spans: the thigh and calf widths and the height from the hip joints to the soles, for the
-    pictures of the legs, which need not show the shoulders;
-  - torso lengths, side on: the depths of the head, neck, chest, waist and hips;
-  - thigh lengths, side on: the thigh's depth.
+Front (`front`), in the A-pose (arms about 30 degrees out, feet apart):
+  - lengths between joints: shoulders, hip joints, upper arm, forearm, hand, thigh, shin, torso;
+  - widths on the outline at lines found on the body, not at fixed fractions: the head's widest,
+    the neck's narrowest, the chest just below the armpits (where the arms part from the body),
+    the waist's narrowest, the hips' widest above the crotch, the thigh just below the crotch, the
+    calf's widest;
+  - each line's height above the soles, so the side picture reads its depth at the same height.
 
-So his height in shoulder spans is the head's height above the shoulders, plus the torso's height,
-plus the legs' height in hip spans times the hips' span. The scale (scale.py, or his told height)
-turns all of it into centimetres. Where a line falls is set in config.py (SCAN_CHEST_AT and the
-rest). Heights are read upright, so a camera moved down should stay level, not tilted.
+Side (`side`): the depth of the body at every centimetre of height (`profile`), the head's and
+neck's own depths, and the foot from heel to toe.
 
-The 3D skeleton gives the hand (wrist to the index knuckle) and the foot (heel to toe), in the
-pose model's metres. A circumference is an ellipse around a width and a depth at the same line:
-an estimate, and clothes add to it.
+Both give the shoulder and hip joints' heights above the soles (`shoulder_joint_h`, `hip_joint_h`),
+the lengths two cameras share: if they disagree, a camera is tilted or not level (body_scan.py).
 
-A missing size is absent, never a made-up number: a line the outline does not cross, a part out
-of the picture, or an outline that touches the frame's edge where it is measured.
+A missing size is absent, never a made-up number. `problem` says why a picture cannot be used,
+as a short key the scan turns into what Ruby says.
 """
 
 import math
 
-from gesture_control.config import (SCAN_CALF_AT, SCAN_CHEST_AT, SCAN_HIPS_AT, SCAN_THIGH_AT, SCAN_VISIBLE,
-                                    SCAN_WAIST_AT)
-from gesture_control.derive import width_at
+import numpy as np
 
-_EDGE_PX = 1.0  # an outline this close to the frame's edge may be cut off there
-HIP_SPANS = {"thigh_w", "calf_w", "leg_v"}  # front sizes in hip spans; the rest of front() is in shoulder spans
+from gesture_control.config import (SCAN_ARMS_DEG, SCAN_CHEST_BELOW_CM, SCAN_FEET_APART, SCAN_THIGH_BELOW_CM,
+                                    SCAN_TILT, SCAN_VISIBLE)
+
+_EDGE_PX = 2.0  # an outline this close to the frame's edge may be cut off there
+_TURNED = 0.45  # side on, the shoulders' span in the picture is at most this many torso lengths
+SIDES = ("left", "right")
 
 
 def _pixels(raw):
@@ -46,116 +45,247 @@ def _mean(points):
     return (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points))
 
 
-def _shape(raw):
-    width, height = raw.camera.width, raw.camera.height
-    return [(x * width, y * height) for x, y in raw.body.outline]
+class Outline:
+    """The body's outline in pixels, read along level lines. Each line's stretches are found once."""
+
+    def __init__(self, points):
+        start = np.asarray(points, float)
+        end = np.roll(start, -1, axis=0)
+        sloped = start[:, 1] != end[:, 1]  # a level edge crosses no level line
+        start, end = start[sloped], end[sloped]
+        self._x, self._y = start[:, 0], start[:, 1]
+        self._low, self._high = np.minimum(start[:, 1], end[:, 1]), np.maximum(start[:, 1], end[:, 1])
+        self._slope = (end[:, 0] - start[:, 0]) / (end[:, 1] - start[:, 1])
+        self._runs = {}
+        self.top, self.bottom = float(min(p[1] for p in points)), float(max(p[1] for p in points))
+
+    def runs_at(self, y):
+        """The stretches inside the outline along the level line at `y`: [(left, right)], left to right."""
+        if y not in self._runs:
+            hit = (self._low <= y) & (y < self._high)
+            crossings = np.sort(self._x[hit] + (y - self._y[hit]) * self._slope[hit]).tolist()
+            self._runs[y] = list(zip(crossings[::2], crossings[1::2]))
+        return self._runs[y]
 
 
-def _leg_width(shape, top, bottom, at):
-    """The width of one leg, `at` of the way from `top` joint to `bottom` joint, around the leg."""
-    y = top[1] + at * (bottom[1] - top[1])
-    return width_at(shape, y, top[0] + at * (bottom[0] - top[0]))
+def run_around(runs, x):
+    """The stretch that holds `x`, or None."""
+    return next(((left, right) for left, right in runs if left <= x <= right), None)
 
 
-def _both(seen, joint):
-    return f"left_{joint}" in seen and f"right_{joint}" in seen
+def _along(a, b, y):
+    """The x of the line from a to b at height y (extended past them)."""
+    return a[0] if b[1] == a[1] else a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
 
 
-def front(raw):
-    """{size: value} from a picture facing the camera: in shoulder spans, or hip spans for HIP_SPANS.
-    Empty without an outline."""
+def _rows(top, bottom):
+    """Every pixel row from `top` down to `bottom`."""
+    return range(math.ceil(min(top, bottom)), math.floor(max(top, bottom)) + 1)
+
+
+def _body(raw):
+    """(joints, outline in pixels, top, soles) or a problem key."""
     if raw.body is None or not raw.body.valid or raw.body.outline is None:
-        return {}
+        return "absent"
     seen = _pixels(raw)
-    shape = _shape(raw)
-    xs, ys = [x for x, _ in shape], [y for _, y in shape]
-    found = {}
-    if _both(seen, "shoulder"):
-        span = math.dist(seen["left_shoulder"], seen["right_shoulder"])
-        cx, sy = _mean((seen["left_shoulder"], seen["right_shoulder"]))
-        by_span = {}
-        if _both(seen, "ear"):
-            ey = _mean((seen["left_ear"], seen["right_ear"]))[1]
-            by_span["head_w"] = width_at(shape, ey, cx)
-            by_span["neck_w"] = width_at(shape, (ey + sy) / 2, cx)
-        if min(ys) > _EDGE_PX:
-            by_span["head_top"] = sy - min(ys)
-        if _both(seen, "hip"):
-            hx, hy = _mean((seen["left_hip"], seen["right_hip"]))
-            torso = hy - sy
-            by_span["torso_v"] = torso
-            by_span["hips_span"] = math.dist(seen["left_hip"], seen["right_hip"])
-            by_span["chest_w"] = width_at(shape, sy + SCAN_CHEST_AT * torso, cx)
-            by_span["waist_w"] = width_at(shape, sy + SCAN_WAIST_AT * torso, cx + SCAN_WAIST_AT * (hx - cx))
-            by_span["hips_w"] = width_at(shape, sy + SCAN_HIPS_AT * torso, hx)
-        if min(xs) > _EDGE_PX and max(xs) < raw.camera.width - _EDGE_PX and _both(seen, "wrist"):
-            by_span["span"] = max(xs) - min(xs)
-        if span > 1e-6:
-            found.update({size: value / span for size, value in by_span.items() if value is not None})
-    if _both(seen, "hip"):
-        hip_span = math.dist(seen["left_hip"], seen["right_hip"])
-        hy = _mean((seen["left_hip"], seen["right_hip"]))[1]
-        by_hips = {}
-        for size, top, bottom, at in (("thigh_w", "hip", "knee", SCAN_THIGH_AT),
-                                      ("calf_w", "knee", "ankle", SCAN_CALF_AT)):
-            legs = [_leg_width(shape, seen[f"{side}_{top}"], seen[f"{side}_{bottom}"], at)
-                    for side in ("left", "right") if f"{side}_{top}" in seen and f"{side}_{bottom}" in seen]
-            legs = [leg for leg in legs if leg is not None]
-            if legs:
-                by_hips[size] = sum(legs) / len(legs)
-        if max(ys) < raw.camera.height - _EDGE_PX and ("left_ankle" in seen or "right_ankle" in seen):
-            by_hips["leg_v"] = max(ys) - hy  # the hip joints to the soles
-        if hip_span > 1e-6:
-            found.update({size: value / hip_span for size, value in by_hips.items()})
-    return found
+    if not all(any(f"{side}_{joint}" in seen for side in SIDES) for joint in ("shoulder", "hip")):
+        return "absent"
+    shape = Outline([(x * raw.camera.width, y * raw.camera.height) for x, y in raw.body.outline])
+    top, soles = shape.top, shape.bottom
+    if top <= _EDGE_PX or "nose" not in seen:
+        return "head cut"
+    if soles >= raw.camera.height - _EDGE_PX or not any(f"{side}_ankle" in seen for side in SIDES):
+        return "feet cut"
+    return seen, shape, top, soles
 
 
-def side(raw):
-    """{size: value} from a picture side on: the depths in torso lengths, and the thigh's in thigh lengths.
-    Empty without an outline."""
-    if raw.body is None or not raw.body.valid or raw.body.outline is None:
-        return {}
+def framing(raw):
+    """Why this picture does not hold the whole body ("absent", "head cut", "feet cut"), or None."""
+    found = _body(raw)
+    return found if isinstance(found, str) else None
+
+
+def turned(raw):
+    """Whether the person stands side on to this camera, or None when it cannot be told."""
+    if raw.body is None or not raw.body.valid:
+        return None
     seen = _pixels(raw)
-    shape = _shape(raw)
-    shoulders = [seen[name] for name in ("left_shoulder", "right_shoulder") if name in seen]
-    hips = [seen[name] for name in ("left_hip", "right_hip") if name in seen]
-    found = {}
-    if shoulders and hips:
-        (sx, sy), (hx, hy) = _mean(shoulders), _mean(hips)
-        torso = math.dist((sx, sy), (hx, hy))
-        depths = {}
-        ears = [seen[name] for name in ("left_ear", "right_ear") if name in seen]
-        if ears:
-            ex, ey = _mean(ears)
-            depths["head_d"] = width_at(shape, ey, ex)
-            depths["neck_d"] = width_at(shape, (ey + sy) / 2, (ex + sx) / 2)
-        for size, at in (("chest_d", SCAN_CHEST_AT), ("waist_d", SCAN_WAIST_AT), ("hips_d", SCAN_HIPS_AT)):
-            depths[size] = width_at(shape, sy + at * (hy - sy), sx + at * (hx - sx))  # on the torso's line
-        if torso > 1e-6:
-            found.update({size: value / torso for size, value in depths.items() if value is not None})
-    thighs = [(seen[f"{s}_hip"], seen[f"{s}_knee"]) for s in ("left", "right") if f"{s}_hip" in seen
-              and f"{s}_knee" in seen]
-    depths = [(_leg_width(shape, hip, knee, SCAN_THIGH_AT), math.dist(hip, knee)) for hip, knee in thighs]
-    depths = [depth / length for depth, length in depths if depth is not None and length > 1e-6]
-    if depths:
-        found["thigh_d"] = max(depths)  # side on, the legs overlap: the nearer leg's outline holds both
-    return found
+    shoulders = [seen[f"{side}_shoulder"] for side in SIDES if f"{side}_shoulder" in seen]
+    hips = [seen[f"{side}_hip"] for side in SIDES if f"{side}_hip" in seen]
+    if not shoulders or not hips:
+        return None
+    if len(shoulders) < 2:
+        return True
+    torso = abs(_mean(hips)[1] - _mean(shoulders)[1])
+    return torso > 0 and abs(shoulders[0][0] - shoulders[1][0]) / torso <= _TURNED
 
 
-def skeleton(raw):
-    """{size: metres} of the hand and the foot from the 3D skeleton, left and right together."""
-    world = raw.body.world_joints if raw.body is not None else None
-    if not world:
-        return {}
-    at = {joint.name: joint.landmark for joint in world if joint.landmark is not None
-          and (joint.landmark.visibility or 0.0) >= SCAN_VISIBLE}
-    found = {}
-    for size, a, b in (("hand_m", "wrist", "index"), ("foot_m", "heel", "foot_index")):
-        lengths = [math.dist(at[f"{s}_{a}"][:3], at[f"{s}_{b}"][:3]) for s in ("left", "right")
-                   if f"{s}_{a}" in at and f"{s}_{b}" in at]
+def front(raw, height_cm):
+    """({size: centimetres}, None) from a picture facing the camera in the A-pose, or ({}, problem)."""
+    found = _body(raw)
+    if isinstance(found, str):
+        return {}, found
+    seen, shape, top, soles = found
+    if turned(raw):
+        return {}, "square"
+    if not all(f"{side}_{joint}" in seen for side in SIDES for joint in ("shoulder", "hip", "knee", "ankle")):
+        return {}, "feet cut" if not all(f"{side}_ankle" in seen for side in SIDES) else "absent"
+    per = height_cm / (soles - top)  # centimetres per pixel, in this picture
+    shoulder, hip = _mean([seen[f"{s}_shoulder"] for s in SIDES]), _mean([seen[f"{s}_hip"] for s in SIDES])
+    ankle = _mean([seen[f"{s}_ankle"] for s in SIDES])
+    if abs(shoulder[0] - ankle[0]) > SCAN_TILT * (ankle[1] - shoulder[1]):
+        return {}, "tilted"
+    if not all(f"{s}_{j}" in seen for s in SIDES for j in ("elbow", "wrist")):
+        return {}, "pose"
+    for s in SIDES:
+        (sx, sy), (wx, wy) = seen[f"{s}_shoulder"], seen[f"{s}_wrist"]
+        if not SCAN_ARMS_DEG[0] <= math.degrees(math.atan2(abs(wx - sx), wy - sy)) <= SCAN_ARMS_DEG[1]:
+            return {}, "pose"
+    hip_span = math.dist(seen["left_hip"], seen["right_hip"])
+    if math.dist(seen["left_ankle"], seen["right_ankle"]) < SCAN_FEET_APART * hip_span:
+        return {}, "feet together"
+
+    def centre(y):
+        return _along(shoulder, hip, y)
+
+    def arm_x(s, y):
+        joints = (seen[f"{s}_shoulder"], seen[f"{s}_elbow"], seen[f"{s}_wrist"])
+        a, b = joints[:2] if y <= joints[1][1] else joints[1:]
+        return _along(a, b, y)
+
+    def torso(y):
+        """The stretch around the body's middle at row y, or None while an arm is part of it."""
+        run = run_around(shape.runs_at(y), centre(y))
+        if run is None or any(run[0] <= arm_x(s, y) <= run[1] for s in SIDES):
+            return None
+        return run
+
+    def height(y):
+        return (soles - y) * per
+
+    sizes = {
+        "shoulder_width": math.dist(seen["left_shoulder"], seen["right_shoulder"]) * per,
+        "hip_joint_width": hip_span * per,
+        "torso": (hip[1] - shoulder[1]) * per,
+        "shoulder_joint_h": height(shoulder[1]), "hip_joint_h": height(hip[1]),
+    }
+    for size, a, b in (("upper_arm", "shoulder", "elbow"), ("forearm", "elbow", "wrist"), ("hand", "wrist", "index"),
+                       ("thigh", "hip", "knee"), ("shin", "knee", "ankle")):
+        lengths = [math.dist(seen[f"{s}_{a}"], seen[f"{s}_{b}"]) for s in SIDES if f"{s}_{a}" in seen
+                   and f"{s}_{b}" in seen]
         if lengths:
-            found[size] = sum(lengths) / len(lengths)
-    return found
+            sizes[size] = sum(lengths) / len(lengths) * per
+
+    ears = [seen[f"{s}_ear"] for s in SIDES if f"{s}_ear" in seen]
+    ear_y = _mean(ears)[1] if ears else seen["nose"][1]
+    head = [run_around(shape.runs_at(y), seen["nose"][0]) for y in _rows(top + 0.25 * (ear_y - top), ear_y)]
+    head = [run[1] - run[0] for run in head if run is not None]
+    if head:
+        sizes["head_width"] = max(head) * per
+    neck = [run_around(shape.runs_at(y), centre(y)) for y in _rows(ear_y + 0.35 * (shoulder[1] - ear_y), shoulder[1])]
+    neck = [right - left for left, right in (run for run in neck if run is not None)]
+    if neck:
+        sizes["neck_width"] = min(neck) * per
+
+    armpit = next((y for y in _rows(shoulder[1] + 0.05 * (hip[1] - shoulder[1]), hip[1]) if torso(y) is not None), None)
+    if armpit is None:
+        return {}, "pose"  # the arms touch the body all the way down
+    chest_y = armpit + SCAN_CHEST_BELOW_CM / per
+    chest = torso(chest_y)
+    if chest is None:
+        return {}, "pose"
+    sizes["chest_width"], sizes["chest_h"] = (chest[1] - chest[0]) * per, height(chest_y)
+    waist = [(right - left, y) for y in _rows(chest_y, hip[1]) if (run := torso(y)) is not None
+             for left, right in (run,)]
+    if waist:
+        width, y = min(waist)
+        sizes["waist_width"], sizes["waist_h"] = width * per, height(y)
+
+    knee_y = _mean([seen[f"{s}_knee"] for s in SIDES])[1]
+    crotch = next((y for y in _rows(hip[1], knee_y) if run_around(shape.runs_at(y), hip[0]) is None), None)
+    if crotch is None:
+        return {}, "feet together"
+    hips = [(right - left, -y) for y in _rows(hip[1] - 0.1 * (hip[1] - shoulder[1]), crotch - 1)
+            if (run := torso(y)) is not None for left, right in (run,)]
+    if hips:
+        width, y = max(hips)
+        sizes["hip_width"], sizes["hip_h"] = width * per, height(-y)
+
+    def leg(s, y, upper):
+        a, b = (seen[f"{s}_hip"], seen[f"{s}_knee"]) if upper else (seen[f"{s}_knee"], seen[f"{s}_ankle"])
+        return run_around(shape.runs_at(y), _along(a, b, y))
+
+    thigh_y = crotch + SCAN_THIGH_BELOW_CM / per
+    thighs = [leg(s, thigh_y, True) for s in SIDES]
+    if None in thighs or thighs[0] == thighs[1]:
+        return {}, "feet together"  # one stretch holds both legs
+    sizes["thigh_width"] = sum(right - left for left, right in thighs) / 2 * per
+    sizes["thigh_h"] = height(thigh_y)
+    calves = []
+    for s in SIDES:
+        k, a = seen[f"{s}_knee"][1], seen[f"{s}_ankle"][1]
+        widths = [(right - left, y) for y in _rows(k + 0.15 * (a - k), a - 0.35 * (a - k))
+                  if (run := leg(s, y, False)) is not None for left, right in (run,)]
+        if widths:
+            calves.append(max(widths))
+    if calves:
+        sizes["calf_width"] = sum(width for width, _ in calves) / len(calves) * per
+        sizes["calf_h"] = height(sum(y for _, y in calves) / len(calves))
+    return sizes, None
+
+
+def side(raw, height_cm):
+    """({size: centimetres, "profile": [depth or None at each centimetre above the soles]}, None) from a
+    picture side on, or ({}, problem)."""
+    if turned(raw) is False:
+        return {}, "turn"
+    found = _body(raw)
+    if isinstance(found, str):
+        return {}, found
+    seen, shape, top, soles = found
+    per = height_cm / (soles - top)
+    shoulder = _mean([seen[f"{s}_shoulder"] for s in SIDES if f"{s}_shoulder" in seen])
+    hip = _mean([seen[f"{s}_hip"] for s in SIDES if f"{s}_hip" in seen])
+    ankle = _mean([seen[f"{s}_ankle"] for s in SIDES if f"{s}_ankle" in seen])
+    ears = [seen[f"{s}_ear"] for s in SIDES if f"{s}_ear" in seen]
+    ear = _mean(ears) if ears else seen["nose"]
+
+    def axis(y):
+        """The body's upright line, side on: from the ankles to the ears."""
+        return _along(ankle, ear, y)
+
+    def depth(y):
+        runs = shape.runs_at(y)
+        run = run_around(runs, axis(y)) or max(runs, key=lambda r: r[1] - r[0], default=None)
+        return None if run is None else run[1] - run[0]
+
+    sizes = {"shoulder_joint_h": (soles - shoulder[1]) * per, "hip_joint_h": (soles - hip[1]) * per}
+    profile = []
+    for centimetre in range(int(height_cm) + 1):
+        found_depth = depth(soles - centimetre / per)
+        profile.append(None if found_depth is None else found_depth * per)
+    sizes["profile"] = profile
+    head = [d for y in _rows(top + 0.25 * (ear[1] - top), ear[1]) if (d := depth(y)) is not None]
+    if head:
+        sizes["head_depth"] = max(head) * per
+    neck = [d for y in _rows(ear[1] + 0.35 * (shoulder[1] - ear[1]), shoulder[1]) if (d := depth(y)) is not None]
+    if neck:
+        sizes["neck_depth"] = min(neck) * per
+    feet = [math.dist(seen[f"{s}_heel"], seen[f"{s}_foot_index"]) for s in SIDES
+            if f"{s}_heel" in seen and f"{s}_foot_index" in seen]
+    if feet:
+        sizes["foot"] = max(feet) * per  # side on, the nearer foot is seen whole
+    for fraction in (50, 60, 72):  # depths at fixed heights, for the scan to tell when readings are steady
+        at = profile[round(height_cm * fraction / 100)]
+        if at is not None:
+            sizes[f"d{fraction}"] = at
+    return sizes, None
+
+
+def depth_at(profile, height_cm):
+    """The depth at `height_cm` above the soles from a side profile, or None."""
+    index = round(height_cm)
+    return profile[index] if 0 <= index < len(profile) else None
 
 
 def ellipse(width, depth):

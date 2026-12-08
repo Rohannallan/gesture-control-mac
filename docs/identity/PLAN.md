@@ -78,32 +78,21 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   name now takes the name of the person in view, or the owner's only while his face is not yet
   known; a visitor is asked for their name instead of being learnt as him. A face being learnt
   never keeps a look that matches someone else already enrolled.
-- **I2** (`body_scan.py`, `body_measure.py`, `scale.py`): the guided scan of the whole body. Owner,
-  8 December 2026: no time limit, since moving the cameras may take several tries; one step at a
-  time, from the head down; Ruby does not move on until the camera faced has steady readings for
-  every size of the step (SCAN_READINGS readings within SCAN_SPREAD), then says what she got, in
-  centimetres, and what comes next. He has two cameras and neither sees him from head to feet at
-  once, so the scan starts at the head and he moves the camera down, keeping it level: head; neck
-  and shoulders; arms with the arm span; chest, waist and hips; legs, to the soles; then side
-  on, from the legs back up, the depths, so head, neck, chest, waist, hips and thigh also get a
-  circumference (an ellipse around width and depth). Each picture measures in a unit it shows
-  itself (shoulder spans, hip spans, torso or thigh lengths), and the pictures holding two units
-  link them, so his height adds up from the head, the torso and the legs. The scale ("I am 5 feet
-  10 so that should act as a reference"): once the legs are measured, the height he told Ruby ("my
-  height is 178 centimetres", kept with his body profile) sets it; until then she says the sizes
-  as the camera's own estimate, "about", and then says how far off it was. For someone whose height
-  is not known, a printed ArUco marker (15 cm, held flat at the side; `python -m
-  gesture_control.scale` writes the sheet) sets it first instead. With two cameras the person goes
-  through it all facing the Mac's camera, then again facing the Kreo. Each camera counts a reading
-  only while it has the name; within the scan a camera keeps it while being moved, if a shoulder or
-  hip is back in view within SCAN_GAP_S and no other face was named there. Only "stop the scan"
-  ends it early, keeping what was measured. Each step needs only what the camera sees from where
-  it is, and the same advice is repeated only after SCAN_REPEAT_S. Every size goes into the Keychain profile as
-  `<size>_cm` (the one record the 3D model, the lab and the medical layer read) and into the
-  person's note in the `Family` tree, between `%% body-scan` markers, replacing the last scan. A
-  person not in the tree gets no new note. The settings in `config.py` are first values.
+- **I2** (`body_scan.py`, `body_measure.py`, `body_check.py`, `scale.py`): the guided scan of the
+  whole body, rebuilt on 8 December 2026 to the method in docs/identity/MEASURE_PLAN.md (S1-S3).
+  The first version measured each part close up and added the height up across pictures; its two
+  cameras disagreed by 11%. Now each camera sees him from head to soles, the Mac's camera in front
+  and the Kreo at his side (turned upright in software when it stands on its side), both at the
+  same moment, in one A-pose. His told height sets the scale inside each picture. Widths are read
+  at lines found on the outline (below the armpits, the narrowest waist, the widest hips, below the
+  crotch, the widest calf), depths at the same heights from the side. The two cameras must agree on
+  the shoulder and hip joints' heights within SCAN_AGREE. Every size is checked against adult
+  ranges and against his tape measure ("my waist is 86 centimetres"); a doubtful one is kept apart
+  and never read as a measurement. No time limit; Ruby moves on only with steady readings, and
+  only "stop the scan" ends it early. Each camera counts a reading only while it has the name (its
+  own face, or a link), kept while moved within SCAN_GAP_S. Sizes go into the Keychain profile as
+  `<size>_cm`, replacing the last scan's, and into the person's note in the `Family` tree with each
+  size's check. A person not in the tree gets no new note. The settings in `config.py` are first
+  values, to be set from scans against the tape.
 - Not yet: forgetting a body scan by itself (forgetting the face forgets it), authority checks
   (I5), combining the three signals (I4).
-
-  Replaced by docs/identity/MEASURE_PLAN.md (8 December 2026): whole body in each picture, front
-  and side at once, checked against a tape measure.

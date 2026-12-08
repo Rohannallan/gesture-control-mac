@@ -54,7 +54,8 @@ from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, s
 from gesture_control.dual_pinch import ClipTransform
 from gesture_control.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
-from gesture_control.body_scan import BodyScan, closing_words, note_block
+from gesture_control.body_check import TAPED
+from gesture_control.body_scan import SAID, BodyScan, closing_words, kept, note_block
 from gesture_control.family import write_body_scan
 from gesture_control.derive import body_signals, side_line
 from gesture_control.activity import describe as describe_activity
@@ -1007,6 +1008,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = start_scan((request.argument if request else None) or named_now())
             elif command is Command.HEIGHT:
                 outcome, text = tell_height(request.argument if request else None)
+            elif command is Command.TAPE:
+                outcome, text = tell_tape(request.argument if request else None)
             elif command is Command.BODY_SCAN_OFF:
                 if scan is None:
                     outcome, text = "already_set", "No body scan is running."
@@ -1419,6 +1422,33 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         return "applied", (f"Noted: {name} is {centimetres:.0f} centimetres tall. I'll use it to check the scale "
                            "in the body scan.")
 
+    def tell_tape(argument):
+        """"My waist is 86 centimetres": a tape measurement kept with the person's body profile, off the
+        camera loop, to check every scan against (body_check.py). (outcome, what Ruby says)."""
+        if not argument:
+            return "blocked", "Tell me where and the number: say, my waist is 86 centimetres."
+        place, value, name = argument.split("|")
+        name = name or named_now()
+        if profiles is None or face_identity is None:
+            return "blocked", "I can't keep a measurement: the face model isn't installed. See README.md (Setup)."
+        if not name:
+            return "blocked", ("I don't recognise you yet, so I don't know whose measurement this is. Say remember "
+                               "me first.")
+        if not face_identity.knows(name):
+            return "blocked", f"I don't know {name}'s face yet, so I can't keep their measurement. Register them first."
+        size, centimetres = TAPED[place], float(value)
+
+        def keep():
+            try:
+                profiles.tell_tape(name, size, centimetres)
+            except OSError as error:
+                print(f"Tape measurement was not saved in the Keychain: {error}", flush=True)
+                scan_said.append(f"I couldn't keep {name}'s {SAID[size]} on this Mac.")
+
+        threading.Thread(target=keep, name="tape-save", daemon=True).start()
+        return "applied", (f"Noted: {name}'s {SAID[size]} is {centimetres:g} centimetres by the tape. I'll check "
+                           "every body scan against it.")
+
     def scan_frames(now, body, watched, control):
         """Give the scan this frame's fresh readings from each camera, with that camera's own face check.
         `body`: (raw, result, fresh, frame) of body_camera(); `watched`: (fresh, frame) of the watching camera;
@@ -1426,7 +1456,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         b_raw, b_result, b_fresh, b_frame = body
         if b_fresh:
             scan.see(body_camera(), now, b_raw, b_result.derived.body if b_result is not None else None, named_now(),
-                     b_frame)
+                     b_frame, linked=person is not None and (person.by_camera is not None or person.by_voice))
         if not both_bodies():
             return
         if body_camera() == camera_choice:
@@ -1437,7 +1467,15 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             return
         seen = other_person  # its own check, offered its frames in step(), or linked
         scan.see(o_cam, now, o_raw, o_der.derived.body, seen.name if seen is not None and seen.state == "named"
-                 else None, o_frame)
+                 else None, o_frame, linked=seen is not None and (seen.by_camera is not None or seen.by_voice))
+
+    def scan_turn(now):
+        """A watching camera in the scan that has shown no upright body for SCAN_TURN_S may stand on its
+        side: try its picture turned a quarter one way, then the other, then as it was."""
+        if watcher is not None and scan.needs_turn(watcher.choice, now):
+            turns = (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE)
+            watcher.turn = turns[(turns.index(watcher.turn) + 1) % len(turns)]
+            scan.turned(watcher.choice, now)
 
     def end_scan():
         """Put the camera set-up back, keep the scan (Keychain and the Family note, off the camera
@@ -1448,30 +1486,33 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if followed:
             body_both = False
             medical_other.reset()
+        if watcher is not None:
+            watcher.turn = None
         if started:
             stop_watching()
         result = done.result
-        names = {choice: spoken(choice) for choice, _ in result.readings} | \
-            {choice: spoken(choice) for choice, _ in result.missing}
-        summary, sizes = result.summary(), result.sizes()
+        names = {choice: spoken(choice) for choice, _ in result.readings}
+        tapes = profiles.tapes(result.name) if profiles is not None else {}
+        summary, (sizes, doubtful) = result.summary(), kept(result, tapes)
 
         def keep():
             where = []
-            if summary and profiles is not None:
+            if (summary or sizes) and profiles is not None:
                 try:
-                    profiles.add_scan(result.name, summary, sizes)
+                    profiles.add_scan(result.name, summary, sizes, doubtful)
                     where.append("kept it on this Mac")
                 except OSError as error:
                     print(f"Body scan was not saved in the Keychain: {error}", flush=True)
-            if summary:
+            if summary or sizes:
                 try:
-                    note = write_body_scan(result.name, note_block(result, names, datetime.now().strftime("%d %B %Y")))
+                    day = datetime.now().strftime("%d %B %Y")
+                    note = write_body_scan(result.name, note_block(result, names, day, tapes))
                 except OSError as error:
                     print(f"Body scan was not written to the Family note: {error}", flush=True)
                     note = None
                 where.append(f"put it in {result.name}'s note in the Family tree" if note is not None
                              else f"didn't find {result.name} in the Family tree, so there's no note")
-            scan_said.append(closing_words(result, names, ("I've " + " and ".join(where) + ".") if where else ""))
+            scan_said.append(closing_words(result, ("I've " + " and ".join(where) + ".") if where else "", tapes))
 
         threading.Thread(target=keep, name="body-scan-save", daemon=True).start()
 
@@ -1987,6 +2028,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             scan_now = to_seconds(last_ns)
             scan_frames(scan_now, (body_raw, body_result, body_fresh, body_frame), (fresh, seen_frame if fresh else None),
                         (raw, result, control_frame))
+            scan_turn(scan_now)
             for text in scan.tick(scan_now):
                 announce(text)
             if scan.result is not None:

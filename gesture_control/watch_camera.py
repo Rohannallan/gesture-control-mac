@@ -5,6 +5,9 @@ the hands and the head in it with models of its own; the body and the surroundin
 the slower models beside the loop (body.py). The processing thread takes the newest reading and
 never waits for one. Nothing here moves the cursor or posts input, and the two pictures are never
 combined: each reading keeps this camera as its source, with its own timestamps.
+
+For a body scan it may stand on its side, for a taller picture (docs/identity/MEASURE_PLAN.md):
+the processing loop sets `turn` and each frame is turned upright before anything reads it.
 """
 
 import threading
@@ -47,6 +50,7 @@ class WatchingCamera:
         self.cap = open_camera(choice, WATCH_MODE)
         self.error = None
         self.looking = False  # set by the processing loop: the surroundings are wanted now
+        self.turn = None  # set by the processing loop: a cv2.ROTATE_90_* that stands the picture upright
         self._hands, self._head, self._body, self._objects = hands, head, body, objects
         self._frames = LatestFrame(self.cap)
         self._lock = threading.Lock()
@@ -85,7 +89,10 @@ class WatchingCamera:
 
     def _read(self, seq, stamp, frame):
         frame = cv2.flip(frame, 1)
-        small = cv2.resize(frame, WATCH_MODEL_SIZE, interpolation=cv2.INTER_AREA)
+        turn, size = self.turn, WATCH_MODEL_SIZE
+        if turn is not None:
+            frame, size = cv2.rotate(frame, turn), size[::-1]
+        small = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
         started = time.perf_counter()
         hands = self._hands.detect(small, stamp)
         hand_ms = (time.perf_counter() - started) * 1000

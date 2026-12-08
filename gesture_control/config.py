@@ -504,37 +504,45 @@ OBSIDIAN_NOTES = 3
 # someone attaches that person, cut here so the whole tree is not pasted in.
 FAMILY_CONTEXT_CHARS = 1500
 
-# The guided body scan (body_scan.py; owner, 7 December 2026). First settings, to be set from
-# scans: readings a part needs from the camera faced, how sure a joint must be to count as seen,
-# how far the elbows must straighten for "arms out", how still the shoulders must be (fraction of
+# The guided body scan (body_scan.py; docs/identity/MEASURE_PLAN.md; owner, 7 and 8 December
+# 2026). First settings, to be set from scans checked against his tape measure: readings a view
+# needs, how sure a joint must be to count as seen, how still the shoulders must be (fraction of
 # the frame a second), how far apart the newest readings may spread (10th to 90th percentile, as a
-# fraction of their middle) for a part to count as steady, and how often Ruby repeats. No time
-# limit (owner, 8 December 2026): he may need to move the cameras many times; a part waits for
-# steady readings, and only "stop the scan" ends it early.
+# fraction of their middle) to count as steady, and how often Ruby repeats. No time limit: only
+# "stop the scan" ends it early.
 SCAN_READINGS = 30
 SCAN_VISIBLE = 0.5
-SCAN_ARM_DEG = 150.0
 SCAN_STILL = 0.05
 SCAN_SPREAD = 0.15
 SCAN_SAY_S = 5.0
 # The same advice is said again only after SCAN_REPEAT_S (owner, 8 December 2026: "it just keeps
 # repeating itself again and again"); different advice may follow after SCAN_SAY_S.
 SCAN_REPEAT_S = 30.0
-# Within the scan, a camera keeps the person's name while it is moved, if a body (a shoulder or a
-# hip) is back in view within SCAN_GAP_S and no other face was named there (owner, 8 December 2026:
-# two cameras, moved down from the head). Longer than CONTINUITY_GAP_S, for the scan only.
+# A camera keeps the person's name while a body (a shoulder or a hip) is back in view within
+# SCAN_GAP_S and no other face was named there. Longer than CONTINUITY_GAP_S, for the scan only.
 SCAN_GAP_S = 20.0
-# The scale (owner, 8 December 2026): the height the person told Ruby, or, for someone whose height
-# is not known, a printed ArUco marker (scale.py; 4x4, id 0) whose black square is MARKER_SIDE_CM,
-# held flat at their side. It counts only when its sides agree to MARKER_FLAT (shortest over
-# longest, diagonals too): flat to the camera.
+# The scale (owner, 8 December 2026): the height the person told Ruby, against the top of the head
+# and the soles in the same picture; or, for someone whose height is not known, a printed ArUco
+# marker (scale.py; 4x4, id 0) whose black square is MARKER_SIDE_CM, held flat at the chest. It
+# counts only when its sides agree to MARKER_FLAT (shortest over longest, diagonals too).
 MARKER_SIDE_CM = 15.0
 MARKER_FLAT = 0.9
-# Where the scan reads the body's widths and depths (body_measure.py), as fractions of the way
-# from the shoulders' line (0) to the hips' line (1), or from hip to knee and knee to ankle.
-# First values, to be set from scans.
-SCAN_CHEST_AT = 0.25
-SCAN_WAIST_AT = 0.62
-SCAN_HIPS_AT = 1.1
-SCAN_THIGH_AT = 0.25
-SCAN_CALF_AT = 0.3
+# The pose (body_measure.py): the A-pose's arms between SCAN_ARMS_DEG from straight down, the
+# ankles at least SCAN_FEET_APART hip-joint spans apart, and the body's upright line (shoulders
+# over ankles) leaning at most SCAN_TILT of its height, or the camera is tilted.
+SCAN_ARMS_DEG = (15.0, 60.0)
+SCAN_FEET_APART = 0.7
+SCAN_TILT = 0.05
+# Lines found on the body: the chest SCAN_CHEST_BELOW_CM below the armpits, the thigh
+# SCAN_THIGH_BELOW_CM below the crotch.
+SCAN_CHEST_BELOW_CM = 4.0
+SCAN_THIGH_BELOW_CM = 3.0
+# Two cameras at once must agree on the shoulders' and hip joints' heights above the soles within
+# SCAN_AGREE of them, or one of them is tilted or not level, and that view is taken again.
+SCAN_AGREE = 0.02
+# A watching camera that has shown no upright body for SCAN_TURN_S during a scan is tried turned a
+# quarter each way: the owner turns the Kreo on its side for the scan.
+SCAN_TURN_S = 3.0
+# The tape measure (owner, 8 December 2026): a camera size is checked when it lands within these of
+# his tape: a circumference within TAPE_ROUND_CM. Outside, it is doubtful.
+TAPE_ROUND_CM = 2.0

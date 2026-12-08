@@ -132,3 +132,30 @@ def told_height(phrase):
         return None
     return name.title(), value
 
+
+# "My waist is 86 centimetres", "Nani's hips are 102 cm", "my chest measures 98.5 centimetres": a tape
+# measurement around the body, to check the scan against (body_check.py; owner, 8 December 2026).
+_TAPE = re.compile(
+    r"(?:remember (?:that )?)?(my|[a-z]+ s) (head|neck|chest|waist|hips|hip|thigh|calf)"
+    r"(?: circumference| size| measurement)? (?:is|are|measures|measure) (?:about |around )?"
+    r"(\d{2,3})(?: point (\d))? (?:centimetres|centimeters|cm|cms)(?: around)?")
+_TAPE_RANGE = (20.0, 200.0)
+
+
+def told_tape(phrase):
+    """(name or None for the speaker, place, centimetres) from a sentence telling a tape measurement, or
+    None. `place` as body_check.TAPED names it."""
+    match = _TAPE.fullmatch(" ".join((phrase or "").split()))
+    if match is None:
+        return None
+    who, place, whole, tenth = match.groups()
+    value = float(f"{whole}.{tenth or 0}")
+    if not _TAPE_RANGE[0] <= value <= _TAPE_RANGE[1]:
+        return None
+    if who == "my":
+        return None, place, value
+    name = who.removesuffix(" s")
+    if name in _NOT_NAMES | _OTHER | {"he", "she", "they", "it"}:
+        return None
+    return name.title(), place, value
+

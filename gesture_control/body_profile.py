@@ -39,9 +39,12 @@ FIELDS = {
     "head_top_widths": ("head_top_widths",),
 }
 _SURE_POINTS = ("left_shoulder", "right_shoulder", "left_ear", "right_ear")
-# A guided scan's sizes in centimetres (body_scan.SIZES, scaled by the marker), kept as "<size>_cm",
-# and the height the person told Ruby, "told_height_cm". The scan adds them; live learning never does.
+# A guided scan's sizes in centimetres (body_scan.SIZES), kept as "<size>_cm"; the sizes it found
+# doubtful (body_check.py) as "doubtful_<size>_cm", never read as measurements; the person's tape
+# measurements as "tape_<size>_cm"; and the height they told Ruby, "told_height_cm". The scan and
+# Ruby add them; live learning never does. A new scan replaces the last one's sizes.
 TOLD_HEIGHT = "told_height_cm"
+TAPE, DOUBTFUL = "tape_", "doubtful_"
 
 
 def _kept(field):
@@ -168,17 +171,33 @@ class BodyProfiles:
         for name, profile in merged.items():
             self._store.save(name, profile)
 
-    def add_scan(self, person, summary, sizes=None):
-        """Fold a guided scan into the person's saved profile and keep it: `summary` in the pose model's
-        metres, `sizes` in centimetres ({size: [middle, low, high, count]}). OSError if the Keychain
-        refused. Off the camera loop."""
-        scan = dict(summary)
-        scan.update({f"{size}_cm": entry for size, entry in (sizes or {}).items()})
+    def add_scan(self, person, summary, sizes=None, doubtful=None):
+        """Keep a guided scan in the person's saved profile: `summary` in the pose model's metres, folded
+        in; `sizes` and `doubtful` in centimetres ({size: [middle, low, high, count]}), replacing the
+        last scan's. OSError if the Keychain refused. Off the camera loop."""
         with self._lock:
-            merged = fold(self._saved_of(person), scan)
+            merged = fold({field: entry for field, entry in self._saved_of(person).items()
+                           if not field.endswith("_cm") or field == TOLD_HEIGHT or field.startswith(TAPE)}, summary)
+            merged.update({f"{size}_cm": entry for size, entry in (sizes or {}).items()})
+            merged.update({f"{DOUBTFUL}{size}_cm": entry for size, entry in (doubtful or {}).items()})
             self._saved[person] = merged
         self._store.save(person, merged)
         return merged
+
+    def tell_tape(self, person, size, centimetres):
+        """A tape measurement the person told Ruby (`size` as body_scan.SIZES names it), replacing an
+        earlier one. OSError if the Keychain refused. Off the camera loop."""
+        with self._lock:
+            merged = dict(self._saved_of(person))
+            merged[f"{TAPE}{size}_cm"] = [centimetres, centimetres, centimetres, 1]
+            self._saved[person] = merged
+        self._store.save(person, merged)
+
+    def tapes(self, person):
+        """{size: centimetres} of the person's tape measurements."""
+        with self._lock:
+            saved = self._saved_of(person)
+        return {field[len(TAPE):-3]: entry[0] for field, entry in saved.items() if field.startswith(TAPE)}
 
     def tell_height(self, person, centimetres):
         """The height the person told Ruby, replacing an earlier one. OSError if the Keychain refused. Off the

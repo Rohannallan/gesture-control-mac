@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from gesture_control import ruby
-from gesture_control.identity_ask import BODY, CHECK, FACE, LEARN, VOICE, Ask, ask, told_height
+from gesture_control.identity_ask import BODY, CHECK, FACE, LEARN, VOICE, Ask, ask, told_height, told_tape
 
 
 class Wordings(unittest.TestCase):
@@ -80,6 +80,22 @@ class Height(unittest.TestCase):
     def test_not_a_height(self):
         for phrase in ("what is my height", "my height is 12 cm", "she is 160 cm", "i am fine", "the room is 300 cm"):
             self.assertIsNone(told_height(phrase), phrase)
+
+
+class Tape(unittest.TestCase):
+    """A tape measurement said to Ruby, to check the body scan against (docs/identity/MEASURE_PLAN.md, M6)."""
+
+    def test_tape_measurements_in_the_words_people_use(self):
+        self.assertEqual(told_tape("my waist is 86 centimetres"), (None, "waist", 86.0))
+        self.assertEqual(told_tape("my chest measures 98 point 5 cm"), (None, "chest", 98.5))
+        self.assertEqual(told_tape("nani s hips are 102 cm"), ("Nani", "hips", 102.0))
+        self.assertEqual(told_tape("remember my thigh circumference is 55 centimetres"), (None, "thigh", 55.0))
+
+    def test_not_a_tape_measurement(self):
+        for phrase in ("my waist is small", "my height is 178 centimetres", "my waist is 5 cm", "her waist is 70 cm",
+                       "the table is 90 cm"):
+            self.assertIsNone(told_tape(phrase), phrase)
+        self.assertIsNone(told_height("my waist is 86 centimetres"))
 
 
 if __name__ == "__main__":

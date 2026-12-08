@@ -19,7 +19,7 @@ from gesture_control.cameras import missing_words, other, remember, remembered, 
 from gesture_control.cards import CARDS, urgent_report
 from gesture_control.capture import present as cameras_present
 from gesture_control.heat import report as heat_report
-from gesture_control.identity_ask import BODY, CHECK, FACE, ask as identity_ask, told_height
+from gesture_control.identity_ask import BODY, CHECK, FACE, ask as identity_ask, told_height, told_tape
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.languages import NOT_FOR_ALERTS, SWITCHED, addressed as addressed_in, asked_language
 from gesture_control.layers import label_request, layer_request
@@ -103,6 +103,9 @@ class Command(Enum):
     # A height told ("my height is 178 centimetres"): kept with the body profile, to check the scan's
     # scale. The argument is "centimetres|name", the name empty for the speaker.
     HEIGHT = "remember my height"
+    # A tape measurement told ("my waist is 86 centimetres"): kept with the body profile, to check every
+    # scan against (body_check.py). The argument is "place|centimetres|name", the name empty for the speaker.
+    TAPE = "remember my tape measurement"
     ROOMS_ON = "watch the other room"  # rooms.py: only when asked, for this session (owner, 6 December 2026)
     ROOMS_OFF = "stop watching the other room"
     HEAT = "how hot is my mac"  # heat.py: answered by Ruby on the Mac, nothing changes
@@ -384,7 +387,7 @@ _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_O
             Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
             Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
             Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE, Command.BODY_BOTH, Command.BODY_ONE,
-            Command.BODY_SCAN, Command.BODY_SCAN_OFF, Command.HEIGHT}
+            Command.BODY_SCAN, Command.BODY_SCAN_OFF, Command.HEIGHT, Command.TAPE}
 _TIMING = os.environ.get("RUBY_TIMING") == "1"
 _QUESTION = re.compile(r"^(?:what|why|how|when|where|who)\b")
 # A sentence that asks about a control. It names the control without asking for a change.
@@ -454,7 +457,7 @@ _LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Co
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
                 Command.SEE, Command.TEACH_THING, Command.CALIBRATE, Command.BODY_BOTH, Command.BODY_ONE,
-                Command.BODY_SCAN, Command.BODY_SCAN_OFF, Command.HEIGHT}
+                Command.BODY_SCAN, Command.BODY_SCAN_OFF, Command.HEIGHT, Command.TAPE}
 # Where the cameras are is kept in a file: told and asked with nothing running too.
 _PLACE_ACTIONS = {Command.CAMERA_PLACE, Command.CAMERA_WHERE}
 _NEEDS_CAMERA = "I need the camera for that, sir. Start gesture control or the medical layer first."
@@ -1728,6 +1731,8 @@ class RubyListener:
                 return CommandRequest(Command.ENROL, self._turn, argument=name)
             if (told := told_height(phrase)) is not None:  # "my height is 178 centimetres"
                 return CommandRequest(Command.HEIGHT, self._turn, argument=f"{told[1]:.1f}|{told[0] or ''}")
+            if (told := told_tape(phrase)) is not None:  # "my waist is 86 centimetres"
+                return CommandRequest(Command.TAPE, self._turn, argument=f"{told[1]}|{told[2]:.1f}|{told[0] or ''}")
             if (asked := identity_ask(phrase)) is not None:  # "do a facial recognition", "scan her body"
                 return self._identity_request(asked, now)
             if (asked := camera_look(phrase)) is not None:  # the camera named rides with the question
