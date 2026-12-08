@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
-from gesture_control.config import PROMOTED_RULES
+from gesture_control.config import PROMOTED_RULES, RECOVER_S
 from gesture_control.places import distance_text
 from gesture_control.risk import USUAL, advice, reasons, timings
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
@@ -23,7 +23,6 @@ SHAKE_HOLD_S = 3.0
 ARMS_HOLD_S = 3.0
 LEAN_HOLD_S = 3.0
 DROP_HOLD_S = 3.0  # stayed down this long after a sudden drop (drop.py)
-BREAK_S = 1.0
 
 _CHECKIN = {
     "collapse": "Are you okay? Do you need help?",
@@ -238,7 +237,7 @@ class SandboxAssist:
         self.drill = None
         self.banner = None
         self._since.clear()
-        self._broken = None
+        self._recovered_since = None
         self._lost = False
         self._absent_since = None
         self._incident = None
@@ -370,8 +369,11 @@ class SandboxAssist:
         """Start the place lookup when the lab opens, so Location Services can ask before a pose."""
         self._places.start()
 
-    def step(self, now, *, armed, present, collapse, shaking, arms=False, lean=False, drop=False):
-        """Advance the pose. Armed is false until the lab has finished naming a hand."""
+    def step(self, now, *, armed, present, collapse, shaking, arms=False, lean=False, drop=False, recovered=False):
+        """Advance the pose. Armed is false until the lab has finished naming a hand.
+
+        `recovered`: the person looks back to normal (MedicalWatch.reading). Only that, held for
+        RECOVER_S, or an answer ends a check-in: moving out of the pose does not."""
         if self.phase == "sending":
             report = self._sender.take_report(self._incident)
             if report is None:
@@ -409,7 +411,7 @@ class SandboxAssist:
             return []
         lines = []
         if not present:  # out of view is not an answer, and not a reason to hurry (scope §31 rule 8)
-            self._broken = None
+            self._recovered_since = None
             if self._absent_since is None:
                 self._absent_since = now
             if not self._lost:
@@ -420,12 +422,12 @@ class SandboxAssist:
         self._absent_since = None
         performing = {"collapse": collapse, "shaking": shaking, "arms": arms, "lean": lean,
                       "drop": drop}.get(self.drill, False)
-        if performing:
-            self._broken = None
-        elif self._broken is None:
-            self._broken = now
-        elif now - self._broken >= BREAK_S - 1e-6:
-            return self._end(now, "You moved. I'll keep watching.", "cancelled")
+        if performing or not recovered:
+            self._recovered_since = None
+        elif self._recovered_since is None:
+            self._recovered_since = now
+        elif now - self._recovered_since >= RECOVER_S - 1e-6:
+            return self._end(now, "You're back upright. I'll keep watching.", "recovered")
         return self._escalate(now)
 
     def _escalate(self, now):
@@ -498,7 +500,7 @@ class SandboxAssist:
         self.phase = "checkin"
         self.drill = drill
         self._asked_at, self._stage = now, 0
-        self._broken = None
+        self._recovered_since = None
         self._lost = False
         self._absent_since = None
         self._since.clear()

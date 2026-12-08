@@ -305,7 +305,9 @@ matches what Ruby sees better than phone photos.
   replaces the lab's old 6 s pose hold and 15 s out-of-view send.
 - It runs for pose check-ins (the lab only, until they pass M4) and for a reported symptom (both).
 - Leaving the camera neither cancels nor hurries it: out of view is not an answer (§31 rule 8).
-  Moving out of the pose still cancels a pose check-in after 1 s.
+  Moving is not an answer either (owner, 8 December 2026): a pose check-in ends only on an answer
+  or once the person is back to normal for RECOVER_S (face in view, sitting or standing, the sign
+  gone). Until then, leaving the pose for 1 s cancelled it (docs/experiments/two_camera_takes.md).
 - The alert says what happened without concluding anything: "They stayed like that and did not
   answer", "They then left the camera and did not answer", or for a report "They did not answer
   when I asked again".

@@ -71,6 +71,31 @@ class SignalForHelp(unittest.TestCase):
         signs, _ = _run(SignWatcher(), _signal(), checking=True)
         self.assertEqual([sign for _, sign in signs], ["help_signal"])
 
+    def test_any_hand_can_make_it_and_the_count_is_shared(self):  # RW09, 8 December 2026
+        def both(watcher, signing, frames, start):
+            signs, now = [], start
+            for points in frames:  # the other hand rests open the whole time
+                hands = [("hand_0", OPEN, 0.5), (signing, points, 0.0)] if signing != "hand_0" else \
+                    [("hand_0", points, 0.0), ("hand_1", OPEN, 0.5)]
+                signs += watcher.update_all(now, hands, None, checking=False)
+                now += 0.1
+            return signs, now
+
+        watcher = SignWatcher()
+        first, now = both(watcher, "hand_1", _signal(), 0.0)
+        self.assertEqual(first, ["help_again"])
+        second, _ = both(watcher, "hand_0", _signal(), now + 5)  # the other hand finishes it
+        self.assertEqual(second, ["help_signal"])
+
+    def test_a_held_palm_is_cancelled_when_its_hand_leaves(self):  # HS08
+        watcher = SignWatcher()
+        signs, now = [], 0.0
+        for _ in range(60):
+            signs += watcher.update_all(now, [("hand_1", OPEN, 0.0)], FACE, checking=False)
+            now += 0.1
+        signs += watcher.update_all(now, [], FACE, checking=False)
+        self.assertEqual(signs, ["palm_warn", "palm_cancel"])
+
     def test_two_signals_far_apart_do_not_add_up(self):
         watcher = SignWatcher()
         _, now = _run(watcher, _signal())

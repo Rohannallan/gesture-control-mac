@@ -11,7 +11,7 @@ from gesture_control.face_signs import face_signs
 from gesture_control.hand_signs import SignWatcher
 from gesture_control.observations import ObservationTracker, measure
 from gesture_control.perception import CHIN, FOREHEAD
-from gesture_control.posture import PostureWatcher
+from gesture_control.posture import SITTING, UP, PostureWatcher
 from gesture_control.views import FRONT, shifted
 
 
@@ -19,7 +19,7 @@ from gesture_control.views import FRONT, shifted
 # camera that reads slower than the other does not flicker out between its frames.
 _READING_AGE_S = 0.5
 
-_FLAGS = ("present", "collapse", "shaking", "arms", "lean", "drop")
+_FLAGS = ("present", "collapse", "shaking", "arms", "lean", "drop", "recovered")
 
 
 def combine(readings):
@@ -76,13 +76,11 @@ class MedicalWatch:
         lines = list(scene.step(now, armed=armed, **flags))
         if view != FRONT:
             return lines
-        first = raw.hands[0] if raw.hands else None
-        speed = next((hand.speed for hand in derived.hands if first is not None and hand.track_id == first.track_id),
-                     None)
+        speeds = {hand.track_id: hand.speed for hand in derived.hands}
         points = raw.head.face_landmarks if raw.head is not None and raw.head.valid else None
         face = (points[FOREHEAD].y, points[CHIN].y) if points else None
-        for sign in self.signs.update(now, first.image_landmarks if first is not None else None, speed, face,
-                                      checking=scene.phase in ("checkin", "urgent")):
+        hands = [(hand.track_id, hand.image_landmarks, speeds.get(hand.track_id)) for hand in raw.hands]
+        for sign in self.signs.update_all(now, hands, face, checking=scene.phase in ("checkin", "urgent")):
             lines.extend(scene.sign(sign, now))
         return lines
 
@@ -114,7 +112,9 @@ class MedicalWatch:
         self.activity.update(now, raw)
         self._flags = {"present": observations.in_view, "collapse": collapse,
                        "shaking": observations.observed("hands_fast"), "arms": observations.observed("arms_up"),
-                       "lean": observations.observed("shoulders_tilted"), "drop": dropped}
+                       "lean": observations.observed("shoulders_tilted"), "drop": dropped,
+                       # back to normal, seen from the front: the face, and sitting or standing
+                       "recovered": front and face_visible and self.posture.posture in (SITTING, UP)}
         self._flags_at = now
         return self._flags
 

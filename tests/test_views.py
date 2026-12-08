@@ -73,7 +73,8 @@ def _watch(view, frames, upright=None, also=None):
         return scene, medical
 
 
-_FINE = {"present": True, "collapse": False, "shaking": False, "arms": False, "lean": False, "drop": False}
+_FINE = {"present": True, "collapse": False, "shaking": False, "arms": False, "lean": False, "drop": False,
+         "recovered": True}
 
 
 class RulesReadTheirOwnView(unittest.TestCase):

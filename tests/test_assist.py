@@ -11,7 +11,7 @@ from gesture_control.assist import (
     SandboxAssist, follow_up_message,
     load_contacts, practice_message, what_ruby_noticed,
 )
-from gesture_control.config import CHECKIN_SEND_S
+from gesture_control.config import CHECKIN_SEND_S, RECOVER_S
 from gesture_control.ruby import EMERGENCY_REPLY, Command, CommandInterpreter
 from gesture_control.sender import Attempt, DeliveryReport, job_from_contacts
 from v0_harness import OPEN, hand, run_v0, script
@@ -110,14 +110,31 @@ class Scene(unittest.TestCase):
             box.answer("okay", COLLAPSE_HOLD_S + 2)
             self.assertIsNone(box.summary())
 
-    def test_leaving_the_pose_cancels_the_question(self):
+    def test_moving_is_not_an_answer(self):
+        # Owner, 8 December 2026: someone in trouble may struggle in and out of the pose. Until
+        # 8 December leaving the pose for 1 s cancelled the question; it no longer does.
         with tempfile.TemporaryDirectory() as folder:
             box, opened = _box(folder)
             _step(box, 0, collapse=True)
             _step(box, COLLAPSE_HOLD_S, collapse=True)
-            _step(box, COLLAPSE_HOLD_S + 0.2, collapse=False)
-            ended = _step(box, COLLAPSE_HOLD_S + 1.2, collapse=False)
-            self.assertEqual(ended, ["You moved. I'll keep watching."])
+            said = []
+            for tenth in range(1, int(CHECKIN_SEND_S * 10) + 2):  # in and out of the pose, never upright
+                said += _step(box, COLLAPSE_HOLD_S + tenth / 10, collapse=tenth % 20 < 10)
+            self.assertNotIn("You're back upright. I'll keep watching.", said)
+            self.assertTrue(opened.jobs)
+
+    def test_back_upright_for_a_while_ends_the_question(self):
+        with tempfile.TemporaryDirectory() as folder:
+            box, opened = _box(folder)
+            _step(box, 0, collapse=True)
+            _step(box, COLLAPSE_HOLD_S, collapse=True)
+            _step(box, COLLAPSE_HOLD_S + 0.5, recovered=True)
+            self.assertEqual(box.phase, "checkin")  # not yet: a moment upright is not recovery
+            _step(box, COLLAPSE_HOLD_S + 2, collapse=True)  # down again: the wait starts over
+            _step(box, COLLAPSE_HOLD_S + 3, recovered=True)
+            self.assertEqual(_step(box, COLLAPSE_HOLD_S + 3 + RECOVER_S - 1, recovered=True), [])
+            ended = _step(box, COLLAPSE_HOLD_S + 3 + RECOVER_S, recovered=True)
+            self.assertEqual(ended, ["You're back upright. I'll keep watching."])
             self.assertEqual(box.phase, "idle")
             self.assertEqual(opened.jobs, [])
 

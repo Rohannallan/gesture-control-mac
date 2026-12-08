@@ -418,6 +418,11 @@ EVIDENCE_WINDOW_S = 60.0  # what an incident's record keeps from before it start
 # Escalation after a check-in or a reported symptom with no answer (owner, 4 December 2026).
 # Seconds from the question: ask again, then say the alert is coming, then send. Silence is not
 # taken as proof of anything (scope §31 rule 8): this is the tested policy for no answer.
+# A check-in ends on an answer ("I'm okay", a thumbs up), or once the person has been back to
+# normal for RECOVER_S: the face in view, a sitting or standing posture, and the sign that opened
+# it gone. Moving is not an answer: someone in trouble may struggle or be still (owner, 8 December
+# 2026; scope §16, recovery needs verified responsiveness). A first value, to be set from takes.
+RECOVER_S = 5.0
 CHECKIN_REASK_S = 20.0
 CHECKIN_ANNOUNCE_S = 35.0
 CHECKIN_SEND_S = 45.0
