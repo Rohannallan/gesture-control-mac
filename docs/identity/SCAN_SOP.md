@@ -166,7 +166,17 @@ From the scans of 8 December 2026 (recordings/gesture-20261208-205915-261202, re
 ## 8. Records
 
 - Every scan is a recording: the Kreo's landmarks and outlines, the station and status of every
-  frame, no pictures. It can be replayed: `python -m gesture_control.body_scan --replay FOLDER`.
+  frame. It can be replayed: `python -m gesture_control.body_scan --replay FOLDER`.
+- **Scan pictures (owner, 8 December 2026):** while a scan runs, it keeps a few chosen still
+  frames: the steadiest ones each size was settled from, in each pass and each station, and the
+  phone photos in photo mode. They are for the per-size checks and for testing tools that need
+  pictures (Sapiens, Depth Pro). They stay in one folder on the Mac, are never sent anywhere,
+  and are never written into the recording or the Family note.
+- **They are deleted when the scan is done:** once the sizes are saved to the profile and the
+  measured figure (the 3D body the medical layer and the screen draw from the profile) has been
+  redrawn from them. They are deleted too when the scan is discarded (Esc at the review) or
+  stopped, and any left by a scan that crashed are deleted at the next start. The landmark
+  recording stays, so a scan can still be replayed without the pictures.
 - The Family note gets the review table: each size, both passes, status, and the reason for any
   doubtful or missing size.
 - The profile keeps verified and consistent sizes, and doubtful ones apart, replacing the last scan.
@@ -206,8 +216,9 @@ Searched for anything better to build on. Local only (AGENTS.md), so no cloud me
 | Smartphone body apps | Photogrammetry and models | Waist and hip differ from the tape on average | The tape stays the reference |
 
 Every candidate is kept only if a recorded scan shows it beats the current method against the tape.
-Testing Sapiens or Depth Pro needs still pictures of the scan, which are not recorded today (no
-video by default): the owner decides whether a scan keeps its few chosen frames on the Mac.
+Testing Sapiens or Depth Pro needs still pictures: a scan keeps its chosen frames until it is
+done (§8, owner, 8 December 2026). To compare a tool with the current method, the tool runs on
+those frames during the scan, and both results go into the landmark recording.
 
 ## Owner's decisions (8 December 2026)
 
@@ -218,3 +229,5 @@ video by default): the owner decides whether a scan keeps its few chosen frames 
 - The marker is not required ("is marker really required?"): his height and his irises are the
   scale; the marker stays optional for others.
 - Photo mode: phone photos read by the same engine.
+- Scan pictures are kept only until the scan is done and the measured figure is updated, then
+  deleted (§8).
