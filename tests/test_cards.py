@@ -90,9 +90,9 @@ class Scene(unittest.TestCase):
     def test_a_report_offers_the_alert_and_send_sends_what_was_said(self):
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
-            self.assertEqual(box.report("chest", False, 1), ["I can message your emergency contacts. Say send the alert."])
+            self.assertEqual(box.report("chest", False, 1), ["I'll message your emergency contacts in 10 seconds. Say I'm okay to stop me."])
             self.assertEqual(box.phase, "urgent")
-            self.assertEqual(sender.jobs, [])  # never sent without a request
+            self.assertEqual(sender.jobs, [])  # not at once: room to cancel a misheard report
             self.assertEqual(box.summary()["noticed"], "They said they have chest pain or pressure.")
             box.answer("confirm", 2)
             message = sender.jobs[0].message
@@ -104,35 +104,43 @@ class Scene(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
             box.report("stroke", False, 1)
-            for second in range(2, 20):
+            for second in range(2, 11):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(box.phase, "urgent")
-            self.assertEqual(box.answer("okay", 20), ["All right. If it comes back or gets worse, call 112."])
+            self.assertEqual(box.answer("okay", 10.5), ["All right. If it comes back or gets worse, call 112."])
             self.assertIsNone(box.card)
             self.assertEqual(sender.jobs, [])
 
-    def test_an_unanswered_report_asks_again_warns_then_alerts(self):  # owner: 20/35/45 s
+    def test_a_report_sends_on_its_own_unless_they_say_okay(self):  # owner, 9 December 2026
+        """Someone who just said they can't breathe is not asked to speak a command."""
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
-            box.report("chest", False, 0)
+            box.report("breathing", False, 0)
             said = {}
-            for second in range(1, 46):
+            for second in range(1, 12):
                 said[second] = box.step(second, armed=True, present=True, collapse=False, shaking=False)
-            self.assertEqual(said[20], ["Do you want me to message your emergency contacts? "
-                                        "Say send the alert, or I'm okay."])
-            self.assertIn("in 10 seconds", said[35][0])
-            self.assertEqual([second for second, lines in said.items() if lines], [20, 35, 45])
-            self.assertIn("They said they have chest pain or pressure. They did not answer when I asked again.",
+            self.assertEqual([second for second, lines in said.items() if lines], [10])
+            self.assertEqual(len(sender.jobs), 1)
+            self.assertIn("They said they cannot breathe properly. They did not tell me they were okay.",
                           sender.jobs[0].message)
+
+    def test_a_raised_palm_or_the_help_sign_sends_a_report_at_once(self):  # signs: lab only until M4
+        for sign in ("palm_warn", "help_signal"):
+            with self.subTest(sign=sign), tempfile.TemporaryDirectory() as folder:
+                box, sender = _scene(folder, lab=True)
+                box.report("breathing", False, 0)
+                box.sign(sign, 3)
+                self.assertEqual(len(sender.jobs), 1)
+                self.assertIn("They made a silent help sign.", sender.jobs[0].message)
 
     def test_okay_during_the_warning_stops_the_alert(self):
         with tempfile.TemporaryDirectory() as folder:
             box, sender = _scene(folder)
             box.report("breathing", False, 0)
-            for second in range(1, 40):
+            for second in range(1, 9):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
-            box.answer("okay", 40)
-            for second in range(41, 60):
+            box.answer("okay", 9)
+            for second in range(10, 60):
                 box.step(second, armed=True, present=True, collapse=False, shaking=False)
             self.assertEqual(sender.jobs, [])
 
@@ -175,7 +183,7 @@ class Session(unittest.TestCase):
             run = run_v0(script((30, hand(**OPEN))), argv=["--vertical", "medical", "--ruby-session", bridge],
                           keys={2: send})
             replies = Path(bridge, "replies").read_text(encoding="utf-8")
-        self.assertIn("I can message your emergency contacts. Say send the alert.", replies)
+        self.assertIn("I'll message your emergency contacts in 10 seconds. Say I'm okay to stop me.", replies)
         overlay = "\n".join(run.overlays[-1][0])
         self.assertIn("URGENT: Seizure reported", overlay)
         self.assertIn("Do not hold them down.", overlay)

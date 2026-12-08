@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gesture_control.assist import SandboxAssist
 from gesture_control.cards import CARDS
-from gesture_control.config import CHECKIN_SEND_S
+from gesture_control.config import CHECKIN_SEND_S, URGENT_SEND_S
 from gesture_control.face_id import Person
 from gesture_control.health_profile import HealthProfile
 from gesture_control.risk import MATCHES, SOONER, USUAL, advice, reasons, timings
@@ -65,14 +65,14 @@ def _scene(folder, profile):
 
 
 class Incident(unittest.TestCase):
-    def test_an_older_person_is_alerted_sooner_and_the_alert_carries_what_they_shared(self):
+    def test_a_report_from_an_older_person_carries_what_they_shared(self):
         with tempfile.TemporaryDirectory() as folder:
             box, sender, _ = _scene(folder, _profile("1950-01-01", ["heart"], allergies="Penicillin"))
             box.see(Person("person_0", "named", "Rohan", 0.8))
             box.report("chest", False, 0)
             said = {second: box.step(second, armed=True, present=True, collapse=False, shaking=False)
                     for second in range(1, int(CHECKIN_SEND_S) + 1)}
-            self.assertEqual([second for second, lines in said.items() if lines], list(map(int, SOONER)))
+            self.assertEqual([second for second, lines in said.items() if lines], [int(URGENT_SEND_S)])
             message = sender.jobs[0].message
             self.assertIn("About Rohan (as they told Ruby):", message)
             self.assertIn("Allergies: Penicillin", message)
@@ -91,7 +91,7 @@ class Incident(unittest.TestCase):
             box.report("chest", False, 0)
             whose, title, status, shared = box.screen(4)
             self.assertEqual((whose, title), ("Amma", "URGENT REPORT"))
-            self.assertIn(f"Alert in {int(SOONER[2]) - 4} s.", status)
+            self.assertIn(f"Alert in {int(URGENT_SEND_S) - 4} s.", status)
             self.assertIn("Allergies: Penicillin", shared)
             box.answer("confirm", 5)
             self.assertEqual(box.screen(6)[1:3], ("ALERT SENT", "Alert sent. Delivery not confirmed."))

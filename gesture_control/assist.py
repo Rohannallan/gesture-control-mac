@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from gesture_control.cards import CARDS
-from gesture_control.config import PROMOTED_RULES, RECOVER_S
+from gesture_control.config import PROMOTED_RULES, RECOVER_S, URGENT_SEND_S
 from gesture_control.places import distance_text
 from gesture_control.risk import USUAL, advice, reasons, timings
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
@@ -53,10 +53,7 @@ _SIGN_WORDS = {
     "palm_warn": "I see your SOS. Keep your hand up to send, lower it to cancel.",
     "palm_cancel": "Okay. I won't send.",
 }
-_REASK = {
-    "checkin": "Are you okay? Say I'm okay, or I need help.",
-    "urgent": "Do you want me to message your emergency contacts? Say send the alert, or I'm okay.",
-}
+_REASK = "Are you okay? Say I'm okay, or I need help."
 
 
 def load_contacts(path):
@@ -194,8 +191,8 @@ def what_ruby_noticed(drill, reason, *, hands_seen=True, said=None):
         sentences = [pose or "I had started a check.", "They then left the camera and did not answer."]
     elif reason == "signed":
         sentences = ["They made a silent help sign.", pose]
-    elif reason == "silent":
-        sentences = [pose, "They did not answer when I asked again."]
+    elif reason == "reported":
+        sentences = [pose, "They did not tell me they were okay."]
     else:
         sentences = [pose or "I had started a check.", "They stayed like that and did not answer."]
     return " ".join(sentence for sentence in sentences if sentence)
@@ -262,8 +259,9 @@ class SandboxAssist:
         """A reported acute symptom (scope §22 state 3): guidance first, then an offer to alert.
 
         Ruby has already spoken the card. A report needs no pose and no camera reading, and a
-        normal reading never overrides it (§31 rule 6). The alert goes out on "send the alert"
-        or "I need help"; the conversation model never sends it.
+        normal reading never overrides it (§31 rule 6). The alert goes out on its own after
+        URGENT_SEND_S unless they say "I'm okay", or at once on "I need help", "send the alert" or a
+        help sign. The conversation model never sends it.
         """
         self._card, self._about_other = card, about_other
         if self.phase in ("sending", "opened"):
@@ -275,7 +273,8 @@ class SandboxAssist:
         self._read_profile(card)
         self._places.start()
         self._record("urgent", card=card, about_other=about_other, **self._evidence(now))
-        return [self._say("I can message your emergency contacts. Say send the alert.")]
+        return [self._say(f"I'll message your emergency contacts in {round(URGENT_SEND_S)} seconds. "
+                          "Say I'm okay to stop me.")]
 
     def sign(self, sign, now):
         """A hand sign (hand_signs.py). In production only once "signs" is promoted (M4)."""
@@ -287,6 +286,9 @@ class SandboxAssist:
                 return []
             self._record("sign", sign=sign)
             return self._end(now, "All right. I'm here.", "okay")
+        if sign == "palm_warn" and self.phase in ("checkin", "urgent"):  # already asked: no second wait
+            self._record("sign", sign=sign)
+            return self._enter_help(now, send=True, reason="signed")
         if sign in _SIGN_WORDS:
             if alerted:
                 return []
@@ -339,8 +341,11 @@ class SandboxAssist:
         elif self.phase in ("checkin", "urgent") and self._asked_at is not None:
             waited = now - self._asked_at
             left = max(0, round(self._timings[2] - waited))
-            status = (f"Asked {round(waited)} s ago. Alert in {left} s." if self.phase == "checkin"
-                      else f"Say send the alert, or I'm okay. Alert in {left} s.")
+            if self.phase == "checkin":
+                status = f"Asked {round(waited)} s ago. Alert in {left} s."
+            else:
+                left = max(0, round(URGENT_SEND_S - waited))
+                status = f"Alert in {left} s. Say I'm okay to stop it."
         whose = self._profile.name if self._profile is not None else None
         return whose, title, status, tuple(self._shared())
 
@@ -406,7 +411,9 @@ class SandboxAssist:
                 return self._begin("lean", now)
             return []
         if self.phase == "urgent":
-            return self._escalate(now)
+            if now - self._asked_at >= URGENT_SEND_S - 1e-6:
+                return self._enter_help(now, send=True, reason="reported")
+            return []
         if self.phase != "checkin":
             return []
         lines = []
@@ -437,7 +444,7 @@ class SandboxAssist:
         if self._stage == 0 and waited >= reask - 1e-6:
             self._stage = 1
             self._record("reask", drill=self.drill)
-            return [self._say(_REASK["urgent" if self.phase == "urgent" else "checkin"])]
+            return [self._say(_REASK)]
         if self._stage == 1 and waited >= announce - 1e-6:
             self._stage = 2
             self._record("announce", drill=self.drill)
@@ -445,10 +452,7 @@ class SandboxAssist:
             return [self._say(f"I haven't heard from you. I'll message your emergency contacts in "
                               f"{seconds} seconds. Say I'm okay to stop me.")]
         if self._stage == 2 and waited >= send - 1e-6:
-            if self.phase == "urgent":
-                reason = "silent"
-            else:
-                reason = "absent" if self._absent_since is not None else "stayed"
+            reason = "absent" if self._absent_since is not None else "stayed"
             return self._enter_help(now, send=True, reason=reason)
         return []
 

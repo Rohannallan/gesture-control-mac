@@ -292,7 +292,8 @@ matches what Ruby sees better than phone photos.
 - Signal for Help: tucked palm then tucked fist, each 0.3 s, the fist within 2 s. Once asks again;
   a second within 30 s sends; during a check-in or urgent report, once sends.
 - Held open palm: spread, level with the face (from the face tracker; no face, no sign), still,
-  5 s warns, 3 s more sends; lowering it cancels.
+  5 s warns, 3 s more sends; lowering it cancels. During a check-in or urgent report the warning
+  sends at once: Ruby has already asked.
 - Thumbs up held 1 s answers a pose check-in. It never dismisses a reported symptom.
 - **Lab only.** The shapes and times are unvalidated first settings (`SIGN_*`, `SOS_PALM_*`).
   They reach production after the owner's recordings pass HS01–HS09 and D23–D26 (M4). Known
@@ -303,7 +304,8 @@ matches what Ruby sees better than phone photos.
 - With no answer, Ruby asks again at 20 s, says at 35 s that she will message contacts in 10 s
   ("Say I'm okay to stop me"), and sends at 45 s (decision 8; `CHECKIN_*` in config). This
   replaces the lab's old 6 s pose hold and 15 s out-of-view send.
-- It runs for pose check-ins (the lab only, until they pass M4) and for a reported symptom (both).
+- It runs for pose check-ins (the lab only, until they pass M4). A reported symptom has its own
+  shorter wait (M3a).
 - Leaving the camera neither cancels nor hurries it: out of view is not an answer (§31 rule 8).
   Moving is not an answer either (owner, 8 December 2026): a pose check-in ends only on an answer
   or once the person is back to normal for RECOVER_S (face in view, sitting or standing, the sign
@@ -323,8 +325,11 @@ matches what Ruby sees better than phone photos.
   one). A denial or a what-if before the words cancels them (§23). Ruby speaks the card at once,
   with no model and no camera, whether or not a session runs.
 - In the medical layer and combined mode a report opens an urgent incident (§22 state 3): the
-  card stays on screen and Ruby offers to alert contacts. "Send the alert" or "I need help"
-  sends; a report alone never does. A camera reading never ends it; "I'm okay" ends it with
+  card stays on screen and Ruby says she will message the emergency contacts in URGENT_SEND_S
+  (10 s) unless they say "I'm okay", and then does. Someone who just said they can't breathe is
+  not asked to speak a command (owner, 9 December 2026). "I need help", "send the alert", the
+  Signal for Help or a raised open palm send at once. Until then a report waited for "send the
+  alert", asked again at 20 s and sent at 45 s. A camera reading never ends it; "I'm okay" ends it with
   "If it comes back or gets worse, call 112" (§31 rule 6).
 - An alert about someone else says "Someone near Rohan's computer may need help".
 - The alert never waits for the map: the position is used as soon as it is known and the hospital

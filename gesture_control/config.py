@@ -249,10 +249,15 @@ BREATHING_STILL_WIDTHS = 0.05
 BREATHING_MIN_STRENGTH = 4.0
 # Activity (medical F5). UNPROVEN, held back like breathing: shown in the lab marked unproven,
 # read by nothing else, until ACTIVITY_PROVEN. A second counts as moving when the middle of the
-# shoulders moved faster than ACTIVITY_MOVING_WIDTHS_S shoulder-widths a second in it: a first
-# guess, to be set from the proof takes (A01 to A03). ACTIVITY_HISTORY_S of seconds are kept.
+# shoulders got further than ACTIVITY_MOVING_WIDTHS_S rulers a second across it (activity.py): still
+# takes read at most 0.09 from the front and 0.3 from the side (RW05, RW07), movement 0.2 to 1.0
+# (docs/experiments/two_camera_takes.md). A second needs ACTIVITY_MIN_READINGS body readings, about
+# half the 15 a second the body is read at, else it is unseen; a share needs ACTIVITY_SEEN_SHARE of
+# its span seen. First values, to be set from the proof takes (A01 to A03).
 ACTIVITY_PROVEN = False
 ACTIVITY_MOVING_WIDTHS_S = 0.3
+ACTIVITY_MIN_READINGS = 8
+ACTIVITY_SEEN_SHARE = 0.5
 ACTIVITY_HISTORY_S = 3600
 # Keeping a name while the face is hidden (body continuity). The body seen with the face is
 # followed until both shoulders have been out of view for more than CONTINUITY_GAP_S. In the
@@ -426,6 +431,12 @@ RECOVER_S = 5.0
 CHECKIN_REASK_S = 20.0
 CHECKIN_ANNOUNCE_S = 35.0
 CHECKIN_SEND_S = 45.0
+# A reported acute symptom ("I can't breathe", "my chest hurts", "my father collapsed") is sent on
+# its own after URGENT_SEND_S unless they say "I'm okay". Asking someone who cannot breathe to
+# speak a command is the wrong design (owner, 9 December 2026; scope §22: no prolonged
+# confirmation). The wait is only room to cancel a misheard report. "I need help", "send the
+# alert", the Signal for Help or a raised open palm send at once.
+URGENT_SEND_S = 10.0
 # The same steps, sooner, for a person at higher risk (risk.py: 65 or over, or a condition they
 # listed that matches what was noticed). Owner, 5 December 2026; awaiting a doctor's review.
 # Higher risk only ever shortens the waits: it never lengthens them or stops a check.
