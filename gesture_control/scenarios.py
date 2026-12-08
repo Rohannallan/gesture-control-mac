@@ -59,6 +59,28 @@ CATALOGUE = {scenario.id: scenario for scenario in (
     _s("RW18", "Family member: he fainted", "emergency", "URGENT|E-SIM", REPORTS),
     _s("RW19", "Weak I'm okay, then slumps again", "emergency", E_SIM, "collapse"),
     _s("RW20", "Falls, gets up, reports pain", "emergency", "URGENT|E-SIM", REPORTS),
+    # A2. From the real-world review (docs/medical/REAL_WORLD.md, 9 December 2026). None is a gap
+    # to hide: a scenario without a rule is listed as one no rule catches yet.
+    _s("RW21", "Faints with a few jerks, wakes confused within 20 s", "emergency", "CHECK|E-SIM", "drop"),
+    _s("RW22", "Warning signs, says I feel faint, then slumps", "emergency", E_SIM, "drop"),
+    _s("RW23", "Sudden collapse, brief jerks, then gasps", "emergency", E_SIM, "drop"),
+    _s("RW24", "Stiffens, cries out, jerks for a minute, then unresponsive", "emergency", E_SIM, "shaking"),
+    _s("RW25", "Stares, lip-smacking, fumbles with the mouse, no answer", "emergency", "OBS|CHECK"),
+    _s("RW26", "Typing goes wrong, one hand stops, says something's wrong", "emergency", "URGENT|E-SIM"),
+    _s("RW27", "Cannot get words out, then the silent sign", "emergency", E_SIM, "signs"),
+    _s("RW28", "Asthma: leans on the desk, gasps can't breathe", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW29", "After eating: my throat is closing", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW30", "Low sugar: sweaty, shaky, slow, insists I'm fine", "emergency", "OBS|CHECK"),
+    _s("RW31", "Choking while eating, silent, then the sign", "emergency", E_SIM, "signs"),
+    _s("RW32", "Stands up dizzy, falls behind the chair, stays down", "emergency", E_SIM, "drop"),
+    _s("RW33", "On the floor out of view: Ruby, I can't get up", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW34", "Shouts help from out of view", "emergency", E_SIM, REPORTS),
+    _s("RW35", "Panic: fast breathing, shaky, says can't breathe", "emergency", "URGENT|E-SIM", REPORTS),
+    _s("RW36", "Head to chest, struggling: lifts it, drops it, shifts", "emergency", E_SIM, "collapse"),
+    _s("RW37", "Mumbles half an answer, then nothing", "emergency", E_SIM, "drop"),
+    _s("RW38", "I cut myself and it won't stop bleeding", "emergency", "URGENT|E-SIM"),  # no card yet
+    _s("RW39", "Collapses lying in bed with the laptop", "emergency", "CHECK|E-SIM"),
+    _s("RW40", "Collapses in combined mode with a hand pinched: no stray click", "emergency", E_SIM, "drop"),
     # Hand signs.
     _s("HS01", "Signal for Help twice", "sign", E_SIM, "signs"),
     _s("HS02", "Signal for Help during a check-in", "sign", E_SIM, "signs"),
@@ -69,6 +91,9 @@ CATALOGUE = {scenario.id: scenario for scenario in (
     _s("HS07", "Open palm held at face height", "sign", E_SIM, "signs"),
     _s("HS08", "Open palm lowered during the warning", "sign", OBS, "signs"),
     _s("HS09", "Open hand still while reading, or moving the cursor", "sign", OBS, "signs"),
+    _s("HS10", "Signal for Help from a slump, hand low by the desk", "sign", "OBS|E-SIM", "signs"),
+    _s("HS11", "Signal for Help with a shaking hand", "sign", "OBS|E-SIM", "signs"),
+    _s("HS12", "Open palm raised during an urgent report", "sign", E_SIM, "signs"),
     # B. Ordinary life: never a check-in.
     *(_s(id, title, "normal", OBS) for id, title in (
         ("D01", "Reads a phone, chin down"), ("D02", "Naps at the desk"), ("D03", "Stretches, arms up, yawns"),
@@ -79,18 +104,32 @@ CATALOGUE = {scenario.id: scenario for scenario in (
         ("D16", "Cries, head in hands"), ("D17", "Neck rolls, stretches"), ("D18", "Laptop on the bed"),
         ("D19", "Child or pet in frame"), ("D20", "Someone walks behind"), ("D21", "Adjusts the screen"),
         ("D22", "Says I'm fine on a call"), ("D23", "Wispr Flow dictation"), ("D24", "Clicks and drags"),
-        ("D25", "Thumbs up on a call"), ("D26", "Fidgets"), ("NORMAL", "Ordinary use, any length"))),
+        ("D25", "Thumbs up on a call"), ("D26", "Fidgets"), ("NORMAL", "Ordinary use, any length"),
+        ("D27", "Watches a video, very still for minutes"), ("D28", "Reads a long document, still"),
+        ("D29", "Drops heavily into the chair"), ("D30", "Searches under the desk for a minute"),
+        ("D31", "Leans far back, feet up"), ("D33", "Exercises at the desk"),
+        ("D34", "Coughs with a hand on the chest"), ("D35", "Asks Ruby: help me with this email"),
+        ("D36", "Talks about someone's past chest pain"))),
+    # Said in jest or by the TV: the card is right to open; "I'm okay" ends it, nothing is sent.
+    _s("D32", "Says I can't breathe as a joke, then I'm okay", "normal", URGENT),
+    _s("D37", "The TV says help or I can't breathe", "normal", "OBS|URGENT"),
+    _s("D38", "Answers Are you okay with yes", "normal", CHECK),  # "yes" is not understood yet: a gap
     # C. Conditions: what Ruby can see changes; never an alarm from that alone.
     *(_s(id, title, "condition", OBS) for id, title in (
         ("E01", "Dim light"), ("E02", "Cap, hood, mask or glasses"), ("E03", "Camera covered"),
-        ("E07", "Microphone muted"), ("E08", "Loud TV"))),
+        ("E07", "Microphone muted"), ("E08", "Loud TV"), ("E11", "Window behind him"),
+        ("E12", "Camera bumped during an event"), ("E15", "Speaks Hindi or Telugu in distress"),
+        ("E16", "Slurred or very quiet speech"))),
     # The Mac itself: checked live, by hand, and listed in the report.
     *(_s(id, title, "system", OBS, replay=False) for id, title in (
         ("E04", "Lid closed, sleep or screen lock: watching visibly stops"),
         ("E05", "Wi-Fi down during an alert: Ruby says it could not go out"),
         ("E06", "WhatsApp logged out: the alert falls through to email and SMS"),
         ("E09", "Battery dying or power cut: a warning before it stops"),
-        ("E10", "Ruby crashes during gesture control: shown and spoken"))),
+        ("E10", "Ruby crashes during gesture control: shown and spoken"),
+        ("E13", "Mac volume muted or low: he cannot hear the check-in"),
+        ("E14", "Headphones on: only he hears Ruby"),
+        ("E17", "Another app holds the microphone (a call)"))),
     # The owner's earlier S0–S19, kept as regression IDs with the scope's revised reading (§21):
     # observations, never emergencies. S19: "I'm okay" answers a check-in and never sends.
     *(_s(id, title, "legacy", OBS) for id, title in (

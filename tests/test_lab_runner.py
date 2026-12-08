@@ -25,7 +25,7 @@ class Catalogue(unittest.TestCase):
         ids = set(re.findall(r"^\| (RW\d\d|HS\d\d|D\d\d|E\d\d) \|", text, re.M))
         self.assertEqual(ids - set(CATALOGUE), set())  # owner, 5 December 2026: nothing is skipped
         by_hand = {id for id, scenario in CATALOGUE.items() if not scenario.replay}
-        self.assertEqual(by_hand, {"E04", "E05", "E06", "E09", "E10"})  # about the Mac, not the camera
+        self.assertEqual(by_hand, {"E04", "E05", "E06", "E09", "E10", "E13", "E14", "E17"})  # about the Mac, not the camera
         self.assertTrue({f"S{n}" for n in range(20)} <= set(CATALOGUE))  # the owner's S0–S19 (§21)
 
     def test_rules_are_known_and_results_are_known(self):
@@ -75,7 +75,7 @@ class Report(unittest.TestCase):
         self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 90.0 s | E-SIM | OBS | none | none | **no** |", text)
         self.assertIn("Not recorded yet", text)
         self.assertIn("- E05: Wi-Fi down during an alert", text)
-        self.assertIn("Emergencies no rule catches yet: RW02, RW04.", text)
+        self.assertIn("Emergencies no rule catches yet: RW02, RW04, RW26, RW38, RW39.", text)
 
 
 class TwoCameras(unittest.TestCase):
