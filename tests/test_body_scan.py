@@ -74,6 +74,7 @@ def _derived(speed=0.0, elbows=175.0, **changed):
 HEAD, SHOULDERS, ARMS, TORSO, LEGS = PARTS
 _UPPER = ("nose", "left_ear", "right_ear", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
           "left_wrist", "right_wrist")
+_HIPS_AND_BELOW = ("left_hip", "right_hip", "left_knee", "right_knee", "left_ankle", "right_ankle")
 _TOLD = 0.9 * 480 / _SHOULDER_PX * _SHOULDER_CM  # 101.25 cm: the same scale as the marker's
 
 
@@ -86,7 +87,9 @@ class Framing(unittest.TestCase):
         self.assertIsNone(framing(_raw(1, drop=("left_ankle", "right_ankle")).body, _derived(), HEAD))
         self.assertEqual(framing(_raw(1, drop=("left_ankle", "right_ankle")).body, _derived(), LEGS), "feet cut")
         self.assertEqual(framing(_raw(1, drop=("left_knee",)).body, _derived(), LEGS), "knees cut")
-        # The camera lowered to the legs need not see the shoulders.
+        # The camera at the face need not see the hips for the neck and shoulders, nor, lowered, the
+        # shoulders for the legs.
+        self.assertIsNone(framing(_raw(1, drop=_HIPS_AND_BELOW).body, _derived(), SHOULDERS))
         self.assertIsNone(framing(_raw(1, drop=_UPPER).body, _derived(), LEGS))
         self.assertEqual(framing(_raw(1, drop=("left_hip",)).body, _derived(), TORSO), "hips cut")
         # Nor do the legs need the head: the camera may be lowered.
@@ -178,13 +181,14 @@ class Procedure(unittest.TestCase):
         # Before the feet: the camera's own estimate, 1.2 shoulder spans of its 36 centimetres.
         self.assertIn("I've got your head, on the Mac's camera: width between the ears about 15 centimetres, head "
                       "width about 43 centimetres", said)
-        self.assertIn("Now moving on to your neck, shoulders and chest. Lower the Mac's camera", said)
+        self.assertIn("Now moving on to your neck and shoulders. Keep the Mac's camera where it is", said)
         said = []
         for _ in PARTS[1:]:
             t, stamp = _feed(scan, t, stamp, SCAN_READINGS, frame=None)
             said += scan.tick(t)
         self.assertEqual([line.split(",")[0] for line in said],
-                         ["I've got your neck", "I've got your arms", "I've got your torso", "I've got your legs"])
+                         ["I've got your neck and shoulders", "I've got your arms", "I've got your chest",
+                          "I've got your legs"])
         self.assertIn("I couldn't see your hand length", said[1])  # no 3D skeleton in this picture
         self.assertIn("now sets the scale. The camera's own estimate was 20% too big", said[-1])
         self.assertIn("Turn so your left side faces it", said[-1])
@@ -300,6 +304,17 @@ class Procedure(unittest.TestCase):
         self.assertEqual(scan.readings, {})
         self.assertIn("Look at the Mac's camera", scan.tick(3.0)[-1])
 
+    def test_the_same_advice_is_not_repeated_again_and_again(self):
+        scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0, told_height_cm=_TOLD)
+        scan.tick(0.0)
+        said = []
+        for n in range(290):  # 29 seconds of someone else's face
+            scan.see(MAC, n * 0.1, _raw(n), _derived(), "Asha")
+            said += scan.tick(n * 0.1)
+        self.assertEqual(len(said), 1)
+        scan.see(MAC, 31.0, _raw(1000), _derived(), "Asha")
+        self.assertEqual(len(scan.tick(31.0)), 1)  # said again after SCAN_REPEAT_S
+
     def test_stopping_keeps_what_was_measured_and_says_what_was_not_done(self):
         scan = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
         t, stamp = _feed(scan, 0.0, 0, SCAN_READINGS)
@@ -310,7 +325,7 @@ class Procedure(unittest.TestCase):
         self.assertFalse(scan.result.finished)
         self.assertEqual(scan.result.missing, [(MAC, step.key) for step in PARTS[1:] + SIDE_PARTS])
         words = closing_words(scan.result, SPOKEN, "")
-        self.assertIn("We stopped before your neck, shoulders and chest, your arms", words)
+        self.assertIn("We stopped before your neck and shoulders, your arms", words)
         empty = BodyScan("Rohan", [MAC], SPOKEN, 0.0)
         empty.stop()
         self.assertEqual(empty.result.missing[0], (MAC, SCALE_STEP.key))

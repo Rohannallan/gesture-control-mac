@@ -4,8 +4,9 @@ Ruby starts it on request ("do a body scan", "scan Nani's body") and guides the 
 the whole body. He has two cameras, and neither sees him from head to feet at once (owner, 8
 December 2026), so the scan starts at the head and he moves the camera down, keeping it level:
 
-  1. Facing the camera, from the head down: head; neck, shoulders and chest; arms (out to the
-     sides, with the arm span); torso, waist and hips; legs, to the soles.
+  1. Facing the camera, from the head down: head; neck and shoulders; arms (out to the sides,
+     with the arm span); chest, waist and hips; legs, to the soles. Each step needs only what
+     the camera can see from where it is: nothing below the shoulders until it is lowered.
   2. Side on, from the legs back up: the thigh's depth, then the head, neck, chest, waist and hips,
      so each of those also gets a circumference.
 
@@ -37,8 +38,8 @@ from dataclasses import dataclass, field
 
 from gesture_control.body_measure import HIP_SPANS, ellipse, front, side, skeleton
 from gesture_control.body_profile import FIELDS, summarise, values
-from gesture_control.config import (SCAN_ARM_DEG, SCAN_GAP_S, SCAN_READINGS, SCAN_SAY_S, SCAN_SPREAD, SCAN_STILL,
-                                    SCAN_VISIBLE)
+from gesture_control.config import (SCAN_ARM_DEG, SCAN_GAP_S, SCAN_READINGS, SCAN_REPEAT_S, SCAN_SAY_S, SCAN_SPREAD,
+                                    SCAN_STILL, SCAN_VISIBLE)
 from gesture_control.continuity import belongs
 from gesture_control.scale import marker_cm_per_pixel
 
@@ -103,16 +104,16 @@ PARTS = (
     Step("head", "your head", FRONT, ("ear_width_m", "head_w", "head_top"),
          "Put {camera} level with your face, so it sees your whole head and your shoulders. Look straight at it, "
          "arms down, and hold still.", _HEAD),
-    Step("shoulders", "your neck, shoulders and chest", FRONT, ("neck_w", "shoulder_width_m", "chest_w"),
-         "Lower {camera} to the level of your chest, keeping it level, so it sees you from your head down to your "
-         "hips. Arms a little away from your sides.", ("left_ear", "right_ear") + _HIPS),
+    Step("shoulders", "your neck and shoulders", FRONT, ("neck_w", "shoulder_width_m"),
+         "Keep {camera} where it is, so it sees you from your ears down to your shoulders, with your arms a little "
+         "away from your sides.", ("left_ear", "right_ear")),
     Step("arms", "your arms", FRONT, ("upper_arm_m", "forearm_m"),
          "Keep {camera} there. Hold both arms straight out to the sides, fingers straight. It needs to see both "
          "hands, so step back if it can't.", _ARMS, ("hand_m", "span"), True),
-    Step("torso", "your torso, waist and hips", FRONT,
-         ("torso_m", "torso_v", "hips_span", "waist_w", "hips_w", "hip_width_m"),
-         "Arms down again, a little away from your sides. Lower {camera} to your waist, keeping it level, so it sees "
-         "you from your shoulders to below your hips.", _HIPS),
+    Step("torso", "your chest, waist and hips", FRONT,
+         ("torso_m", "torso_v", "hips_span", "chest_w", "waist_w", "hips_w", "hip_width_m"),
+         "Arms down again, a little away from your sides. Now lower {camera} to the level of your chest, keeping it "
+         "level, so it sees you from your shoulders to below your hips.", _HIPS),
     Step("legs", "your legs", FRONT, ("thigh_m", "shin_m", "thigh_w", "calf_w", "leg_v"),
          "Now lower {camera} to about knee height, keeping it level, not tilted. It needs to see you from your hips "
          "down to the soles of your feet. Stand with your feet a little apart.", _KNEES + _FEET, ("foot_m",),
@@ -438,7 +439,7 @@ class BodyScan:
 
     def _advise(self, text, now):
         said, when = self._said
-        if text != said and now - when >= SCAN_SAY_S or now - when >= 2 * SCAN_SAY_S:
+        if text != said and now - when >= SCAN_SAY_S or now - when >= SCAN_REPEAT_S:
             self._said = (text, now)
             self._pending.append(text)
 

@@ -83,8 +83,8 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   time, from the head down; Ruby does not move on until the camera faced has steady readings for
   every size of the step (SCAN_READINGS readings within SCAN_SPREAD), then says what she got, in
   centimetres, and what comes next. He has two cameras and neither sees him from head to feet at
-  once, so the scan starts at the head and he moves the camera down, keeping it level: head; neck,
-  shoulders and chest; arms with the arm span; torso, waist and hips; legs, to the soles; then side
+  once, so the scan starts at the head and he moves the camera down, keeping it level: head; neck
+  and shoulders; arms with the arm span; chest, waist and hips; legs, to the soles; then side
   on, from the legs back up, the depths, so head, neck, chest, waist, hips and thigh also get a
   circumference (an ellipse around width and depth). Each picture measures in a unit it shows
   itself (shoulder spans, hip spans, torso or thigh lengths), and the pictures holding two units
@@ -97,7 +97,8 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   through it all facing the Mac's camera, then again facing the Kreo. Each camera counts a reading
   only while it has the name; within the scan a camera keeps it while being moved, if a shoulder or
   hip is back in view within SCAN_GAP_S and no other face was named there. Only "stop the scan"
-  ends it early, keeping what was measured. Every size goes into the Keychain profile as
+  ends it early, keeping what was measured. Each step needs only what the camera sees from where
+  it is, and the same advice is repeated only after SCAN_REPEAT_S. Every size goes into the Keychain profile as
   `<size>_cm` (the one record the 3D model, the lab and the medical layer read) and into the
   person's note in the `Family` tree, between `%% body-scan` markers, replacing the last scan. A
   person not in the tree gets no new note. The settings in `config.py` are first values.

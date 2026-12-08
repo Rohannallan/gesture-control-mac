@@ -510,6 +510,9 @@ SCAN_ARM_DEG = 150.0
 SCAN_STILL = 0.05
 SCAN_SPREAD = 0.15
 SCAN_SAY_S = 5.0
+# The same advice is said again only after SCAN_REPEAT_S (owner, 8 December 2026: "it just keeps
+# repeating itself again and again"); different advice may follow after SCAN_SAY_S.
+SCAN_REPEAT_S = 30.0
 # Within the scan, a camera keeps the person's name while it is moved, if a body (a shoulder or a
 # hip) is back in view within SCAN_GAP_S and no other face was named there (owner, 8 December 2026:
 # two cameras, moved down from the head). Longer than CONTINUITY_GAP_S, for the scan only.

@@ -1072,5 +1072,21 @@ class DialogueModel(unittest.TestCase):
         opened.assert_called_once()
 
 
+
+class StopTalking(unittest.TestCase):
+    """Owner, 8 December 2026: she can be interrupted by voice, not only by Return."""
+
+    def test_said_over_her_voice_it_stops_her_and_nothing_else(self):
+        from gesture_control.ruby import exit_command, hush_command
+        for text in ("Ruby, stop", "Ruby, wait", "Ruby, be quiet", "stop talking", "okay Ruby, hold on"):
+            self.assertTrue(hush_command(text), text)
+            self.assertIsNone(exit_command(text), text)  # gesture control keeps running
+
+    def test_ordinary_words_do_not_stop_her(self):
+        from gesture_control.ruby import hush_command
+        for text in ("stop", "wait", "Ruby, what is that", "stop gesture control", '"Ruby, stop" she said'):
+            self.assertFalse(hush_command(text), text)
+
+
 if __name__ == "__main__":
     unittest.main()

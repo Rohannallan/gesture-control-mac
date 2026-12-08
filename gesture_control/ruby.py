@@ -609,6 +609,23 @@ def echoes_playback(text, spoken):
     )
 
 
+# Said over her voice, these stop her talking and nothing else (owner, 8 December 2026: "why can't I
+# interrupt Ruby without pressing enter"). With her name, so her own sentence is not taken for one;
+# "stop talking" and "be quiet" are clear enough without it.
+_HUSH_NAMED = {"stop", "wait", "quiet", "be quiet", "hold on", "enough", "that s enough", "pause", "shush",
+               "listen", "shut up", "stop talking", "one moment", "one second"}
+_HUSH_ANY = {"stop talking", "be quiet", "ruby stop", "ruby wait"}
+
+
+def hush_command(text):
+    """True when a sentence heard over her voice asks her to stop talking."""
+    if not text or _QUOTED.search(text):
+        return False
+    addressed, phrase = _request(text)
+    phrase = phrase.removesuffix(" ruby").removeprefix("ok ").removeprefix("okay ")
+    return (addressed and phrase in _HUSH_NAMED) or phrase in _HUSH_ANY
+
+
 def is_stop_phrase(result):
     """True when a finished sentence is a command to stop GestureLayer."""
     return exit_command(result.get("text") or "") is Command.STOP
@@ -1061,7 +1078,7 @@ class RubyListener:
             raise RubyUnavailable(self.error)
         print(f'Ruby is listening. Say "Ruby, {Command.START.value}". The camera is off.', flush=True)
         if sys.stdin.isatty():
-            print("Press Return in Ruby's Terminal to interrupt and speak.", flush=True)
+            print("To interrupt her, say \"Ruby, stop\" or \"Ruby, wait\", or press Return here.", flush=True)
         if announce:
             noted = datetime.now().astimezone()
             print(f"Ruby noted the time: {noted.strftime('%H:%M')}.", flush=True)
@@ -1530,6 +1547,9 @@ class RubyListener:
                         heard = exit_command(heard_text)
                         if heard is not None and not echoes_playback(heard_text, self._speaking):
                             self._queue_exit(heard)
+                        elif hush_command(heard_text) and not echoes_playback(heard_text, self._speaking):
+                            print(f"Heard: {heard_text} (she stops talking)", flush=True)
+                            self.interrupt()
                     continue
                 if not accept_waveform(ear, data):
                     continue
