@@ -104,3 +104,6 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   person not in the tree gets no new note. The settings in `config.py` are first values.
 - Not yet: forgetting a body scan by itself (forgetting the face forgets it), authority checks
   (I5), combining the three signals (I4).
+
+  Replaced by docs/identity/MEASURE_PLAN.md (8 December 2026): whole body in each picture, front
+  and side at once, checked against a tape measure.

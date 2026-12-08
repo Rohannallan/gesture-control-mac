@@ -1,0 +1,120 @@
+# Measuring the body: one method from the best practices (owner, 8 December 2026)
+
+The first scan (I2, `body_scan.py`) measured each part close up and added the height up across
+three pictures. On 8 December its two cameras disagreed on his height by 11%, a thigh came out
+48 cm wide, a foot 10 cm long. The research the owner asked for (summarised at the end) shows what
+accurate systems do instead. This plan combines those practices for two cameras on one Mac.
+
+## What the accurate systems have in common
+
+1. **The whole body in each picture,** from 2-3 m, so the height sets the scale inside that one
+   picture. No chain across pictures.
+2. **A front view and a side view.** Widths come from the front, depths from the side.
+3. **A set pose and tight clothes.** Arms away from the body, feet apart, so no outline merges with
+   another; loose clothes inflate every width.
+4. **A 3D body model fitted to the outlines.** Circumferences are read off the fitted body, not
+   guessed from one width and one depth.
+5. **Checked against a tape measure** on real people before anyone trusts the numbers.
+
+## The combined method
+
+### M1. Two cameras, two views, one moment
+
+His cameras are already placed for it: the Mac's camera in front, the Kreo at his side. Both
+take their picture at the same moment, so he never turns and nothing moves between the views.
+
+- **The Kreo turned on its side** (portrait), 1.5-2 m away at waist height: a tall picture holds
+  him head to toe much closer than a wide one. The scan turns its frames upright in software;
+  the cursor never uses a turned camera.
+- **The Mac's camera,** in front: he steps back until Ruby sees his head and his feet. If the room
+  is too small for that, the front view comes from the Kreo instead and he turns once.
+- Ruby guides him into place: "Step back. I can see you from your head to your knees."
+
+### M2. The scale inside each picture
+
+- His told height, 178 cm, against the top of his head and his soles **in the same picture**.
+  Each camera sets its own scale; the two must agree on every shared length (shoulder width,
+  leg length) within 2%, or Ruby asks him to level that camera and takes it again.
+- The printed marker (`scale.py`) stays as a check for someone whose height is not known.
+- A camera that is tilted is caught by his own body: a standing person's vertical line through
+  head and ankles should be upright in the picture.
+
+### M3. A set pose, said and checked
+
+- **Front:** A-pose, arms about 30 degrees from the body, feet hip-width apart, looking ahead.
+- **Side:** arms out in front at shoulder height, so no hand covers the waist, hips or thighs.
+- Ruby checks the pose from the joints before counting a reading, as the arm step does now.
+- He is asked for close-fitting clothes; what he wore is noted with the scan.
+
+### M4. Many frames, still ones
+
+- Readings only while he is still; the middle of at least 30 frames; the spread kept with each
+  size. Unchanged from the first scan.
+
+### M5. Two kinds of size
+
+- **Read off the picture (now):** height, shoulder and hip widths, arm span, arm and leg lengths,
+  hand and foot lengths, widths and depths at anatomical lines (the chest line at the armpits,
+  the waist at its narrowest, the hips at their widest), each found on the outline itself rather
+  than at a fixed fraction of the torso.
+- **From a fitted 3D body (later, M8):** circumferences. Until then they are the ellipse estimate,
+  marked as estimates.
+
+### M6. The tape measure, once
+
+Ruby asks for a tape measurement of each size once, said aloud ("waist 86 centimetres") and kept
+with his profile. Every scan is then compared with it, size by size. A camera size is trusted
+only where it lands within its target:
+
+| Size | Target |
+| --- | --- |
+| Height, lengths | 1% |
+| Widths, depths | 1 cm |
+| Waist, hips, chest | 2 cm (the ISO 20685 range for scanners is 0.3-2.2 cm) |
+
+A size outside its target is saved as "doubtful", not as a measurement, and never used by the
+medical layer. This is the AGENTS.md evidence rule applied to the body.
+
+### M7. Sense checks before saving
+
+- Human ranges: no thigh wider than the hips, no foot under 20 cm for an adult, arm span within
+  5% of the height, and so on. A size outside them is doubtful.
+- Two scans on the same day must agree with each other: the repeat error is reported, so a change
+  later is only called a change when it is bigger than that.
+
+### M8. A 3D body fitted to the two outlines (later)
+
+The step that brings photo systems to 2-3 cm. A statistical body model is fitted on the Mac to
+the front and side outlines and the height; circumferences are measured around the fitted body.
+Pictures never leave the Mac. The common model (SMPL) is free for personal use only, so this
+needs the owner's decision on licence before it is built.
+
+## Owner's decisions (8 December 2026)
+
+- The Kreo is turned on its side and placed 1.5-2 m away at his side, at waist height, for a scan.
+- He takes one set of tape measurements and tells them to Ruby.
+- SMPL is acceptable for personal use (S5), built only if S3 shows it is needed.
+
+## Phases
+
+1. **S1** Framing for the full body on each camera, the turned Kreo, the in-picture scale and the
+   two-camera agreement check. Replaces the chain. (M1, M2)
+2. **S2** The set poses and the anatomical lines. (M3, M5)
+3. **S3** The tape measure by voice, the comparison, doubtful sizes, sense checks. (M6, M7)
+4. **S4** Repeat scans and change over time.
+5. **S5** The fitted 3D body, if S3 shows the ellipse misses its target. (M8)
+
+Each phase is kept only if its scans, compared with the tape, beat the phase before.
+
+## The research behind it (8 December 2026)
+
+- Two-photo apps (3DLOOK, Bodygram) fit a body model to front and side outlines with the height;
+  3DLOOK reports 1.5-2 cm, not independently validated. A published front-and-side method
+  averages about 2.8-2.9 cm.
+- Phone scans that build a 3D body (Prism, PolyCam): waist and hips comparable to an expert with
+  a tape; circumferences within 1.5% of a commercial scanner.
+- Depth cameras (Kinect): waist off by 2-7 cm in studies. Laser scanners agree with the tape;
+  ISO 20685 allows 0.3-2.2 cm, which most scanners meet only with repeated scans.
+- Single-camera pose pipelines like ours: 1-5% on the waist in small studies; loose clothes inflate
+  it; joint angles are more reliable than sizes.
+- A trained person with a tape is off by 1-3 cm.
