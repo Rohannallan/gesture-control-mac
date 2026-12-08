@@ -57,6 +57,8 @@ from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe 
 from gesture_control.body_check import TAPED
 from gesture_control.body_scan import SAID, BodyScan, closing_words, kept, note_block
 from gesture_control.family import write_body_scan
+from gesture_control.scan_pictures import ScanPictures
+from gesture_control.scan_pictures import clear as clear_scan_pictures
 from gesture_control.derive import body_signals, side_line
 from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
@@ -727,6 +729,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     scan = None  # the guided body scan while it runs (body_scan.py)
     scan_started = False  # the scan started the second camera
     scan_said = []  # what the scan's saving thread has for Ruby to say
+    scan_pictures = None  # the scan's pictures, kept until it is saved (scan_pictures.py)
+    clear_scan_pictures()  # any left by a scan that ended without its clean-up
     asked_what = None  # (request, command, when, the look before) while "what am I holding" waits for a fresh look
     # (request, WHO or SEE, [(camera, its look, offered frames by step)]) while "who do you see
     # through the webcam" waits: one look per camera, each with its own tracker.
@@ -1371,7 +1375,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     def start_scan(name):
         """"Do a body scan": the person, by face, on the camera that sees the whole body. (outcome, what Ruby
         says)."""
-        nonlocal scan, scan_started
+        nonlocal scan, scan_started, scan_pictures
         if body_tracker is None or face_identity is None:
             return "blocked", "I can't do a body scan: the body and face models aren't installed. See README.md (Setup)."
         if scan is not None:
@@ -1396,8 +1400,9 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         if camera != camera_choice and (watcher is None or watcher.choice != camera):
             return "blocked", f"I can't open {spoken(camera)} for the scan right now."
         scan_started = started
+        scan_pictures = ScanPictures()
         scan = BodyScan(name, camera, {choice: spoken(choice) for choice in there}, to_seconds(last_ns or 0),
-                        profiles.told_height(name) if profiles is not None else None)
+                        profiles.told_height(name) if profiles is not None else None, scan_pictures)
         text = " ".join(scan.tick(to_seconds(last_ns or 0)))
         if camera == DEFAULT_CAMERA:
             text += f" Only {spoken(camera)} is connected, so it has to be low enough to see your feet."
@@ -1486,20 +1491,26 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
 
     def end_scan():
         """Put the camera set-up back, keep the scan (Keychain and the Family note, off the camera
-        loop), and have Ruby say what was measured."""
-        nonlocal scan
+        loop), delete its pictures once the profile the measured figure is drawn from is saved, and have
+        Ruby say what was measured."""
+        nonlocal scan, scan_pictures
         done, scan = scan, None
+        pictures, scan_pictures = scan_pictures, None
         if watcher is not None:
             watcher.turn = None
         if scan_started:
             stop_watching()
         result = done.result
-        names = {choice: spoken(choice) for choice, _ in result.readings}
+        names = {result.camera: spoken(result.camera)}
         tapes = profiles.tapes(result.name) if profiles is not None else {}
         summary, (sizes, doubtful) = result.summary(), kept(result, tapes)
 
         def keep():
             where = []
+            if not result.finished:  # a size measured once is never kept, nor allowed to replace the last scan
+                pictures.delete()
+                scan_said.append(closing_words(result, ""))
+                return
             if (summary or sizes) and profiles is not None:
                 try:
                     profiles.add_scan(result.name, summary, sizes, doubtful)
@@ -1515,6 +1526,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                     note = None
                 where.append(f"put it in {result.name}'s note in the Family tree" if note is not None
                              else f"didn't find {result.name} in the Family tree, so there's no note")
+            pictures.delete()
             scan_said.append(closing_words(result, ("I've " + " and ".join(where) + ".") if where else "", tapes))
 
         threading.Thread(target=keep, name="body-scan-save", daemon=True).start()

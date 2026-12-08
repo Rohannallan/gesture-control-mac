@@ -123,7 +123,8 @@ comparison decides whether they are kept.
 - `watch_camera.py` and `app.py`: a watching camera that shows no upright body for SCAN_TURN_S is
   tried turned a quarter each way, and set back when the scan ends.
 - `body_scan.py`: the Kreo alone, the front then the side; the marker first for someone whose
-  height is not known. The two views must agree within SCAN_AGREE, or the side is taken again.
+  height is not known. (Replaced 8 December by docs/identity/SCAN_SOP.md: each size its own job, two
+  passes, and the views no longer compared, docs/experiments/2026-12-08-scan-view-agreement.md.)
   "Ruby, stop" or "Ruby, wait" keeps her advice back for SCAN_HUSH_S while it goes on measuring,
   and new advice waits at least SCAN_SAY_S (10 s).
 - `body_check.py`, `identity_ask.told_tape`, `body_profile.tell_tape`: the tape by voice, adult

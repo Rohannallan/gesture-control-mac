@@ -504,16 +504,21 @@ OBSIDIAN_NOTES = 3
 # someone attaches that person, cut here so the whole tree is not pasted in.
 FAMILY_CONTEXT_CHARS = 1500
 
-# The guided body scan (body_scan.py; docs/identity/MEASURE_PLAN.md; owner, 7 and 8 December
-# 2026). First settings, to be set from scans checked against his tape measure: readings a view
-# needs, how sure a joint must be to count as seen, how still the shoulders must be (fraction of
-# the frame a second), how far apart the newest readings may spread (10th to 90th percentile, as a
-# fraction of their middle) to count as steady, and how often Ruby repeats. No time limit: only
-# "stop the scan" ends it early.
+# The body scan (body_scan.py; docs/identity/SCAN_SOP.md; owner, 7 and 8 December 2026). First
+# settings, to be set from scans checked against his tape measure: the readings a size needs, how
+# sure a joint must be to count as seen, and how still the shoulders must be (fraction of the frame
+# a second). A size is settled when its newest SCAN_READINGS readings lie within SCAN_SETTLE of
+# their middle, or within SCAN_SETTLE_CM for small sizes (10th to 90th percentile). A size that has
+# not settled SCAN_STUCK_S after the rest of its station did is given up, with its reason, so one
+# size cannot hold the scan for ever. A problem is said only after it has held SCAN_PROBLEM_S, so a
+# flicker does not become an instruction.
 SCAN_READINGS = 30
 SCAN_VISIBLE = 0.5
 SCAN_STILL = 0.05
-SCAN_SPREAD = 0.15
+SCAN_SETTLE = 0.02
+SCAN_SETTLE_CM = 1.0
+SCAN_STUCK_S = 45.0
+SCAN_PROBLEM_S = 1.0
 SCAN_SAY_S = 10.0
 # The same advice is said again only after SCAN_REPEAT_S (owner, 8 December 2026: "it just keeps
 # repeating itself again and again"); different advice may follow after SCAN_SAY_S, raised from 5 s
@@ -531,18 +536,34 @@ SCAN_GAP_S = 20.0
 MARKER_SIDE_CM = 15.0
 MARKER_FLAT = 0.9
 # The pose (body_measure.py): the A-pose's arms between SCAN_ARMS_DEG from straight down, the
-# ankles at least SCAN_FEET_APART hip-joint spans apart, and the body's upright line (shoulders
-# over ankles) leaning at most SCAN_TILT of its height, or the camera is tilted.
+# ankles at least SCAN_FEET_APART hip-joint spans apart, an elbow or knee bent at most
+# SCAN_BENT_DEG for its lengths, and the waist's and hips' rows at least SCAN_CLEAR clear of the
+# arms. A body more than SCAN_UPRIGHT_DEG from upright is a picture on its side, never measured
+# (8 December 2026: about 1,000 such frames passed as a side view).
 SCAN_ARMS_DEG = (15.0, 60.0)
 SCAN_FEET_APART = 0.7
-SCAN_TILT = 0.05
+SCAN_BENT_DEG = 20.0
+SCAN_CLEAR = 0.9
+SCAN_UPRIGHT_DEG = 30.0
+# The scale: head and soles at least SCAN_MARGIN of the picture's height inside its edges (8 December
+# 2026: about 3,000 frames flickered at the edge). A picture without them uses the scale of a whole
+# one from at most SCAN_HOLD_S before, while the torso's length in pixels is within SCAN_HOLD of it.
+SCAN_MARGIN = 0.05
+SCAN_HOLD = 0.015
+SCAN_HOLD_S = 2.0
 # Lines found on the body: the chest SCAN_CHEST_BELOW_CM below the armpits, the thigh
 # SCAN_THIGH_BELOW_CM below the crotch.
 SCAN_CHEST_BELOW_CM = 4.0
 SCAN_THIGH_BELOW_CM = 3.0
-# The front and side views must agree on the shoulders' and hip joints' heights above the soles within
-# SCAN_AGREE of them, or he or the camera moved between them, and the side view is taken again.
-SCAN_AGREE = 0.02
+# Two passes (owner, 8 December 2026: "always two passes"), with a step out of view of at least
+# SCAN_AWAY_S between them. A size is kept only if the passes agree: lengths within SCAN_PASS of
+# each other, widths and depths within SCAN_PASS_CM, circumferences within SCAN_PASS_ROUND_CM. Left
+# and right lengths within SCAN_SIDES_AGREE of each other.
+SCAN_AWAY_S = 1.0
+SCAN_PASS = 0.01
+SCAN_PASS_CM = 1.0
+SCAN_PASS_ROUND_CM = 2.0
+SCAN_SIDES_AGREE = 0.05
 # A watching camera that has shown no upright body for SCAN_TURN_S during a scan is tried turned a
 # quarter each way: the owner turns the Kreo on its side for the scan.
 SCAN_TURN_S = 3.0

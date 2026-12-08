@@ -65,7 +65,9 @@ not.
 ## 4. The stations
 
 Each station has an instruction, entry conditions, what it measures, and an exit rule. A station
-never ends on a time limit; it ends when its exit rule holds, or the person presses R or Esc.
+ends when its exit rule holds, or the person skips (R redoes it, Esc stops the scan). So that one
+size cannot hold the scan for ever, a size that has not settled SCAN_STUCK_S (45 s) after the last
+one did is given up, with the reason it was refused most, and is reported as not measured.
 
 **S1. Scale (A-pose, facing the Kreo).** Head to soles in view with the margin. The told height
 over the outline's height gives centimetres per pixel at the marks. Exit: 30 still frames whose
@@ -77,10 +79,11 @@ S1. Once his own iris size is known, the two scales must agree within 2% or S1 i
 holds while the shoulders' pixel span stays within 1% of S1's: he has not moved nearer or further.
 Exit: every front size accepted or refused.
 
-**S3. Side (left side to the Kreo, same marks, same pose).** Depths at the heights the front found.
-The shoulders' height above the soles must match the front within 2%. (The hips are not compared:
-the pose model puts the hip joint 4.5% higher side on, measured 8 December 2026.) Exit: every side
-size accepted or refused.
+**S3. Side (left side to the Kreo, same place, same pose).** Depths at the heights the front found,
+and the head's and neck's depths. The views are not compared to accept or refuse anything: the pose
+model puts the hip joints 4.5% and the shoulders up to 3.2% higher side on, and each picture has its
+own scale, so the comparison protects no size (docs/experiments/2026-12-08-scan-view-agreement.md).
+The shoulder gap is written in the note as information. Exit: every side size settled or given up.
 
 **S4. Close-ups (optional, only for sizes still not accepted).** He stands nearer the camera so
 the part fills the picture, his face still in view. Each close-up is scaled by his irises (§4a),
@@ -124,7 +127,7 @@ Each size has its own entry rule, the parts of the body it needs and nothing els
 | Chest, waist, hip widths | Torso outline clear of the arms | An arm touches the torso at that line |
 | Thigh, calf widths | Each leg its own stretch of outline | Legs touch |
 | Depths | Side outline at the front's line height | Arm in front of the body at that height |
-| Foot | Heel and toe from the side | Foot not flat |
+| Foot | Side outline 0.5-2 cm above the soles | Feet cut off |
 
 A size collects its own readings. It is **settled** when its newest 30 readings lie within 2% of
 their middle (1 cm for widths under 50 cm). A head cut off does not stop the waist; legs together
@@ -155,9 +158,9 @@ From the scans of 8 December 2026 (recordings/gesture-20261208-205915-261202, re
 | ------- | ------------------ | ------------ |
 | Head or feet at the edge, flickering | Margin rule C9 | "Step back half a step" until clearly inside |
 | Picture still on its side | Body axis more than 30 degrees off vertical | Turned; never measured sideways (about 1,000 sideways frames passed as a "side view" on 8 Dec) |
-| Hip joint placed differently side on | Measured: 4.5% between views | Hips not used to compare the views |
+| Joints placed differently side on | Measured: hips 4.5%, shoulders up to 3.2% between views | The views are not compared (§4, S3) |
 | Loose clothing (waist width equal to chest) | Proportion check 3, and the tape | Doubtful, and C10 asked again next time |
-| Foot from the heel and toe points (19 cm) | Range check 2 | Doubtful; foot from the side outline instead |
+| Foot from the heel and toe points (19 cm) | Range check 2 | Foot from the side outline instead. On the Kreo it read 21-23 cm frame to frame, never within 1 cm: not measured rather than guessed |
 | Hair in the head depth (26 cm) | Range check 2 | Doubtful; hair flat (C10) |
 | A second person walks in | C7, every frame | Station pauses, says why, resumes |
 | He moves between stations | Shoulder pixel span against S1 | Back to S1 |
@@ -196,6 +199,12 @@ Before the scan's sizes are used by anything else:
 
 1. **P1 Engine.** Stations, per-size jobs, the acceptance chain, two passes, records, replay. Ruby
    and the screen are left out; tested on the 8 December recordings and the drawn body.
+   **Built 8 December 2026** (body_measure.py, body_check.py, body_scan.py, scan_pictures.py). Until
+   P2 and P3 the review (S6) is automatic: a finished scan is saved, a stopped one saves nothing and
+   leaves the last scan as it was. Not yet: the iris (S1b, S4), the set-up checklist's camera-level,
+   light and one-person items (C5-C7), and the per-frame station record (replay recomputes it).
+   Replaying the 8 December scan: the front finished 16 s after he stood in place (it never did
+   before), the side 74 s later; the foot was given up as unsteady.
 2. **P2 Screen and photos.** `--body-scan NAME`: the full-screen guide, checklist, bars, keys,
    tones; `--photos FOLDER` for phone photos.
 3. **P3 Ruby.** The same engine started by voice, its lines read aloud, "save the scan".

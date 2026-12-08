@@ -85,8 +85,9 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   when it stands on its side), from the front and then side on, in one A-pose; the Mac's camera
   on the desk cannot see his feet and only checks his face. His told height sets the scale inside
   each picture. Widths are read at lines found on the outline (below the armpits, the narrowest waist, the widest hips, below the
-  crotch, the widest calf), depths at the same heights from the side. The two views must agree on
-  the shoulder and hip joints' heights within SCAN_AGREE. Every size is checked against adult
+  crotch, the widest calf), depths at the same heights from the side. Since 8 December the scan
+  follows docs/identity/SCAN_SOP.md: each size its own job, two passes, the views not compared
+  (docs/experiments/2026-12-08-scan-view-agreement.md). Every size is checked against adult
   ranges and against his tape measure ("my waist is 86 centimetres"); a doubtful one is kept apart
   and never read as a measurement. No time limit; Ruby moves on only with steady readings, and
   only "stop the scan" ends it early. Each camera counts a reading only while it has the name (its
