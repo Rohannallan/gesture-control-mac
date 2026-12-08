@@ -510,6 +510,10 @@ SCAN_ARM_DEG = 150.0
 SCAN_STILL = 0.05
 SCAN_SPREAD = 0.15
 SCAN_SAY_S = 5.0
+# Within the scan, a camera keeps the person's name while it is moved, if a body (a shoulder or a
+# hip) is back in view within SCAN_GAP_S and no other face was named there (owner, 8 December 2026:
+# two cameras, moved down from the head). Longer than CONTINUITY_GAP_S, for the scan only.
+SCAN_GAP_S = 20.0
 # The scale (owner, 8 December 2026): the height the person told Ruby, or, for someone whose height
 # is not known, a printed ArUco marker (scale.py; 4x4, id 0) whose black square is MARKER_SIDE_CM,
 # held flat at their side. It counts only when its sides agree to MARKER_FLAT (shortest over
