@@ -470,25 +470,34 @@ def wake_look(camera=DEFAULT_CAMERA, owner=""):
 
 
 def first_look(preferred, owner=""):
-    """The wake look: through `preferred`, or, when it is not connected or will not open, through
-    another camera that is, saying so (a missing camera is said, never silently replaced).
-    (who is at the Mac or None, what Ruby says or None)."""
+    """The wake look, through every connected camera at once (owner, 8 December 2026: "why are both
+    the cameras not working at the same time to identify me?"). Each camera checks faces in its own
+    pictures, and no camera names anyone from another's: the answer is the first camera, `preferred`
+    first, whose own check named someone, and otherwise what `preferred` saw. A camera that is
+    missing or will not open is said, never silently replaced. (who is at the Mac or None, what Ruby
+    says or None)."""
     said = []
-    for camera in (preferred, *(choice for choice in CAMERAS if choice != preferred)):
-        if camera not in present():
-            if camera == preferred:
-                said.append(f"{spoken(camera)[0].upper()}{spoken(camera)[1:]} isn't connected, sir.")
-            continue
-        person, warning = wake_look(camera, owner)
-        if person is None and warning is None:  # no face models: no camera would help
-            break
-        if person is not None and camera != preferred:
-            said.append(f"I looked through {spoken(camera)} instead.")
-        if warning:
+    if preferred not in present():
+        said.append(f"{spoken(preferred)[0].upper()}{spoken(preferred)[1:]} isn't connected, sir.")
+    cameras = [camera for camera in (preferred, *CAMERAS) if camera in present()]
+    cameras = list(dict.fromkeys(cameras))
+    looks = {}
+    threads = [threading.Thread(target=lambda camera=camera: looks.__setitem__(camera, wake_look(camera, owner)),
+                                name=f"wake-look-{camera}", daemon=True) for camera in cameras]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    seen = [(camera, *looks[camera]) for camera in cameras if looks.get(camera, (None, None))[0] is not None]
+    named = next((entry for entry in seen if entry[1].state == "named"), None)
+    chosen = named or (seen[0] if seen else None)
+    for camera in cameras:
+        person, warning = looks.get(camera, (None, None))
+        if warning and (person is None or named is None):  # a camera that failed; or nobody named anywhere
             said.append(warning)
-        if person is not None:
-            return person, " ".join(said) or None
-    return None, " ".join(said) or None
+    if chosen is not None and chosen[0] != preferred and looks.get(preferred, (None, None))[0] is None:
+        said.append(f"I looked through {spoken(chosen[0])} instead.")
+    return (chosen[1] if chosen else None), " ".join(said) or None
 
 
 def idle_look(camera, owner=""):
@@ -511,9 +520,8 @@ def run_ruby(args, base_name):
             if args.camera or args.both_cameras is not None:
                 remember(args.camera or remembered(), both=args.both_cameras)
             owner = load_contacts(CONTACTS_PATH)[0]
-            # In combined mode the watching camera checks faces, so she looks through it.
-            looking = other(remembered()) if remembered_both() else remembered()
-            person, warning = first_look(looking, owner) if announce else (None, None)
+            # She looks through every camera at once; the one with gesture control is asked first.
+            person, warning = first_look(remembered(), owner) if announce else (None, None)
             if warning:
                 ruby.speak(warning)
             while True:

@@ -140,10 +140,12 @@ class OnItsOwnThread(unittest.TestCase):
 
 
 class WakeLook(unittest.TestCase):
-    """At wake-up she looks through whatever camera she can, and says which (7 December 2026)."""
+    """At wake-up she looks through every connected camera at once, each checking faces itself, and
+    says which camera was missing or would not open (7 and 8 December 2026)."""
 
-    def _first(self, connected, opens=("mac", "kreo"), models=True):
+    def _first(self, connected, sees=None, opens=("mac", "kreo"), models=True, preferred="mac"):
         looked = []
+        sees = sees or {"mac": Person("person-1", "named", "Rohan"), "kreo": Person("person-1", "named", "Rohan")}
 
         def wake_look(camera, owner):
             looked.append(camera)
@@ -151,34 +153,45 @@ class WakeLook(unittest.TestCase):
                 return None, None
             if camera not in opens:
                 return None, f"I couldn't look through {camera}, sir."
-            return Person("person-1", "named", "Rohan"), None
+            return sees[camera], None
 
         with mock.patch.object(app, "present", lambda: set(connected)), \
                 mock.patch.object(app, "wake_look", wake_look):
-            return app.first_look("kreo", "Rohan"), looked
+            return app.first_look(preferred, "Rohan"), sorted(looked)
 
-    def test_the_chosen_camera_when_it_is_there(self):
+    def test_both_cameras_look_at_once(self):
         (person, words), looked = self._first({"mac", "kreo"})
-        self.assertEqual((person.name, words, looked), ("Rohan", None, ["kreo"]))
+        self.assertEqual((person.name, words, looked), ("Rohan", None, ["kreo", "mac"]))
+
+    def test_the_camera_that_sees_his_face_names_him(self):
+        # The Kreo, to his side, sees no face; the Mac's camera, in front, names him.
+        sees = {"mac": Person("person-1", "named", "Rohan"), "kreo": Person("person-1", "body_only")}
+        (person, words), _ = self._first({"mac", "kreo"}, sees, preferred="kreo")
+        self.assertEqual((person.state, person.name, words), ("named", "Rohan", None))
+
+    def test_nobody_named_is_what_the_chosen_camera_saw(self):
+        sees = {"mac": Person("person-1", "unknown"), "kreo": Person("person-1", "body_only")}
+        (person, _), _ = self._first({"mac", "kreo"}, sees, preferred="kreo")
+        self.assertEqual(person.state, "body_only")
 
     def test_another_camera_when_it_is_not_connected_and_she_says_so(self):
-        (person, words), looked = self._first({"mac"})
+        (person, words), looked = self._first({"mac"}, preferred="kreo")
         self.assertEqual(person.name, "Rohan")
         self.assertEqual(looked, ["mac"])
         self.assertEqual(words, "The Kreo webcam isn't connected, sir. I looked through the Mac's camera instead.")
 
     def test_another_camera_when_it_will_not_open(self):
-        (person, words), looked = self._first({"mac", "kreo"}, opens=("mac",))
+        (person, words), looked = self._first({"mac", "kreo"}, opens=("mac",), preferred="kreo")
         self.assertEqual((person.name, looked), ("Rohan", ["kreo", "mac"]))
         self.assertEqual(words, "I couldn't look through kreo, sir. I looked through the Mac's camera instead.")
 
     def test_no_camera_at_all(self):
-        (person, words), looked = self._first(set())
+        (person, words), looked = self._first(set(), preferred="kreo")
         self.assertEqual((person, words, looked), (None, "The Kreo webcam isn't connected, sir.", []))
 
-    def test_without_face_models_no_other_camera_is_tried(self):
-        (person, words), looked = self._first({"mac", "kreo"}, models=False)
-        self.assertEqual((person, words, looked), (None, None, ["kreo"]))
+    def test_without_face_models_nobody_is_seen(self):
+        (person, words), _ = self._first({"mac", "kreo"}, models=False)
+        self.assertEqual((person, words), (None, None))
 
 
 class Idle(unittest.TestCase):

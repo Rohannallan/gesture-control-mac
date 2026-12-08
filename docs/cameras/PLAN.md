@@ -86,8 +86,10 @@ the Kreo gesture control"), and the other takes over watching.
   - "Ruby, look through the webcam: who's there?"
   - "what do you see from the Mac's camera?"
   - In `both`, "who do you see" checks both cameras.
-- **Wake look:** through the chosen camera; in `both`, through both at once, so a face turned away
-  from one is seen by the other.
+- **Wake look:** through every connected camera at once, in one mode or both (owner, 8 December
+  2026: the Kreo alone, to his side, saw no face and he was "not the owner"). Each camera checks
+  faces in its own pictures; the answer is the first camera, the chosen one first, whose own check
+  named someone. A face turned away from one is seen by the other.
 - **Identity across two cameras (rules unchanged):**
   - Each camera's check needs its own two agreeing looks.
   - A name confirmed by one camera stands, even if the other sees no face.
