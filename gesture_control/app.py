@@ -1313,7 +1313,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         scan = BodyScan(name, cameras, {choice: spoken(choice) for choice in cameras}, to_seconds(last_ns or 0))
         text = " ".join(scan.tick(to_seconds(last_ns or 0)))
         if not two:
-            text += f" Only {spoken(cameras[0])} is on, so I'll measure your front and one side with it."
+            text += f" Only {spoken(cameras[0])} is on, so I'll measure you from the front with it."
         return "applied", text
 
     def scan_frames(now, body, watched, control):

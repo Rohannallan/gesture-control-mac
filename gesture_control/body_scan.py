@@ -1,38 +1,42 @@
-"""The guided body scan (docs/identity/PLAN.md, I2; owner, 7 December 2026).
+"""The guided body scan (docs/identity/PLAN.md, I2; owner, 7 and 8 December 2026).
 
 Ruby starts it on request ("do a body scan", "scan Nani's body") and guides the person through
-it, with every camera that is on. The Mac's camera faces the person and the Kreo stands to a
-side. The cameras split the work by turns, and no camera names anyone from another camera's face:
+it one part at a time, from the head down: head, neck and shoulders, arms, torso and hips, legs.
+She does not move on from a part until the camera they face has steady readings for every
+measurement of it, and then says what she got ("I've got your head: ...") and what comes next.
+There is no time limit (owner, 8 December 2026): moving a camera may take several tries. Only
+"stop the scan" ends it early, keeping what was measured.
 
-  1. The person faces the first camera. It confirms their face and measures the front.
-  2. They turn to the second camera. It confirms their face and measures the front, while the
-     first camera, which keeps the name by following the body, measures the side.
-  3. They turn back to the first camera, and the second measures the other side.
-
-With one camera, step 2 turns their side to it. A reading counts only while that camera has
-the name: its face check named the person with the body beside the face, and the body has
-stayed in view since (continuity.py). Ruby says one thing at a time: step into view, look at
-the camera, step back, raise or lower a camera, arms out, hold still. A step that cannot finish
-in SCAN_STEP_S is left, and the end says what was measured and what was not.
+The Mac's camera faces the person and the Kreo stands to a side. The cameras take turns, and no
+camera names anyone from another camera's face: first the person faces the first camera and it
+goes through every part, then they turn to the second and it goes through them again. Meanwhile
+the camera at their side adds the lengths of the same part, which a side view does not spoil, but
+only once it has the name itself, and it never holds the scan up. A reading counts only while that
+camera has the name: its face check named the person with the body beside the face, and the body
+has stayed in view since (continuity.py). Ruby says one thing at a time: look at the camera, step
+back, raise or lower a camera, arms out, hold still.
 
 The sizes are the pose model's 3D estimates, as in body_profile.py: a description of a body,
 never a health result. One owner: the camera loop. Saving happens off it.
 """
 
+import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
 
 from gesture_control.body_profile import FIELDS, summarise, values
-from gesture_control.config import (SCAN_ARM_DEG, SCAN_READINGS, SCAN_SAY_S, SCAN_STEP_S, SCAN_STILL,
-                                    SCAN_TIMEOUT_S, SCAN_VISIBLE)
+from gesture_control.config import SCAN_ARM_DEG, SCAN_READINGS, SCAN_SAY_S, SCAN_SPREAD, SCAN_STILL, SCAN_VISIBLE
 from gesture_control.continuity import BodyContinuity, belongs
 
 FRONT, SIDE = "front", "side"
-_HEAD = ("nose", "left_ear", "right_ear")
+_SHOULDERS = ("left_shoulder", "right_shoulder")
+_HIPS = ("left_hip", "right_hip")
+_KNEES = ("left_knee", "right_knee")
 _FEET = ("left_ankle", "right_ankle")
-_MIDDLE = ("left_shoulder", "right_shoulder", "left_hip", "right_hip")
 _ARMS = ("left_wrist", "right_wrist", "left_elbow", "right_elbow")
-_EDGE = 0.02  # a point this close to the top or bottom of the picture may be cut off
+_EDGE = 0.02  # a point this close to the top of the picture may be cut off
+# Lengths a side view measures as well as a front one. Widths need the person facing the camera.
+_SIDE_FIELDS = {"torso_m", "upper_arm_m", "forearm_m", "thigh_m", "shin_m"}
 
 # How each measurement is said, and whether it is metres or the person's own shoulder-widths.
 SAID = {
@@ -43,11 +47,39 @@ SAID = {
 }
 
 
-@dataclass
-class _Step:
-    facing: str  # the camera the person faces
-    sides: tuple  # the cameras that see their side meanwhile
-    say: str  # what Ruby says as the step starts
+@dataclass(frozen=True)
+class Part:
+    key: str
+    said: str  # "your head"
+    fields: tuple  # the measurements it needs, all steady, before the scan moves on
+    points: tuple  # the joints it needs in view, besides both shoulders
+    say: str  # what Ruby says as it starts; {camera} is the camera faced
+    arms_out: bool = False
+
+
+PARTS = (
+    Part("head", "your head", ("ear_width_m", "head_width_widths", "head_top_widths"), ("nose", "left_ear", "right_ear"),
+         "Stand facing {camera}, so it sees your whole head and your shoulders. Look straight at it, arms down, "
+         "and hold still."),
+    Part("shoulders", "your neck and shoulders", ("neck_width_widths", "shoulder_width_m", "chest_width_widths"),
+         ("left_ear", "right_ear"),
+         "Keep facing {camera}, with your arms hanging a little away from your sides, so it sees your neck, shoulders "
+         "and chest."),
+    Part("arms", "your arms", ("upper_arm_m", "forearm_m"), _ARMS,
+         "Hold both arms straight out to the sides. {camera} needs to see both hands, so step back if it can't.", True),
+    Part("torso", "your torso and hips", ("torso_m", "hip_width_m"), _HIPS,
+         "Arms down again, a little away from your sides. {camera} needs to see you down to your hips."),
+    Part("legs", "your legs", ("thigh_m", "shin_m"), _HIPS + _KNEES + _FEET,
+         "Stand with your feet a little apart. {camera} needs to see you down to your feet."),
+)
+
+
+def _capital(text):
+    return text[:1].upper() + text[1:]
+
+
+def _instruction(part, camera):
+    return part.say.format(camera=camera).replace(f". {camera}", f". {_capital(camera)}")
 
 
 @dataclass
@@ -56,8 +88,8 @@ class ScanResult:
 
     name: str
     readings: dict  # (camera, view) -> {field: [values]}
-    finished: bool  # all steps done, or stopped early
-    missing: list = field(default_factory=list)  # (camera, view) that got no readings
+    finished: bool  # every part done on every camera, or stopped early
+    missing: list = field(default_factory=list)  # (camera, part key) not done
 
     def summary(self):
         """{field: [middle, low, high, count]} of every reading, from every camera."""
@@ -78,25 +110,19 @@ def _points(body):
             if joint.landmark is not None and (joint.landmark.visibility or 0.0) >= SCAN_VISIBLE}
 
 
-def framing(body, derived, front):
-    """What is wrong with how a camera sees the person, as a short key, or None when all is well.
-    `front`: they face this camera, so their arms should be out to the sides."""
+def framing(body, derived, part):
+    """What is wrong with how the camera faced sees `part`, as a short key, or None when all is well."""
     seen = _points(body)
-    if not seen or not all(name in seen for name in _MIDDLE[:2]):
+    if not seen or not all(name in seen for name in _SHOULDERS):
         return "absent"
-    head = all(name in seen for name in _HEAD[:1]) and seen["nose"].y > _EDGE
-    feet = any(name in seen and seen[name].y < 1 - _EDGE for name in _FEET)
-    if not head and not feet:
-        return "too close"
-    if not head:
-        return "head cut"
-    if not feet:
-        return "feet cut"
-    if not all(name in seen for name in _MIDDLE):
-        return "too close"
-    if front:
-        if not all(name in seen for name in _ARMS):
-            return "arms"
+    missing = {name for name in part.points if name not in seen}
+    if "nose" in part.points and "nose" in seen and seen["nose"].y <= _EDGE:
+        missing.add("nose")
+    for joints, key in ((("nose", "left_ear", "right_ear"), "head cut"), (_HIPS, "hips cut"), (_KNEES, "knees cut"),
+                        (_FEET, "feet cut"), (_ARMS, "arms")):
+        if missing & set(joints):
+            return key
+    if part.arms_out:
         elbows = (derived.left_elbow_deg, derived.right_elbow_deg) if derived is not None else (None, None)
         span = abs(seen["left_shoulder"].x - seen["right_shoulder"].x)
         middle = (seen["left_shoulder"].x + seen["right_shoulder"].x) / 2
@@ -110,16 +136,36 @@ def framing(body, derived, front):
 
 def advice(key, camera):
     """What Ruby says for a framing key, naming the camera as said aloud."""
+    named = _capital(camera)
     return {
-        "absent": f"Step into view of {camera}, so it can see all of you.",
-        "unnamed": f"Look at {camera} for a moment, so it can see your face.",
-        "too close": f"Step back from {camera} until it can see you from head to feet.",
-        "head cut": f"{camera[0].upper()}{camera[1:]} can't see your head. Raise it a little, or step back.",
-        "feet cut": f"{camera[0].upper()}{camera[1:]} can't see your feet. Lower it a little, or tilt it down, "
-                    "or step back.",
-        "arms": "Hold both arms straight out to the sides.",
+        "absent": f"Step into view of {camera}, so it can see your shoulders.",
+        "unnamed": f"Look at {camera} for a moment, so it can see your face. If it's tilted away from your face, "
+                   "tilt it back until it sees you, then move it again, keeping your shoulders in view.",
+        "head cut": f"{named} can't see your whole head. Raise it a little, or step back.",
+        "hips cut": f"{named} can't see your hips. Lower it a little, or tilt it down, or step back.",
+        "knees cut": f"{named} can't see your knees. Lower it a little, or tilt it down, or step back.",
+        "feet cut": f"{named} can't see your feet. Lower it a little, or tilt it down, or step back.",
+        "arms": "Hold both arms straight out to the sides, with both hands in view.",
         "moving": "Good. Now hold still for a moment.",
+        "square": f"Face {camera} straight on, and hold still.",
+        "unsettled": "Hold still a little longer. The readings are still changing.",
     }[key]
+
+
+def _steady(found):
+    """Whether the newest SCAN_READINGS values agree, within SCAN_SPREAD of their middle."""
+    if len(found) < SCAN_READINGS:
+        return False
+    newest = sorted(found[-SCAN_READINGS:])
+    middle = statistics.median(newest)
+    low, high = newest[int(0.1 * (len(newest) - 1))], newest[int(0.9 * (len(newest) - 1))]
+    return high - low <= SCAN_SPREAD * abs(middle)
+
+
+def _value(name, value):
+    if name.endswith("_m"):
+        return f"{SAID[name]} {value * 100:.0f} centimetres"
+    return f"{SAID[name]} {value:.2f} of your shoulder width"
 
 
 class BodyScan:
@@ -129,31 +175,26 @@ class BodyScan:
     def __init__(self, name, cameras, spoken, now):
         self.name = name
         self._spoken = spoken
-        self._started = now
-        first = cameras[0]
-        if len(cameras) > 1:
-            second = cameras[1]
-            self._steps = [
-                _Step(first, (), f"Let's scan your body, {name}. Stand facing {spoken[first]}, far enough back "
-                                 "that it sees you from head to feet, with your arms straight out to the sides."),
-                _Step(second, (first,), f"Now turn to face {spoken[second]}, arms still out."),
-                _Step(first, (second,), f"Now turn back to face {spoken[first]}."),
-            ]
-        else:
-            self._steps = [
-                _Step(first, (), f"Let's scan your body, {name}. Stand facing {spoken[first]}, far enough back "
-                                 "that it sees you from head to feet, with your arms straight out to the sides."),
-                _Step(None, (first,), f"Now turn so your side faces {spoken[first]}, arms down."),
-            ]
-        self._step = 0
-        self._step_started = now
+        self._cameras = list(cameras)
+        self._round = 0  # which camera the person faces: self._cameras[self._round]
+        self._part = 0
         self._named = {camera: False for camera in cameras}  # the camera has the name, by face and body
         self._chains = {camera: BodyContinuity() for camera in cameras}
         self._last = {camera: None for camera in cameras}  # the newest body reading counted per camera
         self.readings = {}
         self._said = (None, float("-inf"))
-        self._pending = [self._steps[0].say]
+        first = spoken[self._cameras[0]]
+        start = (f"Let's scan your body, {name}, one part at a time, starting from your head. I won't move on from a "
+                 "part until I have steady readings for it, so take as long as you need to move the cameras. "
+                 "Say stop the scan to end it early.")
+        if len(self._cameras) > 1:
+            start += f" First with {first}, then with {spoken[self._cameras[1]]}."
+        self._pending = [f"{start} {_instruction(PARTS[0], first)}"]
         self.result = None
+
+    @property
+    def facing(self):
+        return self._cameras[self._round]
 
     def see(self, camera, now, raw, derived_body, face_name):
         """One fresh reading from `camera`. `face_name`: whom its face check names now, or None."""
@@ -164,28 +205,40 @@ class BodyScan:
             self._named[camera] = True
         elif not holds:
             self._named[camera] = False
-        step = self._steps[self._step]
-        view = FRONT if camera == step.facing else SIDE if camera in step.sides else None
-        if view is None:
+        part = PARTS[self._part]
+        if camera != self.facing:
+            self._side(camera, raw, derived_body, part)
             return
-        problem = "unnamed" if not self._named[camera] else framing(raw.body, derived_body, view == FRONT)
-        if view == SIDE and problem in ("arms", "moving"):
-            problem = None  # from the side, arms and a little sway do not spoil the lengths
+        problem = "unnamed" if not self._named[camera] else framing(raw.body, derived_body, part)
+        found = values(derived_body) if derived_body is not None and problem is None else {}
+        if problem is None and not all(name in found for name in part.fields):
+            problem = "head cut" if "head_top_widths" in part.fields and "head_top_widths" not in found else "square"
         if problem is None and raw.body.source_timestamp_ns != self._last[camera]:
             self._last[camera] = raw.body.source_timestamp_ns
-            found = values(derived_body) if derived_body is not None else {}
-            kept = self.readings.setdefault((camera, view), {})
-            for name, value in found.items():
-                kept.setdefault(name, []).append(value)
-        if problem is not None and (view == FRONT or self._done((step.facing,), FRONT)):
+            kept = self.readings.setdefault((camera, FRONT), {})
+            for name in part.fields:
+                kept.setdefault(name, []).append(found[name])
+            if all(len(kept[name]) >= SCAN_READINGS for name in part.fields) and not self._done(part):
+                problem = "unsettled"
+        if problem is not None:
             self._advise(advice(problem, self._spoken[camera]), now)
 
-    def _count(self, camera, view):
-        seen = self.readings.get((camera, view), {})
-        return max((len(found) for found in seen.values()), default=0)
+    def _side(self, camera, raw, derived_body, part):
+        """The camera at their side adds the part's lengths once it has the name. It never holds the scan up."""
+        wanted = _SIDE_FIELDS.intersection(part.fields)
+        if not wanted or not self._named[camera] or derived_body is None:
+            return
+        if raw.body.source_timestamp_ns == self._last[camera]:
+            return
+        self._last[camera] = raw.body.source_timestamp_ns
+        found = values(derived_body)
+        kept = self.readings.setdefault((camera, SIDE), {})
+        for name in wanted & found.keys():
+            kept.setdefault(name, []).append(found[name])
 
-    def _done(self, cameras, view):
-        return all(camera is None or self._count(camera, view) >= SCAN_READINGS for camera in cameras)
+    def _done(self, part):
+        kept = self.readings.get((self.facing, FRONT), {})
+        return all(_steady(kept.get(name, [])) for name in part.fields)
 
     def _advise(self, text, now):
         said, when = self._said
@@ -193,21 +246,29 @@ class BodyScan:
             self._said = (text, now)
             self._pending.append(text)
 
+    def confirmation(self, part):
+        """"I've got your head: ..." with the middle of the steady readings it moved on with."""
+        kept = self.readings.get((self.facing, FRONT), {})
+        sizes = [_value(name, statistics.median(kept[name][-SCAN_READINGS:])) for name in part.fields]
+        return f"I've got {part.said}, on {self._spoken[self.facing]}: " + ", ".join(sizes) + "."
+
     def tick(self, now):
-        """Move on when a step is done or has run out of time. Returns what Ruby should say."""
-        if self.result is None:
-            step = self._steps[self._step]
-            done = self._done((step.facing,), FRONT) and self._done(step.sides, SIDE)
-            if now - self._started >= SCAN_TIMEOUT_S:
-                self.stop()
-            elif done or now - self._step_started >= SCAN_STEP_S:
-                if self._step + 1 < len(self._steps):
-                    self._step += 1
-                    self._step_started = now
-                    self._said = (None, float("-inf"))
-                    self._pending.append(("Got it. " if done else "Let's move on. ") + self._steps[self._step].say)
-                else:
-                    self._finish(True)
+        """Move on when the part has steady readings. Returns what Ruby should say."""
+        if self.result is None and self._done(PARTS[self._part]):
+            text = self.confirmation(PARTS[self._part])
+            self._said = (None, float("-inf"))
+            if self._part + 1 < len(PARTS):
+                self._part += 1
+                part = PARTS[self._part]
+                text += f" Now moving on to {part.said}. {_instruction(part, self._spoken[self.facing])}"
+            elif self._round + 1 < len(self._cameras):
+                done_on, self._round, self._part = self._spoken[self.facing], self._round + 1, 0
+                facing = self._spoken[self.facing]
+                text += (f" That's every part on {done_on}. Now turn to face {facing}, and we'll go through it "
+                         f"again from your head. {_instruction(PARTS[0], facing)}")
+            else:
+                self._finish(True)
+            self._pending.append(text)
         said, self._pending = self._pending, []
         return said
 
@@ -217,34 +278,33 @@ class BodyScan:
             self._finish(False)
 
     def _finish(self, finished):
-        wanted = []
-        for step in self._steps:
-            if step.facing is not None:
-                wanted.append((step.facing, FRONT))
-            wanted.extend((camera, SIDE) for camera in step.sides)
-        missing = [key for key in dict.fromkeys(wanted) if not self.readings.get(key)]
+        missing = []
+        if not finished:
+            for at, camera in enumerate(self._cameras):
+                if at > self._round:
+                    missing += [(camera, part.key) for part in PARTS]
+                elif at == self._round:
+                    missing += [(camera, part.key) for part in PARTS[self._part:]]
         self.result = ScanResult(self.name, self.readings, finished, missing)
 
 
+def _missing_words(result, spoken):
+    by_camera = defaultdict(list)
+    for camera, key in result.missing:
+        by_camera[camera].append(next(part.said for part in PARTS if part.key == key))
+    return [f"{', '.join(parts)} on {spoken[camera]}" for camera, parts in by_camera.items()]
+
+
 def closing_words(result, spoken, saved_where):
-    """What Ruby says at the end: what was measured, from which cameras, what was not, and where it is."""
+    """What Ruby says at the end: from which cameras, what was not done, and where it is kept."""
     if not result.readings or not any(result.readings.values()):
         return (f"I couldn't measure you this time, {result.name}. Nothing was saved. We can try again: "
                 "say do a body scan.")
-    summary = result.summary()
-    sizes = [f"{SAID[name]} {summary[name][0] * 100:.0f} centimetres" for name in
-             ("shoulder_width_m", "torso_m", "upper_arm_m", "forearm_m", "thigh_m", "shin_m") if name in summary]
     views = sorted({f"{spoken[camera]} from the {view}" for camera, view in result.readings
                     if result.readings[(camera, view)]})
     text = f"Done, {result.name}. I measured you with " + " and ".join(views) + ". "
-    if sizes:
-        text += "Roughly: " + ", ".join(sizes[:4]) + ". "
     if result.missing:
-        text += "I didn't get " + " or ".join(f"{spoken[camera]} from the {view}" for camera, view in result.missing) \
-            + ". "
-    not_seen = [SAID[name] for name in FIELDS if name not in summary]
-    if not_seen:
-        text += "Not measured: " + ", ".join(not_seen[:3]) + ". "
+        text += "We stopped before " + "; and ".join(_missing_words(result, spoken)) + ". "
     return text + saved_where
 
 
@@ -257,7 +317,7 @@ def note_block(result, spoken, day):
     views = [f"{spoken[camera]} ({view})" for (camera, view), seen in result.readings.items() if seen]
     lines.append("Cameras: " + ", ".join(views) + ".")
     if result.missing:
-        lines.append("Not seen: " + ", ".join(f"{spoken[camera]} ({view})" for camera, view in result.missing) + ".")
+        lines.append("Not done: " + "; ".join(_missing_words(result, spoken)) + ".")
     lines += ["", "| Measurement | Middle | Range | Readings |", "| --- | --- | --- | --- |"]
     for name in FIELDS:
         if name not in summary:

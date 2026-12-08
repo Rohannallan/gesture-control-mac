@@ -78,12 +78,18 @@ owner, or someone he granted. Needs voice thresholds from recordings first (docs
   name now takes the name of the person in view, or the owner's only while his face is not yet
   known; a visitor is asked for their name instead of being learnt as him. A face being learnt
   never keeps a look that matches someone else already enrolled.
-- **I2** (`body_scan.py`): the guided scan in turns, as answered above. Ruby turns the second camera
-  on for the scan if it is plugged in, follows the body on both, and puts things back after. Each
-  camera counts a reading only while it has the name. She says one thing at a time (step into
-  view, look at the camera, step back, raise or lower a camera, arms out, hold still). The result
-  is folded into the Keychain profile (the 3D model reads it) and written into the person's note in
-  the `Family` tree, between `%% body-scan` markers, replacing the last scan. A person not in the
-  tree gets no new note. The scan's settings in `config.py` are first values, to be set from scans.
+- **I2** (`body_scan.py`): the guided scan. Owner, 8 December 2026: no time limit, since moving
+  the cameras may take several tries; one part at a time from the head down (head, neck and
+  shoulders, arms, torso and hips, legs); Ruby does not move on from a part until the camera faced
+  has steady readings for every measurement of it (SCAN_READINGS readings within SCAN_SPREAD), and
+  then says what she got ("I've got your head: ...") and what comes next. Each part needs only its
+  own joints in view, so a camera can be raised for the head and lowered for the legs. With two
+  cameras the person goes through every part facing the Mac's camera, then again facing the Kreo,
+  as answered above; the camera at their side adds only lengths (no widths from the side) and never
+  holds the scan up. Each camera counts a reading only while it has the name. Only "stop the scan"
+  ends it early, keeping what was measured. The result is folded into the Keychain profile (the 3D
+  model reads it) and written into the person's note in the `Family` tree, between `%% body-scan`
+  markers, replacing the last scan. A person not in the tree gets no new note. The scan's settings
+  in `config.py` are first values, to be set from scans.
 - Not yet: forgetting a body scan by itself (forgetting the face forgets it), authority checks
   (I5), combining the three signals (I4).

@@ -498,13 +498,15 @@ OBSIDIAN_NOTES = 3
 FAMILY_CONTEXT_CHARS = 1500
 
 # The guided body scan (body_scan.py; owner, 7 December 2026). First settings, to be set from
-# scans: readings each camera keeps per view, how sure a joint must be to count as seen, how far
-# the elbows must straighten for "arms out", how still the shoulders must be (fraction of the
-# frame a second), how long a step may take, the whole scan's limit, and how often Ruby repeats.
+# scans: readings a part needs from the camera faced, how sure a joint must be to count as seen,
+# how far the elbows must straighten for "arms out", how still the shoulders must be (fraction of
+# the frame a second), how far apart the newest readings may spread (10th to 90th percentile, as a
+# fraction of their middle) for a part to count as steady, and how often Ruby repeats. No time
+# limit (owner, 8 December 2026): he may need to move the cameras many times; a part waits for
+# steady readings, and only "stop the scan" ends it early.
 SCAN_READINGS = 30
 SCAN_VISIBLE = 0.5
 SCAN_ARM_DEG = 150.0
 SCAN_STILL = 0.05
-SCAN_STEP_S = 45.0
-SCAN_TIMEOUT_S = 240.0
+SCAN_SPREAD = 0.15
 SCAN_SAY_S = 5.0
