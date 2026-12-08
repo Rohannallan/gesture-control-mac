@@ -485,7 +485,8 @@ def _profile(canvas, facts, face_crop, accent, health):
     named = person.state == "named"
     name = person.name.upper() if named else "UNKNOWN"
     if named:
-        headline = "Face hidden. Followed by body." if person.by_body else "Identity confirmed."
+        headline = ("Named through the other camera." if person.by_camera else "Named by voice." if person.by_voice
+                    else "Face hidden. Followed by body." if person.by_body else "Identity confirmed.")
     else:
         headline = _HEADLINE.get(person.state, person.state)
     xs = [x * w for x, _ in facts.face]

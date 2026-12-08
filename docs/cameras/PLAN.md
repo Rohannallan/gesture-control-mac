@@ -96,9 +96,14 @@ the Kreo gesture control"), and the other takes over watching.
   the medical layer and the lab, with or without Ruby. Each camera's check names only the body that
   camera sees; the HUD and Ruby's state show each camera's answer (`faces_seen`). Ruby says his
   face was never learnt only when no open camera has learnt it.
-- **Identity across two cameras (rules unchanged):**
+- **Identity across two cameras:**
   - Each camera's check needs its own two agreeing looks.
   - A name confirmed by one camera stands, even if the other sees no face.
+  - That name also names the other camera's body while each camera's newest people count (the
+    object detector, no older than `LINK_FRESH_S`) is exactly one (owner, 8 December 2026;
+    `face_id.linked_person`). A second person in either view drops it.
+  - The voice Ruby just heard names the one person in view the same way, for `VOICE_LINK_S`, and
+    a face always wins (`face_id.heard_person`). Without Ruby there is no microphone, so no voice.
   - Two cameras naming two different people means two people, never a merge.
   - Uncertain stays uncertain.
 - **Switching by voice** (job 3) is hers to do.

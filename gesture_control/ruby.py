@@ -1028,12 +1028,13 @@ class RubyListener:
         self._mac_offer = None  # (Action, expires) waiting for a yes; level 2, not a gesture
         self._mac_offer_line = ""  # her question; the yes starts when she finishes saying it
         self._mac_undo = None  # (path now, folder it came from) after a move or a trash
-        # Voice identity (voice_id.py). Shown in her Terminal and asked about; nothing depends on it
-        # until its thresholds are set from recordings (docs/voice/PLAN.md).
+        # Voice identity (voice_id.py). Shown in her Terminal and asked about, and handed to the
+        # running session, which recognises people with it beside the cameras (owner, 8 December 2026).
         self._voices = None  # voice_id.Voiceprints, when the model loaded
         self._voice_store = None
         self._voice_prints = {}  # {name: voiceprints} learnt so far
         self._voice_check = None  # the last sentence's VoiceCheck
+        self._voice_seq = 0  # one more for each sentence checked, so the session takes each once
         self._voice_enrol = None  # a "learn my voice" under way
         self._pending_task = None
         self._finished_task = None
@@ -1189,6 +1190,10 @@ class RubyListener:
                 self._conversation_until = time.monotonic() + _CONVERSATION_S
             self._replies.append(reply)
             self._quiet.clear()
+
+    def voice_heard(self):
+        """(sequence, VoiceCheck or None) of the last sentence checked: for the running session."""
+        return self._voice_seq, self._voice_check
 
     def gesture_status(self):
         path = self.status_path
@@ -1909,6 +1914,7 @@ class RubyListener:
             self._voice_check = None
             return False
         self._voice_check = voice_check(voice[0], voice[1], self._voice_prints)
+        self._voice_seq += 1
         print(self._voice_check.line(), flush=True)
         return False
 

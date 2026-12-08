@@ -52,6 +52,8 @@ class Person:
     score: float | None = None
     by_body: bool = False  # named, with the face hidden: kept by following the body (continuity.py)
     posture: str | None = None  # body_only: the posture seen (posture.py), when one could be named
+    by_camera: str | None = None  # named through another camera's face check: linked (linked_person)
+    by_voice: bool = False  # named by the voice Ruby just heard, with one person in view (heard_person)
 
     @property
     def enrolled(self):
@@ -59,6 +61,34 @@ class Person:
 
 
 NOBODY = Person(PERSON_ID, "no_face")
+
+# A camera whose own check sees these may take the other camera's name for its body: no face, or a
+# face not yet decided. Never "unknown" (someone else's face) or a name of its own.
+_LINKABLE = ("no_face", "body_only", "checking", "uncertain")
+
+
+def linked_person(own, other, other_camera, one_each):
+    """`own` camera's Person, or the other camera's name for its body (owner, 8 December 2026).
+
+    `one_each`: each camera's newest people count is exactly one, so both see the same person.
+    The name is linked only then, and only when the other camera's own face check named someone
+    and this one has no face of its own to name. A second person in either view drops the link.
+    """
+    if not one_each or other is None or other.state != "named" or other.by_camera or other.by_voice \
+            or own.state not in _LINKABLE:
+        return own
+    return Person(own.person_id, "named", other.name, by_camera=other_camera, posture=own.posture)
+
+
+def heard_person(own, voice_name, one_each):
+    """`own`, or the name of the voice Ruby just heard (owner, 8 December 2026: voice "use it now").
+
+    `one_each`: every open camera's newest people count is exactly one. Named by voice only then,
+    and only when this camera has no face of its own to name. A face always wins over a voice.
+    """
+    if not one_each or voice_name is None or own.state not in _LINKABLE:
+        return own
+    return Person(own.person_id, "named", voice_name, by_voice=True, posture=own.posture)
 
 
 # OpenCV 5's DNN engine warns, for every model it loads, that it ignores the processor target it

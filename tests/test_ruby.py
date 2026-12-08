@@ -686,6 +686,53 @@ class RubyLaunch(unittest.TestCase):
                 child.mute_for_dictation(False)
                 self.assertFalse((bridge / "dictating").exists())
 
+    def test_session_takes_each_voice_ruby_heard_once(self):
+        # Owner, 8 December 2026: the session recognises people by voice too.
+        from gesture_control.voice_id import VoiceCheck
+        with tempfile.TemporaryDirectory() as folder:
+            bridge = Path(folder)
+            (bridge / "commands").touch()
+            (bridge / "voices").touch()
+            with SessionCommands(bridge) as child:
+                self.assertEqual(child.take_voices(), ())
+                (bridge / "voices").write_text(
+                    json.dumps({"state": "named", "name": "Rohan", "score": 0.7, "seconds": 2.0}) + "\n",
+                    encoding="utf-8")
+                self.assertEqual(child.take_voices(), (VoiceCheck("named", "Rohan", 0.7, 2.0),))
+                self.assertEqual(child.take_voices(), ())
+
+    def test_ruby_passes_each_new_voice_check_to_the_session(self):
+        from gesture_control.voice_id import VoiceCheck
+        heard = VoiceCheck("named", "Rohan", 0.7, 2.0)
+        ruby = mock.Mock()
+        ruby.take_commands.return_value = ()
+        # Before the session, one check already made; then one new sentence, seen on several passes.
+        calls = []
+        ruby.voice_heard.side_effect = lambda: calls.append(1) or ((3, None) if len(calls) == 1 else (4, heard))
+        bridge, passes = None, []
+
+        def terminal(script, *arguments):
+            nonlocal bridge
+            if script is not terminal_session._OPEN:  # closing the window afterwards
+                return ""
+            words = shlex.split(arguments[0])
+            bridge = Path(words[words.index("--ruby-session") + 1])
+            (bridge / "pid").write_text(str(os.getpid()))
+            return "/dev/test"
+
+        def wait(_seconds):
+            passes.append((bridge / "voices").read_text(encoding="utf-8"))
+            if len(passes) == 3:
+                (bridge / "status").write_text("0")
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(terminal_session, "_terminal", side_effect=terminal), \
+                mock.patch.object(terminal_session.time, "sleep", side_effect=wait):
+            root = Path(folder)
+            terminal_session.run_terminal_session(ruby, root, root / "take", (), two_hand=False)
+        line = json.dumps({"state": "named", "name": "Rohan", "score": 0.7, "seconds": 2.0}) + "\n"
+        self.assertEqual(passes, [line, line, line])  # written once, not again on each pass
+
     def test_command_request_round_trip_and_result_use_controller_state(self):
         frames = script((18, hand(**OPEN)))
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as bridge:
@@ -716,6 +763,7 @@ class RubyLaunch(unittest.TestCase):
     def test_only_the_launched_terminal_receives_stop_and_its_log_is_saved(self):
         ruby = mock.Mock()
         ruby.take_commands.side_effect = [(Command.REPORT, Command.TWO_HAND_ON), (Command.STOP,)]
+        ruby.voice_heard.return_value = (0, None)
         tty = "/dev/ttys-test"
         bridge = title = None
 
@@ -759,6 +807,7 @@ class RubyLaunch(unittest.TestCase):
         ruby = mock.Mock()
         request = CommandRequest(Command.DRAG_ON, 41, ("session", 3))
         ruby.take_commands.side_effect = [(request,), ()]
+        ruby.voice_heard.return_value = (0, None)
         bridge = None
 
         def terminal(script, *arguments):
@@ -819,6 +868,7 @@ class RubyLaunch(unittest.TestCase):
     def test_bye_bye_stops_gesture_control_and_ends_ruby(self):
         ruby = mock.Mock()
         ruby.take_commands.side_effect = [(Command.SLEEP,), ()]
+        ruby.voice_heard.return_value = (0, None)
         tty = "/dev/ttys-bye"
         bridge = title = None
 

@@ -1,5 +1,6 @@
 """Run a GestureLayer session in its own macOS Terminal window."""
 
+import dataclasses
 import json
 import os
 import shlex
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from gesture_control.ruby import Command, CommandRequest, RubyAsleep
 from gesture_control.vertical import Vertical
+from gesture_control.voice_id import VoiceCheck
 
 _SPOKEN = {
     Vertical.CONTROL: ("Yes, sir. Starting gesture control.", "Gesture control is off, sir."),
@@ -114,12 +116,22 @@ class SessionCommands:
         self.two_hand = (folder / "two-hand").exists()
         self.error = None
         self._commands = (folder / "commands").open(encoding="ascii")
+        voices = folder / "voices"
+        self._voices = voices.open(encoding="utf-8") if voices.exists() else None
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
         self._commands.close()
+        if self._voices is not None:
+            self._voices.close()
+
+    def take_voices(self):
+        """The VoiceChecks of the sentences Ruby heard since the last call, oldest first."""
+        if self._voices is None:
+            return ()
+        return tuple(VoiceCheck(**json.loads(line)) for line in self._voices if line.endswith("\n"))
 
     def take_commands(self):
         if not self.folder.is_dir():
@@ -175,6 +187,9 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
         commands.touch()
         replies = folder / "replies"
         replies.touch()
+        voices = folder / "voices"  # whose voice each sentence was, for the session (owner, 8 December 2026)
+        voices.touch()
+        voice_seq = ruby.voice_heard()[0]
         if two_hand:
             (folder / "two-hand").touch()
         tty = _terminal(_OPEN, f"cd {shlex.quote(str(root))} && {script}", title)
@@ -200,6 +215,12 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
 
                 while True:
                     read_receipts()
+                    seq, heard = ruby.voice_heard()
+                    if seq != voice_seq:
+                        voice_seq = seq
+                        if heard is not None:
+                            with voices.open("a", encoding="utf-8") as stream_:
+                                stream_.write(json.dumps(dataclasses.asdict(heard)) + "\n")
                     if status.exists():
                         read_receipts()
                         break

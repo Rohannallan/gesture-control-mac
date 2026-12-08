@@ -48,7 +48,7 @@ from gesture_control.capture import (
 )
 from gesture_control.config import (
     CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, DEFAULT_CAMERA, HAND_GONE_S, WATCH_MODE, IDENTITY_ASK_WAIT_S, OBJECT_ASK_WAIT_S, OBJECTS_INTERVAL_S, SURE_VISIBILITY,
-    HELD_INTERVAL_S, THING_CARD_S, VISION_WAIT_S, CALIBRATE_S, VIEW_CHECK_S,
+    HELD_INTERVAL_S, THING_CARD_S, VISION_WAIT_S, CALIBRATE_S, VIEW_CHECK_S, LINK_FRESH_S, VOICE_LINK_S,
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
@@ -61,7 +61,7 @@ from gesture_control.activity import describe as describe_activity
 from gesture_control.breathing import describe as describe_breathing
 from gesture_control.face_signs import describe as describe_face
 from gesture_control.health_profile import KeychainHealth, OnFile, open_form
-from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, look
+from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, heard_person, linked_person, look
 from gesture_control.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel, OneReading
 from gesture_control.head import LatestHead
@@ -182,6 +182,10 @@ _BLIND_END = "The camera stopped, so the medical layer has stopped. I'm not watc
 def person_words(person):
     """Who is in view, in words. A name only when it is confirmed."""
     if person.state == "named":
+        if person.by_camera:
+            return f"{person.name} (named through {CAMERAS[person.by_camera][1]})"
+        if person.by_voice:
+            return f"{person.name} (by voice, the one person in view)"
         return f"{person.name} (face hidden, followed by body)" if person.by_body else person.name
     if person.state == "body_only" and person.posture:
         return f"{_PERSON_WORDS['body_only']} ({person.posture})"
@@ -192,6 +196,11 @@ def who_reply(person):
     if person is None:
         return "Face recognition is off, sir: its model files are missing. See README.md (Setup)."
     if person.state == "named":
+        if person.by_camera:
+            return f"I can see {person.name}: {CAMERAS[person.by_camera][1]} recognised their face."
+        if person.by_voice:
+            return (f"I can see one person, and the voice I just heard was {person.name}'s, "
+                    "so I take it to be them. I haven't seen their face.")
         if person.by_body:
             return f"I can see {person.name}, though not their face: I've kept track of them by their body."
         return f"I can see {person.name}."
@@ -711,6 +720,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
     visible_hands = None
     camera_active = False
     person = None  # who is in view, from face identity; None when it is off
+    other_person = None  # who the other open camera sees: its own face check, or linked (linked_person)
+    heard = None  # (VoiceCheck, session seconds) of the last sentence Ruby checked, while she runs
     asked_who = None  # (request, when) while "who do you see" waits for a fresh look
     scan = None  # the guided body scan while it runs (body_scan.py)
     scan_started = (False, False)  # (started the second camera, followed the body on both) for it
@@ -1154,8 +1165,17 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             if choice == body_camera():
                 seen[choice] = person
             elif other_identity is not None:
-                seen[choice] = other_identity.person()
+                seen[choice] = other_person
         return {choice: who for choice, who in seen.items() if who is not None}
+
+    def people_in(choice):
+        """The people count of `choice`'s newest object reading, no older than LINK_FRESH_S; None
+        without one. In combined mode the watching camera's detector is objects_tracker."""
+        tracker = objects_tracker if watcher is None or choice == watcher.choice else control_objects
+        seen = tracker.latest()[0] if tracker is not None and tracker.error is None else None
+        if seen is None or to_seconds(last_ns or 0) - seen.source_timestamp_ns / 1e9 > LINK_FRESH_S:
+            return None
+        return sum(sighting.name == "person" for sighting in seen.objects)
 
     def face_check():
         """Say so when the owner's face was never learnt through any open camera that checks faces."""
@@ -1293,7 +1313,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         elif camera == body_camera():
             seen = person
         elif camera in face_cameras() and other_face() is not None:
-            seen = other_face().person()
+            seen = other_person
         else:
             seen = None
         return seen.name if seen is not None and seen.state == "named" else None
@@ -1415,8 +1435,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, control[0], control[1], True, control[2]
         if not o_fresh or o_raw is None or o_der is None:
             return
-        who = other_face()  # offered its frames in step(), as every open camera's check is
-        seen = who.person() if who is not None else None
+        seen = other_person  # its own check, offered its frames in step(), or linked
         scan.see(o_cam, now, o_raw, o_der.derived.body, seen.name if seen is not None and seen.state == "named"
                  else None, o_frame)
 
@@ -1652,7 +1671,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
         None when there is nothing new to show, or False when the session has ended."""
         nonlocal recorder, recorder_failed, had_hand, last_frame_t, last_ns, stopped_by_voice
-        nonlocal visible_hands, camera_active, person, asked_who, asked_what, thing_card, carded, teaching, detailed_look
+        nonlocal visible_hands, camera_active, person, other_person, heard, asked_who, asked_what, thing_card, carded, teaching, detailed_look
         nonlocal watch_raw, watch_result, watched_seq, watch_recorder, asked_look, other_room, body_from
         if shortcuts():
             stopped_by_voice = True
@@ -1928,6 +1947,28 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 if o_fresh and o_frame is not None and o_raw is not None:
                     other_face().offer(o_frame, to_seconds(last_ns), o_raw.head is not None and o_raw.head.valid)
             person = face_identity.person()
+            if len(face_cameras()) > 1 and other_identity is not None:
+                o_cam = next(choice for choice in face_cameras() if choice != body_camera())
+                one_each = people_in(body_camera()) == 1 and people_in(o_cam) == 1
+                own_other = other_identity.person()
+                person, other_person = (linked_person(person, own_other, o_cam, one_each),
+                                        linked_person(own_other, person, body_camera(), one_each))
+            else:
+                other_person = None
+            if isinstance(ruby, SessionCommands):
+                for check in ruby.take_voices():
+                    heard = (check, to_seconds(last_ns))
+            voice_name = heard[0].name if heard is not None and heard[0].state == "named" \
+                and to_seconds(last_ns) - heard[1] <= VOICE_LINK_S else None
+            if voice_name is not None:
+                # Every open camera sees exactly one person, and no face there is someone else's.
+                one_each = all(people_in(choice) == 1 for choice in face_cameras())
+                faces = {who.name for who in (person, other_person)
+                         if who is not None and who.state == "named" and not who.by_camera}
+                if faces <= {voice_name}:
+                    person = heard_person(person, voice_name, one_each)
+                    if other_person is not None:
+                        other_person = heard_person(other_person, voice_name, one_each)
             if asked_who is not None:
                 answer = face_identity.take_answer()
                 if answer is None and time.perf_counter() - asked_who[1] >= IDENTITY_ASK_WAIT_S:
@@ -2032,13 +2073,12 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 else:
                     o_cam, o_raw, o_der, o_fresh, o_frame = camera_choice, raw, result.derived, True, control_frame
                 if o_fresh and o_raw is not None and o_der is not None:
-                    who = other_face()  # offered its frames above, as every open camera's check is
-                    seen = who.person() if who is not None else None
+                    seen = other_person  # its own check, offered its frames above, or linked
                     medical_other.reading(now, o_raw, o_der, view=camera_views.get(o_cam),
                                           upright=upright_of(seen.name if seen is not None and seen.state == "named"
                                                              else None, o_cam),
                                           person=seen.name if seen is not None and seen.state == "named" else None)
-                also = linked_flags(medical_other.held(now), other_face().person() if other_face() else None, named)
+                also = linked_flags(medical_other.held(now), other_person, named)
             if body_fresh:
                 if watching.phase == "idle":
                     advice = narration.update(now, body_raw.hands, body_result.derived,

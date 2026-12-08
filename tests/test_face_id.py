@@ -433,5 +433,59 @@ class Phrases(unittest.TestCase):
         self.assertIsNone(CommandRequest.decode('{"command": "WHO", "id": 1, "expected": null}').argument)
 
 
+class LinkedAcrossCameras(unittest.TestCase):
+    """Owner, 8 December 2026: a body one camera sees is named from the other camera's face check
+    only while each camera sees exactly one person."""
+
+    def test_one_person_each_and_the_other_camera_named_him(self):
+        from gesture_control.face_id import Person, linked_person
+        rohan = Person("person_0", "named", "Rohan", 0.8)
+        for state in ("no_face", "body_only", "checking", "uncertain"):
+            linked = linked_person(Person("person_0", state, posture="sitting"), rohan, "mac", True)
+            self.assertEqual((linked.state, linked.name, linked.by_camera, linked.posture),
+                             ("named", "Rohan", "mac", "sitting"), state)
+
+    def test_never_linked_otherwise(self):
+        from gesture_control.face_id import Person, linked_person
+        rohan = Person("person_0", "named", "Rohan", 0.8)
+        side = Person("person_0", "body_only")
+        self.assertIs(linked_person(side, rohan, "mac", False), side)  # a second person in a view
+        self.assertIs(linked_person(side, Person("person_0", "unknown"), "mac", True), side)
+        self.assertIs(linked_person(side, None, "mac", True), side)
+        stranger = Person("person_0", "unknown", score=0.1)  # this camera sees someone else's face
+        self.assertIs(linked_person(stranger, rohan, "mac", True), stranger)
+        asha = Person("person_0", "named", "Asha", 0.8)  # its own name stands
+        self.assertIs(linked_person(asha, rohan, "mac", True), asha)
+        # A linked name is never passed on again.
+        relayed = Person("person_0", "named", "Rohan", by_camera="kreo")
+        self.assertIs(linked_person(side, relayed, "mac", True), side)
+
+
+class NamedByVoice(unittest.TestCase):
+    """Owner, 8 December 2026: voice joins recognition now. A voice names the one person in view
+    only while every open camera sees exactly one person; a face always wins."""
+
+    def test_one_person_in_view_and_his_voice(self):
+        from gesture_control.face_id import Person, heard_person
+        named = heard_person(Person("person_0", "body_only", posture="sitting"), "Rohan", True)
+        self.assertEqual((named.state, named.name, named.by_voice, named.posture), ("named", "Rohan", True, "sitting"))
+
+    def test_never_otherwise(self):
+        from gesture_control.face_id import Person, heard_person
+        side = Person("person_0", "no_face")
+        self.assertIs(heard_person(side, "Rohan", False), side)  # two people, or no count
+        self.assertIs(heard_person(side, None, True), side)  # no voice named
+        stranger = Person("person_0", "unknown")
+        self.assertIs(heard_person(stranger, "Rohan", True), stranger)  # someone else's face
+        asha = Person("person_0", "named", "Asha")
+        self.assertIs(heard_person(asha, "Rohan", True), asha)  # a face wins
+
+    def test_a_voice_name_is_never_passed_on_to_the_other_camera(self):
+        from gesture_control.face_id import Person, heard_person, linked_person
+        by_voice = heard_person(Person("person_0", "no_face"), "Rohan", True)
+        side = Person("person_0", "body_only")
+        self.assertIs(linked_person(side, by_voice, "mac", True), side)
+
+
 if __name__ == "__main__":
     unittest.main()

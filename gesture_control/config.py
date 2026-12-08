@@ -203,6 +203,10 @@ POSTURE_HOLD_S = 1.0
 # second (20 ms a frame on the owner's Mac). A detection scoring below OBJECT_MIN_SCORE is not
 # recorded: MediaPipe's own example level, not yet checked on recordings.
 OBJECTS_INTERVAL_S = 0.5
+# A body seen through one camera is named from the other camera's face check only while each
+# camera's newest people count, no older than LINK_FRESH_S, is exactly one (owner, 8 December 2026).
+# Three detector readings, so one missed reading does not drop the link.
+LINK_FRESH_S = 3 * OBJECTS_INTERVAL_S
 OBJECT_MIN_SCORE = 0.3
 # Ruby says a thing plainly at OBJECT_SURE_SCORE or more, and "it might be" below it. Set from the
 # owner's held-things check (5 December 2026): every wrong sighting scored 0.54 or less, his phone
@@ -389,6 +393,9 @@ ENROL_TIMEOUT_S = 12.0
 VOICE_MATCH_COSINE = 0.5  # at or above, the enrolled person
 VOICE_UNKNOWN_COSINE = 0.3  # below this for everyone enrolled, a voice Ruby does not know
 VOICE_MIN_S = 1.0  # a sentence shorter than this is "not sure"
+# A voice named by a sentence names the one person in view for this long after it, while every
+# open camera sees exactly one person and no face says otherwise (owner, 8 December 2026: "use it now").
+VOICE_LINK_S = 10.0
 VOICE_ENROL_SENTENCES = 4  # sentences kept from one "learn my voice": one look, 2 KB in the Keychain
 VOICE_ENROL_MIN_S = 1.5  # a sentence shorter than this is not kept while learning
 VOICE_ENROL_TIMEOUT_S = 60.0

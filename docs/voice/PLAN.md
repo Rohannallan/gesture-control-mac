@@ -22,6 +22,12 @@ gesture control. I need voice recognition as well."
   voice scored 0.67 to 0.92, different voices at most 0.30. This shows the chain works. It does not
   set the thresholds for real voices on this microphone.
 
+- **Recognition, before V2 (owner, 8 December 2026: "use it now").** Each check goes to the running
+  session (`voices` in its folder). A named voice names the one person in view for `VOICE_LINK_S`
+  (10 s) while every open camera's people count is exactly one and no face there is someone
+  else's. A face always wins; it authorises nothing; the HUD says "Named by voice." 0.5 is still
+  an unmeasured first setting, so a stranger or the TV could be named until V2 sets it.
+
 ## Not yet
 
 1. **V2, thresholds from recordings.** His sentences, other people's, and the TV, on this Mac's

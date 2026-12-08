@@ -198,7 +198,12 @@ Owner, 6 December 2026 (`docs/cameras/PLAN.md`). This replaces "multi-camera" in
 - The two views are not fused into one picture or into 3D. The exception is a depth experiment
   the owner asked for, which has its own recordings and is read by nothing until it is shown to
   work.
-- Identity is checked per camera. Only a confirmed face links the two views to one person.
+- Every connected camera opens for every vertical, and each checks faces in its own pictures, unless
+  he says "use one camera" (owner, 8 December 2026: "use all the tools at once").
+- Identity is checked per camera. A body one camera sees is named from the other camera's confirmed
+  face only while each camera's newest people count is exactly one (owner, 8 December 2026);
+  otherwise only a face confirmed by that camera names it. A second person in either view drops the
+  link.
 
 ## V4 medical rules
 
@@ -234,7 +239,7 @@ audio events are in scope there, under these rules.
 
 - Every measurement, observation and incident belongs to one person. Never merge evidence
   across people.
-- Voice identity follows the same rule as the face (owner, 7 December 2026; `gesture_control/voice_id.py`): voiceprints only for people who asked Ruby to learn their voice, in the Keychain, deletable; no audio is kept. A voice check says named, unknown or uncertain, never a guess, and nothing depends on it until its thresholds are set from recordings.
+- Voice identity follows the same rule as the face (owner, 7 December 2026; `gesture_control/voice_id.py`): voiceprints only for people who asked Ruby to learn their voice, in the Keychain, deletable; no audio is kept. A voice check says named, unknown or uncertain, never a guess. A named voice names the one person in view, for `VOICE_LINK_S` after the sentence, while every open camera sees exactly one person and no face there is someone else's (owner, 8 December 2026: "use it now", before its thresholds are measured). A face always wins over a voice, and a voice authorises nothing.
 - Face identity is local only: templates stay on the Mac, encrypted, deletable, and only for
   people who enrolled. A visitor is "unknown" and gets no profile.
 - Uncertain identity is reported as uncertain, never guessed.
