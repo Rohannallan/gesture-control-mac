@@ -64,6 +64,17 @@ class Recording(unittest.TestCase):
             self.assertEqual(int(cv2.VideoCapture(str(folder / "kreo.mp4")).get(cv2.CAP_PROP_FRAME_COUNT)), 8)
         self.assertTrue(all(camera.released for camera in cameras.values()))
 
+    def test_a_camera_that_will_not_open_leaves_nothing_behind(self):
+        def opening(label):
+            if label == "kreo":
+                raise RuntimeError("the Kreo webcam is not connected")
+            return FakeCamera(3)
+
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(RuntimeError):
+                record(self.args(), ["A", "B"], opening, root=Path(root), show=False, until=lambda: True)
+            self.assertEqual(list(Path(root).iterdir()), [])
+
     def test_a_take_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as root:
             (take_folder("x", root=Path(root))).mkdir()

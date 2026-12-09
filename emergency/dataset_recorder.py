@@ -22,6 +22,7 @@ monitoring keeps body points and events (docs/realworld/SCOPE.md §10).
 import argparse
 import json
 import re
+import shutil
 import threading
 import time
 from datetime import datetime
@@ -98,7 +99,8 @@ class CameraTake:
 
     def stop(self):
         self._stop.set()
-        self.thread.join(timeout=3.0)
+        if self.thread.is_alive():
+            self.thread.join(timeout=3.0)
         if self._writer is not None:
             self._writer.release()
         self._times.close()
@@ -142,9 +144,10 @@ def record(args, names, open_camera, *, root=DATASETS, show=True, until=None):
         for label, position in args.camera:
             camera = open_camera(label)
             takes.append(CameraTake(label, position, camera, folder, getattr(camera, "fps", SIZE[2])))
-    except Exception:
+    except BaseException:  # a camera that cannot open leaves no half-made take behind
         for take in takes:
             take.stop()
+        shutil.rmtree(folder, ignore_errors=True)
         raise
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     annotations = open(folder / "annotations.jsonl", "w", encoding="utf-8")
@@ -214,7 +217,11 @@ def main(argv=None, ask=input):
             print(f"{label}: {error} Using its own size.")
             return open_camera(label)
 
-    record(args, names, opened)
+    try:
+        record(args, names, opened)
+    except CameraUnavailable as error:
+        print(f"Nothing was recorded: {error}")
+        return 1
     return 0
 
 
