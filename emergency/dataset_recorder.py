@@ -35,7 +35,10 @@ DATASETS = Path(__file__).resolve().parent.parent / "datasets"
 PLACES = ("home", "care_home", "hospital_ward", "gym", "classroom", "office", "street", "lab")
 POSITIONS = ("desk", "eye_level", "corner_high", "ceiling", "floor_level", "side")
 LIGHTS = ("bright", "normal", "dim", "dark_ir", "backlit")
-SIZE = (1280, 720, 30)  # asked of each camera; it falls back to the camera's own mode
+# Asked of each camera in turn: 60 frames a second where it can (a fall takes well under a second;
+# saving two cameras at once took 12.5 ms a frame on this Mac, under 60's 16.7 ms), else 30, else
+# the camera's own mode.
+SIZES = ((1280, 720, 60), (1280, 720, 30))
 KEYS = {ord("o"): "onset", ord("e"): "end", ord("m"): "mark"}
 CONSENT_WORDS = ("I agree to be filmed for the emergency-monitoring dataset. The video stays on this "
                  "Mac, is used only to build and test the system, and is deleted if I ask.")
@@ -74,6 +77,7 @@ class CameraTake:
         self.video_path = folder / f"{label}.mp4"
         self.times_path = folder / f"{label}-frames.jsonl"
         self.fps, self.frames, self.size, self.latest = fps, 0, None, None
+        self._first_ns = self._last_ns = 0
         self._writer, self._times = None, open(self.times_path, "w", encoding="utf-8")
         self._stop = threading.Event()
         self.thread = threading.Thread(target=self._run, name=f"record-{label}", daemon=True)
@@ -84,6 +88,8 @@ class CameraTake:
             if not ok:
                 continue
             stamp = time.monotonic_ns()
+            self._first_ns = self._first_ns or stamp
+            self._last_ns = stamp
             if self._writer is None:
                 height, width = frame.shape[:2]
                 self.size = (width, height)
@@ -96,6 +102,12 @@ class CameraTake:
 
     def start(self):
         self.thread.start()
+
+    def fps_kept(self):
+        """Frames saved per second, from the first frame's time to the last; None under two frames."""
+        if self.frames < 2:
+            return None
+        return round((self.frames - 1) / ((self._last_ns - self._first_ns) / 1e9), 1)
 
     def stop(self):
         self._stop.set()
@@ -131,6 +143,7 @@ def manifest(args, names, takes, started, ended):
         "started_at": started, "ended_at": ended,
         "cameras": [{"label": take.label, "position": take.position, "name": getattr(take.camera, "name", None),
                      "size": take.size, "fps_asked": take.fps, "frames": take.frames,
+                     "fps_kept": take.fps_kept(),
                      "video": take.video_path.name, "frame_times": take.times_path.name} for take in takes],
     }
 
@@ -143,7 +156,7 @@ def record(args, names, open_camera, *, root=DATASETS, show=True, until=None):
     try:
         for label, position in args.camera:
             camera = open_camera(label)
-            takes.append(CameraTake(label, position, camera, folder, getattr(camera, "fps", SIZE[2])))
+            takes.append(CameraTake(label, position, camera, folder, getattr(camera, "fps", 30)))
     except BaseException:  # a camera that cannot open leaves no half-made take behind
         for take in takes:
             take.stop()
@@ -178,7 +191,8 @@ def record(args, names, open_camera, *, root=DATASETS, show=True, until=None):
         ended = datetime.now().astimezone().isoformat(timespec="seconds")
         (folder / "manifest.json").write_text(json.dumps(manifest(args, names, takes, started, ended), indent=2,
                                                          ensure_ascii=False), encoding="utf-8")
-    print(f"Saved {folder}: " + ", ".join(f"{take.label} {take.frames} frames" for take in takes))
+    print(f"Saved {folder}: " + ", ".join(f"{take.label} {take.frames} frames at {take.fps_kept()} a second "
+                                          f"(asked {take.fps})" for take in takes))
     return folder
 
 
@@ -209,13 +223,14 @@ def main(argv=None, ask=input):
     from gesture_control.capture import CameraUnavailable, open_camera
 
     def opened(label):
-        try:
-            return open_camera(label, size=SIZE)
-        except CameraUnavailable as error:
-            if "cannot give" not in str(error):
-                raise
-            print(f"{label}: {error} Using its own size.")
-            return open_camera(label)
+        for size in SIZES:
+            try:
+                return open_camera(label, size=size)
+            except CameraUnavailable as error:
+                if "cannot give" not in str(error):
+                    raise
+        print(f"{label} cannot give 1280x720; using its own size.")
+        return open_camera(label)
 
     try:
         record(args, names, opened)

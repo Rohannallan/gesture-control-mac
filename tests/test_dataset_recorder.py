@@ -61,6 +61,7 @@ class Recording(unittest.TestCase):
             times = [json.loads(line)["timestamp_ns"] for line in (folder / "mac-frames.jsonl").read_text().splitlines()]
             self.assertEqual(len(times), 12)
             self.assertEqual(times, sorted(times))
+            self.assertGreater(data["cameras"][0]["fps_kept"], 0)
             self.assertEqual(int(cv2.VideoCapture(str(folder / "kreo.mp4")).get(cv2.CAP_PROP_FRAME_COUNT)), 8)
         self.assertTrue(all(camera.released for camera in cameras.values()))
 
