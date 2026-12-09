@@ -650,3 +650,9 @@ ZONE_MIN_SCORE = 0.4
 # take's same-person similarities (0.39 to 0.78, on one camera; across cameras is unmeasured).
 INCIDENT_SAME_START_S = 5.0
 INCIDENT_SAME_LOOK = 0.5
+# The alert ladder (real-world plan P5, emergency/alerts.py): each step waits ALERT_ACK_S for someone
+# to accept before the next; ALERT_ACK_NO_ANSWER_S when the person did not answer the check-in
+# (SCOPE §6: each minute without help counts). First values (10 December 2026), to be set with the
+# pilot sites from how fast their staff actually accept.
+ALERT_ACK_S = 60.0
+ALERT_ACK_NO_ANSWER_S = 30.0

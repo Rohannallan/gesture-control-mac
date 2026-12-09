@@ -83,6 +83,9 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
   kept apart. Lab incidents never leave the machine (as now).
 - Done when: every ladder path is tested, including a responder who never answers and a channel
   that fails.
+- First pass (10 December 2026, `docs/experiments/2026-12-10-alerts.md`): `emergency/site.py`,
+  `alerts.py`, `skeleton_replay.py`; every ladder path tested with a lab channel. Real channels
+  come with P0 step 2.
 
 ### P6. Listening in a crowd
 - Calls for help in English, Hindi, Telugu from anyone, any distance a site's microphones reach;
