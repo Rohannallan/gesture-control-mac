@@ -63,6 +63,9 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
   standing height, lying versus upright, speed of going down, time down, outside a rest zone or not.
 - Done when: on held-out rooms and people, tier-1 "down" is caught 9 in 10, with false alarms
   counted per camera-hour, including gym-like look-alikes.
+- First pass (9 December 2026, `docs/experiments/2026-12-09-down.md`): `emergency/floor.py`,
+  `zones.py`, `down.py`. Checked on geometry from a desk and a high corner; on the first take, no
+  false "down" (sofa sitting reads low). Catching a real person down waits for a take with one.
 
 ### P4. Many incidents at once
 - The incident engine holds one incident per person, each with its own check-in and timers.

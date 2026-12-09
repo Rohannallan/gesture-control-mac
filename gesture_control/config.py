@@ -621,3 +621,25 @@ TRACK_LOOK_BLOCK = 0.4
 # height of each other are one person; the box with the higher score is kept.
 PEOPLE_SAME_POINTS = 4
 PEOPLE_SAME_BODY = 0.1
+# The floor per camera (real-world plan P3, emergency/floor.py), fitted from people standing: a
+# body counts as standing with its seen knees at least FLOOR_STRAIGHT_KNEE_DEG open and its trunk
+# within FLOOR_UPRIGHT_LEAN_DEG of the picture's vertical. FLOOR_MIN_SAMPLES standing moments are
+# needed. With little to fix the lens, the fit leans on a usual webcam's FLOOR_PRIOR_FOV_DEG across.
+# First values (9 December 2026), from body proportions and webcam lenses, not yet from recordings.
+FLOOR_STRAIGHT_KNEE_DEG = 160
+FLOOR_UPRIGHT_LEAN_DEG = 20
+FLOOR_MIN_SAMPLES = 20
+FLOOR_PRIOR_FOV_DEG = 70
+# Down (real-world plan P3, emergency/down.py), in floor terms: rise is the head's height above the
+# floor at the feet, against the person's own standing height (their middle once DOWN_OWN_MOMENTS
+# standing moments are seen). Upright at DOWN_UPRIGHT_RISE or more, lying under DOWN_LYING_RISE.
+# A down episode opens after DOWN_HOLD_S lying outside a confirmed rest zone and ends after
+# DOWN_UP_HOLD_S low or upright. Zones are proposed from things found with a score of at least
+# ZONE_MIN_SCORE. First values (9 December 2026), from body proportions (sitting on a chair puts the
+# head at about 0.7 of standing, lying on the side at about 0.2); no take with someone down yet.
+DOWN_UPRIGHT_RISE = 0.8
+DOWN_LYING_RISE = 0.4
+DOWN_OWN_MOMENTS = 5
+DOWN_HOLD_S = 10.0
+DOWN_UP_HOLD_S = 3.0
+ZONE_MIN_SCORE = 0.4

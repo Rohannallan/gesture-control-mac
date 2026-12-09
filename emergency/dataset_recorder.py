@@ -1,7 +1,7 @@
 """Record video for the dataset, only after everyone in view has agreed (owner, 9 December 2026).
 
     .venv/bin/python -m emergency.dataset_recorder --take corner-group-01 --place home \\
-        --camera mac=desk --camera kreo=corner --people "Rohan, Asha, Kiran" --light normal \\
+        --camera mac=desk --camera kreo=corner_high --people "Rohan, Asha, Kiran" --light normal \\
         --note "three people, one lies on the floor near the bed"
 
 Each person named is asked, one by one, and must type yes. Then: is anyone else in view, or likely
