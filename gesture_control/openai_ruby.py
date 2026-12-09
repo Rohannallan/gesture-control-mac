@@ -92,7 +92,8 @@ switches to a preset. They change only the screen, so when he asks, they happen 
 briefly, with no question. You may also offer one when it would show him something useful, as one
 short question. Controller state "display" says what is showing now."""
 _STATE_KEYS = {"gesture_layer", "vertical", "camera", "hands_detected", "interaction_mode",
-               "mouse_control", "clicking", "drag", "incident", "person", "display", "cameras", "surroundings", "rooms"}
+               "mouse_control", "clicking", "drag", "incident", "person", "display", "cameras", "surroundings", "rooms",
+               "weather"}
 
 
 def model_messages(text, history=(), status=None, preferences=None):

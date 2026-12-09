@@ -32,6 +32,7 @@ from gesture_control.mac_act import Action, confirm_until, confirms as mac_confi
 from gesture_control.mac_read import OFFLINE, prepare as mac_prepare
 from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
+from gesture_control.weather import Weather, refresh_in_background
 from gesture_control.whisper_ear import open_whisper_ear
 from gesture_control.config import VOICE_ENROL_SENTENCES
 from gesture_control.voice_id import MODEL_PATH as VOICE_MODEL_PATH
@@ -1046,6 +1047,7 @@ class RubyListener:
     def __init__(self, *, voice=DEFAULT_VOICE, theme=None):
         self._voice = voice
         self.theme = theme or Theme()
+        self.weather = None  # the day's forecast (weather.py), from the first wake of a real session
         self._speaker = None
         self._speaking = ""
         self._last_spoken = ""
@@ -1125,6 +1127,10 @@ class RubyListener:
             noted = datetime.now().astimezone()
             print(f"Ruby noted the time: {noted.strftime('%H:%M')}.", flush=True)
             self.speak(greeting(noted))
+            self.weather = self.weather or Weather()
+            if heat := self.weather.warning():  # the last forecast kept; a fresh one is fetched meanwhile
+                self.speak(heat)
+            refresh_in_background(self.weather)
             song = self.theme.arrival(person, owner, noted)
             if song is not None:
                 threading.Thread(target=self._theme_after_greeting, args=(song,), name="ruby-theme",
@@ -1859,6 +1865,8 @@ class RubyListener:
                         break
                     task, self._pending_task = self._pending_task, None
                 turn, text, phrase, directed, history, status, preferences = task
+                if self.weather and (forecast := self.weather.words()):  # a local file: no network here
+                    status = {**status, "weather": forecast}
                 _mark_timing(turn, "model_start")
                 def speak_early(sentence, early_turn=turn):
                     if (phrase.startswith("quoted ") or _NEGATION.search(phrase)

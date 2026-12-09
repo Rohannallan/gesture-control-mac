@@ -209,5 +209,11 @@ The research folder barely covers this job. What exists is mostly in plans.
 5. **Job 3 research:** being done into `medical-emergency-research/` (devices, Indian health records
    and formats, AI for documents and images, regulation and privacy, history and proactive care).
 
+6. **Nothing medical goes to OpenAI for analysis** (owner, 9 December 2026): reports, X-rays and
+   other medical documents are read and analysed only by an open model running on the Mac, in a
+   later phase, once one is strong enough (the research names MedGemma as the current candidate).
+7. **Storage:** the owner worries local storage will make the Mac heavy; options are being explored
+   (measured 9 December: all 137 recordings 983 MB, 469 GB free).
+
 Still open: the four items from the 9 December handoff (yes/no answers, new cards, volume check,
 confused "I'm fine").

@@ -146,6 +146,13 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   emergency alerts, the wake word and exact commands never wait for OpenAI, and keep working
   without a connection.
 
+- Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's
+  forecast from Open-Meteo (`gesture_control/weather.py`). Only the chosen city's coordinates, rounded
+  to 0.1°, are sent, never the Mac's position; no key, no account. Heat is judged by IMD's published
+  heatwave definition and said as "forecast", never as an official warning. A failed fetch keeps the
+  last forecast with its age or nothing, never a made-up temperature. It runs on its own thread and
+  nothing (the camera loop, an alert, the cursor) waits for it.
+
 ### Data correctness
 
 - Preserve raw measurements. Never replace raw landmarks with smoothed coordinates.
@@ -243,6 +250,13 @@ audio events are in scope there, under these rules.
 - Face identity is local only: templates stay on the Mac, encrypted, deletable, and only for
   people who enrolled. A visitor is "unknown" and gets no profile.
 - Uncertain identity is reported as uncertain, never guessed.
+
+- Medical records (owner, 9 December 2026): each enrolled person's documents and history are kept on
+  this Mac in an encrypted disk image of their own (`gesture_control/medical_record.py`), its key in the
+  Keychain; deleting the key and the image deletes the record. Entries are appended, never rewritten,
+  and keep their source (self, caregiver, clinician, device, document) and date, None when unknown.
+  Medical documents and images never go to OpenAI, Aevron, the vault or GitHub. Reading or analysing
+  them is a later phase, with an open model running on this Mac, once it is shown to be strong enough.
 
 ### Architecture
 
