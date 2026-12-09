@@ -73,6 +73,8 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
 - Order when several are open: no answer > down > called for help > other.
 - Done when: multi-person takes (two down at once, one down and one helping, one down among many
   moving) give the right incidents, every time.
+- First pass (9 December 2026, `docs/experiments/2026-12-09-incidents.md`): `emergency/incidents.py`.
+  The three scenes pass from bodies on a floor; real takes of them are next.
 
 ### P5. The alert manager and responders
 - Site roles (who is on duty where), the ladder of SCOPE §6, acknowledgement and escalation if

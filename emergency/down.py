@@ -131,14 +131,14 @@ class DownWatch:
 
 
 def watch_take(folder, label, floor, zones):
-    """(episodes, seconds per posture per track) for one camera's tracks file."""
+    """(episodes, seconds per posture per track) for one camera's tracks file. Episode times are
+    the take's own monotonic seconds, the same clock for every camera of the take."""
     from emergency.track_take import read_tracks
 
     watch, seconds, previous = DownWatch(floor, zones), {}, {}
     _, frames = read_tracks(Path(folder) / f"tracks-{label}.jsonl")
-    start = frames[0]["timestamp_ns"] / 1e9 if frames else 0.0
     for frame in frames:
-        now = frame["timestamp_ns"] / 1e9 - start
+        now = frame["timestamp_ns"] / 1e9
         for person in frame["people"]:
             _, _, state, rest = watch.step(person["track"], person["points"], now)
             name = "unavailable" if state is None else (f"{state} in {rest}" if rest else state)
@@ -147,6 +147,19 @@ def watch_take(folder, label, floor, zones):
                 per[name] = per.get(name, 0.0) + now - previous[person["track"]]
             previous[person["track"]] = now
     return watch.episodes, seconds
+
+
+def take_start(folder):
+    """The take's first frame time, in its own monotonic seconds, over all its cameras."""
+    import glob
+
+    firsts = []
+    for path in glob.glob(str(Path(folder) / "*-frames.jsonl")):
+        with open(path, encoding="utf-8") as lines:
+            first = lines.readline()
+        if first:
+            firsts.append(json.loads(first)["timestamp_ns"] / 1e9)
+    return min(firsts) if firsts else 0.0
 
 
 def main(argv=None):
@@ -163,10 +176,11 @@ def main(argv=None):
         floor = Floor.from_json(json.loads(floor_path.read_text(encoding="utf-8")))
         episodes, seconds = watch_take(args.take, label, floor, zone_file.read(args.take / f"zones-{label}.json"))
         (args.take / f"down-{label}.json").write_text(json.dumps({"camera": label, "episodes": episodes}) + "\n")
+        start = take_start(args.take)
         print(f"{label}: {len(episodes)} down episodes")
         for episode in episodes:
-            end = "still down" if episode["end"] is None else f"up at {episode['end']:.1f} s"
-            print(f"  track {episode['track']}: lying from {episode['start']:.1f} s, {end}; "
+            end = "still down" if episode["end"] is None else f"up at {episode['end'] - start:.1f} s"
+            print(f"  track {episode['track']}: lying from {episode['start'] - start:.1f} s, {end}; "
                   f"went down in {episode['went_down_s']} s")
         for number, per in sorted(seconds.items()):
             listed = ", ".join(f"{name} {value:.1f} s" for name, value in sorted(per.items(), key=lambda item: -item[1]))

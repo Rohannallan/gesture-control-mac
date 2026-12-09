@@ -643,3 +643,10 @@ DOWN_OWN_MOMENTS = 5
 DOWN_HOLD_S = 10.0
 DOWN_UP_HOLD_S = 3.0
 ZONE_MIN_SCORE = 0.4
+# One event seen by two cameras is one incident (real-world plan P4, emergency/incidents.py): an
+# unnamed sign joins another camera's incident of the same kind begun within INCIDENT_SAME_START_S,
+# by a person whose look is at least INCIDENT_SAME_LOOK alike, when it is the only candidate either
+# way. First values (9 December 2026): the start window from down.py's hold, the look from the first
+# take's same-person similarities (0.39 to 0.78, on one camera; across cameras is unmeasured).
+INCIDENT_SAME_START_S = 5.0
+INCIDENT_SAME_LOOK = 0.5
