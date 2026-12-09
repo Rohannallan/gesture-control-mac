@@ -13,7 +13,7 @@ from pathlib import Path
 from gesture_control.cards import CARDS
 from gesture_control.config import PROMOTED_RULES, RECOVER_S, URGENT_SEND_S, URGENT_SPEECH_MAX_S
 from gesture_control.places import distance_text
-from gesture_control.risk import USUAL, advice, reasons, timings
+from emergency.risk import USUAL, advice, reasons, timings
 from gesture_control.sender import LAB_INCIDENT_PREFIX, job_from_contacts
 
 # Lab performances, not medical thresholds. Pitch is degrees, negative toward the chest.

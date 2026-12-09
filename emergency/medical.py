@@ -4,14 +4,14 @@ Measurements become observations (observations.py), observations and hand signs 
 scene (assist.py). The scene decides; this module only feeds it. Nothing here posts input.
 """
 
-from gesture_control.activity import ActivityWatcher
-from gesture_control.breathing import BreathingWatcher
-from gesture_control.drop import DropWatcher
-from gesture_control.face_signs import face_signs
-from gesture_control.hand_signs import SignWatcher
-from gesture_control.observations import ObservationTracker, measure
+from emergency.activity import ActivityWatcher
+from emergency.breathing import BreathingWatcher
+from emergency.drop import DropWatcher
+from emergency.face_signs import face_signs
+from emergency.hand_signs import SignWatcher
+from emergency.observations import ObservationTracker, measure
 from gesture_control.perception import CHIN, FOREHEAD
-from gesture_control.posture import SITTING, UP, PostureWatcher
+from emergency.posture import SITTING, UP, PostureWatcher
 from gesture_control.views import FRONT, shifted
 
 

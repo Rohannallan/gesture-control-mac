@@ -252,7 +252,7 @@ audio events are in scope there, under these rules.
 - Uncertain identity is reported as uncertain, never guessed.
 
 - Medical records (owner, 9 December 2026): each enrolled person's documents and history are kept on
-  this Mac in an encrypted disk image of their own (`gesture_control/medical_record.py`), its key in the
+  this Mac in an encrypted disk image of their own (`emergency/medical_record.py`), its key in the
   Keychain; deleting the key and the image deletes the record. Entries are appended, never rewritten,
   and keep their source (self, caregiver, clinician, device, document) and date, None when unknown.
   Medical documents and images never go to OpenAI, Aevron, the vault or GitHub. Reading or analysing

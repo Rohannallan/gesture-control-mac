@@ -25,3 +25,4 @@ models/*.tflite
 UI /
 recordings/medical-*-report.md
 bench-env/
+datasets/

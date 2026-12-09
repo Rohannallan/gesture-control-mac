@@ -1,12 +1,12 @@
 """Each person's medical record on this Mac, encrypted (owner, 9 December 2026: storage option 1).
 
-    .venv/bin/python -m gesture_control.medical_record add Rohan report.pdf --kind lab_report \\
+    .venv/bin/python -m emergency.medical_record add Rohan report.pdf --kind lab_report \\
         --date 2026-11-30 --source clinician --by "City Lab" --note "Blood count"
-    .venv/bin/python -m gesture_control.medical_record note Rohan "Started metformin 500 mg" --kind medicine
-    .venv/bin/python -m gesture_control.medical_record list Rohan
-    .venv/bin/python -m gesture_control.medical_record open Rohan 3     # a copy to read, then delete it
-    .venv/bin/python -m gesture_control.medical_record size
-    .venv/bin/python -m gesture_control.medical_record delete Rohan
+    .venv/bin/python -m emergency.medical_record note Rohan "Started metformin 500 mg" --kind medicine
+    .venv/bin/python -m emergency.medical_record list Rohan
+    .venv/bin/python -m emergency.medical_record open Rohan 3     # a copy to read, then delete it
+    .venv/bin/python -m emergency.medical_record size
+    .venv/bin/python -m emergency.medical_record delete Rohan
 
 One encrypted disk image per person (macOS's own AES-256 sparse bundle: it grows only as files are
 added), in ~/Library/Application Support/GestureLayer/records/. Its password is random and kept in the

@@ -18,7 +18,7 @@ import argparse
 import json
 from pathlib import Path
 
-from gesture_control.posture import PostureWatcher
+from emergency.posture import PostureWatcher
 from gesture_control.recording import Frame, load
 from gesture_control.replay import pipeline_for
 from gesture_control.signals import to_seconds

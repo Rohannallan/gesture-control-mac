@@ -3,7 +3,7 @@
 import unittest
 from types import SimpleNamespace
 
-from gesture_control.activity import ActivityWatcher, describe
+from emergency.activity import ActivityWatcher, describe
 from gesture_control.signals import BodyJoint, BodyObservation, Landmark
 
 

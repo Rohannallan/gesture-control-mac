@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.cards import CARDS, REVIEW, urgent_report
 from gesture_control.config import URGENT_SEND_S, URGENT_SPEECH_MAX_S
 from gesture_control.places import NearbyPlaces

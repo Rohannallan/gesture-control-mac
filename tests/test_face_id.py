@@ -16,7 +16,7 @@ from gesture_control.face_id import (
     IdentityTracker, KeychainFaces, LatestIdentity, Person, best_match, decode_prints, encode_prints,
 )
 from gesture_control.app import person_words, who_reply
-from gesture_control.assist import SandboxAssist, follow_up_message, practice_message
+from emergency.assist import SandboxAssist, follow_up_message, practice_message
 from gesture_control.sender import SimulatedSender
 from gesture_control.ruby import Command, CommandInterpreter, CommandRequest, face_name
 from v0_harness import OPEN, hand, run_v0, script

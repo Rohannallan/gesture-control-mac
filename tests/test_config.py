@@ -6,9 +6,14 @@ from pathlib import Path
 
 from v0_harness import ROOT, config, g
 
-from gesture_control import (analysis, body, capture, derive, diagnostics, dictation, dual_pinch, edits, face_id, gestures, head, hotkey, identity, observations, assist, hand_signs, lab_runner, drop, posture_report, body_profile, skeleton, posture, continuity, face_signs, surroundings, breathing, activity, proof_report, health_profile, risk, held, room, held_check, things, vision, rooms, languages, heat, mac_read, mac_act, aevron, obsidian, family, voice_id, body_scan, identity_ask, body_measure, body_check, scale,
-                             intent, interaction, lab, lab_view, mapping, output,
-                             perception, pipeline, recording, replay, signals, theme, tracking, views, watch_camera)
+from emergency import (observations, assist, hand_signs, lab_runner, drop, posture, continuity, face_signs, breathing,
+                       activity, health_profile, risk, rooms)
+from gesture_control import (analysis, body, capture, derive, diagnostics, dictation, dual_pinch, edits, face_id, gestures,
+                             head, hotkey, identity, posture_report, body_profile, skeleton, surroundings, proof_report, held,
+                             room, held_check, things, vision, languages, heat, mac_read, mac_act, aevron, obsidian, family,
+                             voice_id, body_scan, identity_ask, body_measure, body_check, scale, intent, interaction, lab,
+                             lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking,
+                             views, watch_camera)
 
 TUNING = sorted(name for name in vars(config) if name.isupper())
 
@@ -26,7 +31,8 @@ class SingleSource(unittest.TestCase):
         self.assertEqual(sorted(used), TUNING)  # and nothing in the config is unused
 
     def test_no_other_module_defines_a_tuning_value_of_its_own(self):
-        sources = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]
+        sources = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py")),
+                   *sorted((Path(ROOT) / "emergency").glob("*.py"))]
         redefined = [(path.name, name) for path in sources if path.name != "config.py" for name in TUNING
                      if re.search(rf"(?m)^\s*{name}\b[^=\n]*=[^=]", path.read_text())]
         self.assertEqual(redefined, [])

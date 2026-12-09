@@ -1,8 +1,8 @@
 """Each enrolled person's health profile (medical H1), entered in a local form, never by OpenAI.
 
-    .venv/bin/python -m gesture_control.health_profile edit Rohan     # enter or change, question by question
-    .venv/bin/python -m gesture_control.health_profile show Rohan
-    .venv/bin/python -m gesture_control.health_profile delete Rohan
+    .venv/bin/python -m emergency.health_profile edit Rohan     # enter or change, question by question
+    .venv/bin/python -m emergency.health_profile show Rohan
+    .venv/bin/python -m emergency.health_profile delete Rohan
 
 Only for someone whose face Ruby knows (face_id), and only after they agree. A visitor gets
 none. The profile stays on this Mac, in the login Keychain (encrypted), and is deleted with the
@@ -181,7 +181,7 @@ def open_form(name):
     True once Terminal took it. The answers are typed there, on this Mac; Ruby never hears them."""
     root = Path(__file__).resolve().parent.parent
     command = shlex.join(["cd", str(root)]) + " && " + shlex.join(
-        [sys.executable, "-m", "gesture_control.health_profile", "edit", name])
+        [sys.executable, "-m", "emergency.health_profile", "edit", name])
     script = f'tell application id "com.apple.Terminal"\n  do script {json.dumps(command)}\n  activate\nend tell\n'
     try:
         subprocess.run(["/usr/bin/osascript", "-e", script], check=True, timeout=20, capture_output=True)

@@ -6,12 +6,12 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.cards import CARDS
 from gesture_control.config import CHECKIN_SEND_S, URGENT_SEND_S
 from gesture_control.face_id import Person
-from gesture_control.health_profile import HealthProfile
-from gesture_control.risk import MATCHES, SOONER, USUAL, advice, reasons, timings
+from emergency.health_profile import HealthProfile
+from emergency.risk import MATCHES, SOONER, USUAL, advice, reasons, timings
 from gesture_control.sender import SimulatedSender
 
 TODAY = date(2026, 12, 5)

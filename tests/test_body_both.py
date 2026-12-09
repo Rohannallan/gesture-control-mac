@@ -23,7 +23,7 @@ from v0_harness import OPEN, hand, run_v0, script
 
 from gesture_control import app, hud
 from gesture_control.config import BODY_INTERVAL_S, IDENTITY_INTERVAL_S
-from gesture_control.medical import MedicalWatch
+from emergency.medical import MedicalWatch
 from gesture_control.recording import SIGNALS
 from gesture_control.ruby import Command, _contained_command
 from gesture_control.signals import BodyJoint, BodyObservation, Landmark

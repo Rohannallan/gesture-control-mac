@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from gesture_control.assist import SandboxAssist, what_ruby_noticed
+from emergency.assist import SandboxAssist, what_ruby_noticed
 from gesture_control.config import CHIN_UP_PITCH, COLLAPSE_PITCH, EVIDENCE_WINDOW_S, OBSERVATION_HISTORY_S
-from gesture_control.observations import Q0, Q1, Q2, ObservationTracker, measure, overlay_lines, relation, Interval
+from emergency.observations import Q0, Q1, Q2, ObservationTracker, measure, overlay_lines, relation, Interval
 from gesture_control.sender import SimulatedSender
 
 

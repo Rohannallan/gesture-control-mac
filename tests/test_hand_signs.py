@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.config import SIGN_REPEAT_S, SOS_PALM_SEND_S, SOS_PALM_WARN_S
-from gesture_control.hand_signs import SignWatcher, shape
+from emergency.hand_signs import SignWatcher, shape
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import Landmark
 

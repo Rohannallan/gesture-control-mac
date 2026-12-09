@@ -8,9 +8,9 @@ incident at once and evidence is never merged between them. The room whose camer
 control is the owner's, and keeps the app's own scenes and Ruby's microphone; another room's
 words are said on the Mac with the room's name first (R2 gives each room its own speaker).
 
-    .venv/bin/python -m gesture_control.rooms                      which camera is in which room
-    .venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"
-    .venv/bin/python -m gesture_control.rooms kreo --clear          back to a second angle on you
+    .venv/bin/python -m emergency.rooms                      which camera is in which room
+    .venv/bin/python -m emergency.rooms kreo "Grandmother's room"
+    .venv/bin/python -m emergency.rooms kreo --clear          back to a second angle on you
 
 Names are kept in ~/Library/Application Support/GestureLayer/rooms.json.
 """
@@ -18,10 +18,10 @@ Names are kept in ~/Library/Application Support/GestureLayer/rooms.json.
 import sys
 from pathlib import Path
 
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.cameras import CHOICE_PATH, _load, _save, spoken
-from gesture_control.continuity import BodyContinuity
-from gesture_control.medical import MedicalWatch
+from emergency.continuity import BodyContinuity
+from emergency.medical import MedicalWatch
 from gesture_control.sender import SimulatedSender
 from gesture_control.skeleton import LabNarration
 
@@ -135,7 +135,7 @@ def main(argv=None):
         return 0
     camera, rest = argv[0], argv[1:]
     if camera not in ("mac", "kreo") or not rest:
-        print('Use: python -m gesture_control.rooms kreo "Grandmother\'s room"   or   kreo --clear')
+        print('Use: python -m emergency.rooms kreo "Grandmother\'s room"   or   kreo --clear')
         return 2
     if rest == ["--clear"]:
         name_room(camera, None)

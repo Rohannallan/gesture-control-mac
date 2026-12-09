@@ -21,7 +21,7 @@ import numpy as np
 from gesture_control.config import (
     BREATHING_MIN_STRENGTH, BREATHING_PROVEN, BREATHING_STILL_WIDTHS, BREATHING_WINDOW_S,
 )
-from gesture_control.drop import shoulders
+from emergency.drop import shoulders
 
 _RATE_HZ = 15.0  # the body model's rate, which the readings are resampled to
 _BAND_HZ = (0.1, 0.7)  # 6 to 42 a minute

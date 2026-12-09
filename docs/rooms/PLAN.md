@@ -75,8 +75,8 @@ only; "stop watching the other room" goes back to exactly what was on before (on
 usual second angle). Nothing about it is remembered for the next session. Turning it off is
 refused while that room has a real (production) alert open.
 
-- `gesture_control/rooms.py`: a camera is given a room name with
-  `.venv/bin/python -m gesture_control.rooms kreo "Grandmother's room"` (`--clear` takes it away).
+- `emergency/rooms.py`: a camera is given a room name with
+  `.venv/bin/python -m emergency.rooms kreo "Grandmother's room"` (`--clear` takes it away).
   Without a name, the second camera stays a second angle on the owner, as before.
 - In combined mode, a named watching camera gets a `RoomWatch`: its own medical watch, lab scene,
   medical scene, face check (a second `LatestIdentity`), body model and person. The owner's own

@@ -26,7 +26,7 @@ import Quartz  # noqa: E402
 from mediapipe.tasks.python import vision  # noqa: E402
 
 from gesture_control import cameras as camera_choice, capture, config, mapping, perception, recording, views  # noqa: E402
-from gesture_control.assist import _QuietPlaces  # noqa: E402
+from emergency.assist import _QuietPlaces  # noqa: E402
 from gesture_control.sender import SimulatedSender  # noqa: E402
 from gesture_control.signals import to_seconds  # noqa: E402
 

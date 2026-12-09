@@ -9,9 +9,9 @@ from test_both_cameras import _Both, _Watcher
 from v0_harness import OPEN, hand, run_v0, script
 
 from gesture_control import app
-from gesture_control.assist import COLLAPSE_HOLD_S
+from emergency.assist import COLLAPSE_HOLD_S
 from gesture_control.ruby import Command, CommandRequest
-from gesture_control.rooms import RoomWatch, main, name_room, room_names
+from emergency.rooms import RoomWatch, main, name_room, room_names
 from gesture_control.sender import SimulatedSender
 
 GRAN = "Grandmother's room"

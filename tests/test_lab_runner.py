@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from gesture_control import assist, lab_runner
-from gesture_control.lab_runner import Run, labelled, report, run
-from gesture_control.medical import MedicalWatch
+from emergency import assist, lab_runner
+from emergency.lab_runner import Run, labelled, report, run
+from emergency.medical import MedicalWatch
 from gesture_control.recording import ONSET, Annotation, Frame, Heard, Placed, Seen, SessionRecorder, load
 from gesture_control.signals import BodyJoint, BodyObservation, Landmark
-from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
+from emergency.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 
 FIXTURES = Path(__file__).parent / "fixtures" / "recordings"

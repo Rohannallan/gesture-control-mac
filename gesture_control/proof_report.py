@@ -17,8 +17,8 @@ import re
 import statistics
 from pathlib import Path
 
-from gesture_control.activity import ActivityWatcher
-from gesture_control.breathing import BreathingWatcher
+from emergency.activity import ActivityWatcher
+from emergency.breathing import BreathingWatcher
 from gesture_control.config import BREATHING_WINDOW_S
 from gesture_control.recording import Frame, load
 from gesture_control.signals import to_seconds

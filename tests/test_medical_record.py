@@ -9,8 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from gesture_control import medical_record
-from gesture_control.medical_record import TIMELINE, append, entries, image_path, line, main
+from emergency import medical_record
+from emergency.medical_record import TIMELINE, append, entries, image_path, line, main
 
 
 class FakeImage:

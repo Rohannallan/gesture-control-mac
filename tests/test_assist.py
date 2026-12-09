@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from gesture_control.assist import (
+from emergency.assist import (
     ARMS_HOLD_S, COLLAPSE_HOLD_S, LEAN_HOLD_S, SHAKE_HOLD_S,
     SandboxAssist, follow_up_message,
     load_contacts, practice_message, what_ruby_noticed,

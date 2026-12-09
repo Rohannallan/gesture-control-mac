@@ -2,7 +2,7 @@
 
 import unittest
 
-from gesture_control.face_signs import describe, face_signs
+from emergency.face_signs import describe, face_signs
 from gesture_control.perception import BLENDSHAPES, FACE_MESH_POINTS, MESH
 from gesture_control.signals import HeadObservation, Landmark
 

@@ -30,6 +30,13 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
 - The medical layer and lab move to their own package (`emergency/`), with no import of Ruby or
   the cursor. Ruby and gesture control call it through one narrow interface.
 - Done when: the existing medical tests pass from the new package and nothing in it imports Ruby.
+- Done in two steps. Step 1 (9 December 2026): sixteen modules moved to `emergency/`
+  (medical, assist, observations, drop, posture, activity, breathing, face_signs, hand_signs,
+  lab_runner, scenarios, health_profile, medical_record, risk, rooms, continuity), with
+  `emergency/dataset_recorder.py` new; `tests/test_product_boundary.py` checks nothing reaches Ruby
+  or the cursor. Step 2, after the WhatsApp work in progress is committed: `sender` (alerts),
+  `cards` and `places`, and Ruby's own messages split from the product's alerts. The one known link
+  left, `gesture_control.recording` and `.replay` loading the cursor's modules, ends with P2's recording format.
 
 ### P1. Seeing everyone: a perception bench
 - Compare on this Mac, on our own footage: MediaPipe (multi-pose), RTMO / RTMPose (Apache-2.0),

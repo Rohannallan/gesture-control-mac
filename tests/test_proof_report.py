@@ -3,8 +3,8 @@
 import unittest
 from types import SimpleNamespace
 
-from gesture_control.activity import Activity
-from gesture_control.breathing import Breathing
+from emergency.activity import Activity
+from emergency.breathing import Breathing
 from gesture_control.proof_report import expected, report, section
 
 

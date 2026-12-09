@@ -52,7 +52,7 @@ from gesture_control.config import (
 )
 from gesture_control.diagnostics import Metrics, control_banner, draw_overlay, status_lines
 from gesture_control.dual_pinch import ClipTransform
-from gesture_control.continuity import BodyContinuity, body_in_view
+from emergency.continuity import BodyContinuity, body_in_view
 from gesture_control.body_profile import BodyProfiles, KeychainBodies, describe as describe_profile
 from gesture_control.body_check import TAPED
 from gesture_control.body_scan import SAID, BodyScan, closing_words, kept, note_block
@@ -60,12 +60,12 @@ from gesture_control.family import write_body_scan
 from gesture_control.scan_pictures import ScanPictures
 from gesture_control.scan_pictures import clear as clear_scan_pictures
 from gesture_control.derive import body_signals, side_line
-from gesture_control.activity import describe as describe_activity
-from gesture_control.breathing import describe as describe_breathing
-from gesture_control.face_signs import describe as describe_face
-from gesture_control.health_profile import KeychainHealth, OnFile, open_form
+from emergency.activity import describe as describe_activity
+from emergency.breathing import describe as describe_breathing
+from emergency.face_signs import describe as describe_face
+from emergency.health_profile import KeychainHealth, OnFile, open_form
 from gesture_control.face_id import PERSON_ID, KeychainFaces, LatestIdentity, Person, heard_person, linked_person, look
-from gesture_control.posture import OUT_OF_VIEW, classify
+from emergency.posture import OUT_OF_VIEW, classify
 from gesture_control.body import LatestModel, OneReading
 from gesture_control.head import LatestHead
 from gesture_control.hotkey import SHORTCUT_NAME, GlobalHotkey
@@ -79,7 +79,7 @@ from gesture_control.output import QuartzMouseOutput, ensure_event_access
 from gesture_control.held import HeldLook, best as best_held
 from gesture_control.openai_ruby import api_key
 from gesture_control.perception import FaceLandmarker, HandLandmarker, ObjectDetector, PoseLandmarker, ThingEmbedder
-from gesture_control.rooms import RoomWatch, room_names
+from emergency.rooms import RoomWatch, room_names
 from gesture_control.things import EMPTY, Teaching, Things, spoken_name
 from gesture_control.vision import DetailedLook, face_in_close_up
 from gesture_control.room import Room
@@ -90,10 +90,10 @@ from gesture_control.watch_camera import WatchingCamera
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
 )
-from gesture_control.assist import SandboxAssist, load_contacts
+from emergency.assist import SandboxAssist, load_contacts
 from gesture_control.cards import REVIEW
-from gesture_control.medical import MedicalWatch, linked_flags
-from gesture_control.observations import overlay_lines
+from emergency.medical import MedicalWatch, linked_flags
+from emergency.observations import overlay_lines
 from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns, to_seconds
@@ -1622,7 +1622,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 return "blocked", (f"{spoken(camera_choice)[0].upper()}{spoken(camera_choice)[1:]} has gesture "
                                    "control, sir. Give it to the other camera first." if camera_choice in names
                                    else "No camera has a room name yet, sir. In Terminal: python -m "
-                                        "gesture_control.rooms kreo, then the room's name.")
+                                        "emergency.rooms kreo, then the room's name.")
             if other(camera_choice) not in present():
                 return "blocked", missing_words(other(camera_choice), present())
             rooms_on, watched_before_rooms = True, watcher is not None

@@ -1,7 +1,7 @@
 """The lab runner (medical M4): replay labelled recordings through the medical engine.
 
-    .venv/bin/python -m gesture_control.lab_runner            # every labelled recording
-    .venv/bin/python -m gesture_control.lab_runner recordings/rw05-take1 recordings/normal-evening
+    .venv/bin/python -m emergency.lab_runner            # every labelled recording
+    .venv/bin/python -m emergency.lab_runner recordings/rw05-take1 recordings/normal-evening
 
 Record a scenario with its catalogue ID as the label, for example in the lab:
 
@@ -25,12 +25,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.config import CHECKIN_SEND_S, GATE_FALSE_CHECKINS_PER_HOUR, PROMOTED_RULES
-from gesture_control.medical import MedicalWatch
+from emergency.medical import MedicalWatch
 from gesture_control.recording import ONSET, WATCH, Frame, Heard, Placed, Seen, Toggle, load
 from gesture_control.replay import pipeline_for
-from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
+from emergency.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import to_seconds
 from gesture_control.skeleton import LabNarration

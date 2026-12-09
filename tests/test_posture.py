@@ -3,7 +3,7 @@
 import unittest
 
 from gesture_control.config import POSTURE_HOLD_S
-from gesture_control.posture import (
+from emergency.posture import (
     HEAD_LOW, LEANING_LEFT, LEANING_RIGHT, OUT_OF_VIEW, SITTING, UP, PostureWatcher, classify,
 )
 from gesture_control.signals import BodyDerivedSignals

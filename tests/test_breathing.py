@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from gesture_control.breathing import breathing, describe
+from emergency.breathing import breathing, describe
 from gesture_control.config import BREATHING_WINDOW_S
 
 

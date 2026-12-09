@@ -6,7 +6,7 @@ from datetime import date
 from unittest import mock
 
 from gesture_control import face_id
-from gesture_control.health_profile import HealthProfile, KeychainHealth, form, main
+from emergency.health_profile import HealthProfile, KeychainHealth, form, main
 
 from test_face_id import _FakeKeychain
 

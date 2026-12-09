@@ -38,9 +38,9 @@ The three jobs:
 
 | Part | Where | State |
 |---|---|---|
-| Scenario catalogue | `gesture_control/scenarios.py`, `docs/medical/SCENARIOS.md` | 128 IDs: RW (emergencies), HS (signs), D (look-alikes), E (system), legacy |
+| Scenario catalogue | `emergency/scenarios.py`, `docs/medical/SCENARIOS.md` | 128 IDs: RW (emergencies), HS (signs), D (look-alikes), E (system), legacy |
 | Recorder | `--record NAME --label ID`, both cameras, `v`/`i` keys | Working |
-| Lab runner | `gesture_control/lab_runner.py` → `recordings/medical-lab-report.md` | Scores one final label per take |
+| Lab runner | `emergency/lab_runner.py` → `recordings/medical-lab-report.md` | Scores one final label per take |
 | Owner's takes | `recordings/rw01`…`rw13`, 21 labelled takes | 16 pass, 5 fail (RW02 ×2, RW05, rw01, rw01-2) |
 | Body rules | drop, lean, collapse, shaking, arms; activity readout | All lab only |
 | Research on real emergencies | `docs/medical/REAL_WORLD.md` | 8 Dec |
@@ -82,8 +82,8 @@ The three jobs:
 | 7 emergency cards | `gesture_control/cards.py` | stroke, chest, breathing, choking, seizure, unresponsive, fall. Steps "Awaiting medical review" |
 | Report matching | `cards.urgent_report` | Words → card; rejects negations, hypotheticals, past talk |
 | Escalation | `config.CHECKIN_*`, M3b | 20 / 35 / 45 s; urgent spoken report sends 10 s after Ruby finishes |
-| Risk from the profile | `gesture_control/risk.py` `MATCHES` | Condition ↔ sign, can only make waits shorter |
-| Health profile | `gesture_control/health_profile.py` | Age, conditions, medicines, allergies, doctor, blood group, hospital; per-part consent; Keychain |
+| Risk from the profile | `emergency/risk.py` `MATCHES` | Condition ↔ sign, can only make waits shorter |
+| Health profile | `emergency/health_profile.py` | Age, conditions, medicines, allergies, doctor, blood group, hospital; per-part consent; Keychain |
 | Ruby's medical behaviour | `Ruby training/personality.txt` | First responder, calm, one step at a time, 112 only for danger to life, never diagnoses |
 | Alert sender | `gesture_control/sender.py` | WhatsApp → email → SMS, one contact at a time, follow-up on "I'm okay" |
 

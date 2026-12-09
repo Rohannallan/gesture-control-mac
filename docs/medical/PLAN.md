@@ -141,7 +141,7 @@ outlines, because I will be different than person B."
 
 **B3 as built (5 December 2026).** From the owner's posture takes P01 to P11, checked on P12:
 sitting, head low, leaning left, leaning right, up, out of view, each with one written rule
-(`gesture_control/posture.py`) and a 1 s hold. Slouched, reclined and low in the chair are not
+(`emergency/posture.py`) and a 1 s hold. Slouched, reclined and low in the chair are not
 yet told from sitting, standing not from bent down, leaning forward not from head on the desk:
 `docs/experiments/2026-12-05-named-postures.md` says why. Postures are shown in the lab and the
 detailed view; no rule acts on them yet, and the lab report is unchanged. The owner's body
@@ -214,7 +214,7 @@ with that camera; record the key scenarios where it will sit.
 
 RW01 (falling forward onto folded arms) was invisible: the chin-down rule needs the face, and
 the face vanishes. The owner's takes showed what stays visible: the shoulders fall sharply as
-the face goes, then stay down. `gesture_control/drop.py` watches that from raw body landmarks,
+the face goes, then stay down. `emergency/drop.py` watches that from raw body landmarks,
 in the person's own shoulder-widths so distance from the camera does not change it. Falls
 dropped 0.45–0.73 widths, a slow nap 0.22; the trigger is 0.35 (DROP_WIDTHS). Held 3 s, it
 opens a check-in: "You went down suddenly. Are you okay?" A visible face or shoulders back up
@@ -244,14 +244,14 @@ matches what Ruby sees better than phone photos.
 
 ## M4 as built: the lab runner and the gate
 
-- `gesture_control/scenarios.py`: the catalogue. Every RW, HS, D and E scenario of SCENARIOS.md,
+- `emergency/scenarios.py`: the catalogue. Every RW, HS, D and E scenario of SCENARIOS.md,
   "NORMAL" for hours of ordinary use, and the owner's S0–S19 with the scope's revised reading
   (§21: observations, never emergencies). Each has its expected result with nobody answering:
   OBS (no check-in), CHECK (check-in, nothing sent) or E-SIM (simulated alert), and the rule
   that should catch it. Voice scenarios are tested in tests/, not replayed.
-- `gesture_control/medical.py`: the medical engine for one frame, now shared by the live app and
+- `emergency/medical.py`: the medical engine for one frame, now shared by the live app and
   the runner, so the lab tests exactly what production runs.
-- `gesture_control/lab_runner.py` replays every recording whose `--label` is a catalogue ID, in
+- `emergency/lab_runner.py` replays every recording whose `--label` is a catalogue ID, in
   the lab scene with a sender that cannot reach the network, and writes
   `recordings/medical-lab-report.md`: each run against its expectation, then per rule the
   emergencies caught, hours of ordinary life, false check-ins and their rate per hour (§30).
@@ -286,7 +286,7 @@ matches what Ruby sees better than phone photos.
 
 ## M3c as built: silent signs
 
-- `gesture_control/hand_signs.py` reads hand shapes from the raw 2D landmarks: open (spread),
+- `emergency/hand_signs.py` reads hand shapes from the raw 2D landmarks: open (spread),
   tucked palm, tucked fist, thumbs up, fist. The thumb tells the Signal for Help (thumb inside)
   from Wispr Flow's fist (thumb outside) and a click (thumb to index).
 - Signal for Help: tucked palm then tucked fist, each 0.3 s, the fist within 2 s. Once asks again;
@@ -337,7 +337,7 @@ matches what Ruby sees better than phone photos.
 
 ## M2 as built
 
-- `gesture_control/observations.py`. A **Measurement** is one quantity from one frame with its
+- `emergency/observations.py`. A **Measurement** is one quantity from one frame with its
   unit and grade: Q0 unavailable, Q1 in view but unreadable, Q2 relative (camera landmarks). Q3
   and Q4 are never assigned; nothing is calibrated or validated (§7).
 - An **Observation** follows one sign: chin down, hands still, both hands moving fast, both arms

@@ -2,7 +2,7 @@
 
 Nine takes, the Mac's camera in front and the Kreo on the right, both recording: RW01–RW06,
 RW08, RW09 (recordings/rw01-4, rw02, rw02-2, rw03 … rw09). Replayed with
-`python -m gesture_control.lab_runner`. Every one of them linked the two cameras (both named him).
+`python -m emergency.lab_runner`. Every one of them linked the two cameras (both named him).
 
 | Take | Expected | Before | After the two changes below |
 |---|---|---|---|

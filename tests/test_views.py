@@ -15,14 +15,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gesture_control import views
-from gesture_control.assist import SandboxAssist
+from emergency.assist import SandboxAssist
 from gesture_control.config import FRONT_UPRIGHT, VIEW_MIN_READINGS, VIEW_SIDE_YAW_DEG
-from gesture_control.lab_runner import run
-from gesture_control.medical import MedicalWatch, combine, linked_flags
+from emergency.lab_runner import run
+from emergency.medical import MedicalWatch, combine, linked_flags
 from gesture_control.recording import Frame, Placed, load
 from gesture_control.replay import replay
 from gesture_control.ruby import Command, CommandRequest, camera_place, camera_where, idle_place
-from gesture_control.scenarios import OBS
+from emergency.scenarios import OBS
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import (
     BodyDerivedSignals, BodyJoint, BodyObservation, DerivedSignalFrame, Landmark,

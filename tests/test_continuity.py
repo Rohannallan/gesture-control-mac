@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from gesture_control.config import CONTINUITY_GAP_S, IDENTITY_LOST_S
-from gesture_control.continuity import BodyContinuity, belongs, body_in_view
+from emergency.continuity import BodyContinuity, belongs, body_in_view
 from gesture_control.face_id import PERSON_ID, IdentityTracker, Person
 from gesture_control.signals import BodyJoint, BodyObservation, HeadObservation, Landmark
 

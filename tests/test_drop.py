@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from gesture_control.config import DROP_WIDTHS
-from gesture_control.drop import DropWatcher, shoulders
+from emergency.drop import DropWatcher, shoulders
 from gesture_control.signals import BodyJoint, Landmark
 
 

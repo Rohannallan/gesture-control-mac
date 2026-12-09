@@ -44,7 +44,7 @@ from gesture_control.body_profile import summarise, values
 from gesture_control.config import (SCAN_AWAY_S, SCAN_GAP_S, SCAN_HUSH_S, SCAN_PROBLEM_S, SCAN_READINGS,
                                     SCAN_REPEAT_S, SCAN_SAY_S, SCAN_SETTLE, SCAN_SETTLE_CM, SCAN_STILL, SCAN_STUCK_S,
                                     SCAN_TURN_S, SCAN_VISIBLE)
-from gesture_control.continuity import belongs
+from emergency.continuity import belongs
 from gesture_control.scale import marker_cm_per_pixel
 
 FRONT, SIDE, SCALE, AWAY = "front", "side", "scale", "away"
