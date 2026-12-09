@@ -10,7 +10,7 @@ from unittest import mock
 from gesture_control import assist, lab_runner
 from gesture_control.lab_runner import Run, labelled, report, run
 from gesture_control.medical import MedicalWatch
-from gesture_control.recording import Frame, Heard, Placed, Seen, SessionRecorder, load
+from gesture_control.recording import ONSET, Annotation, Frame, Heard, Placed, Seen, SessionRecorder, load
 from gesture_control.signals import BodyJoint, BodyObservation, Landmark
 from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
@@ -25,8 +25,11 @@ class Catalogue(unittest.TestCase):
         ids = set(re.findall(r"^\| (RW\d\d|HS\d\d|D\d\d|E\d\d) \|", text, re.M))
         self.assertEqual(ids - set(CATALOGUE), set())  # owner, 5 December 2026: nothing is skipped
         by_hand = {id for id, scenario in CATALOGUE.items() if not scenario.replay}
-        self.assertEqual(by_hand, {"E04", "E05", "E06", "E09", "E10", "E13", "E14", "E17"})  # about the Mac, not the camera
+        self.assertEqual(by_hand, {"E04", "E05", "E06", "E09", "E10", "E13", "E14", "E17", "MED39"})  # about the Mac
         self.assertTrue({f"S{n}" for n in range(20)} <= set(CATALOGUE))  # the owner's S0–S19 (§21)
+
+    def test_every_research_card_is_in_the_catalogue(self):  # medical-emergency-research, 9 December 2026
+        self.assertEqual({id for id in CATALOGUE if id.startswith("MED")}, {f"MED{n:02d}" for n in range(1, 47)})
 
     def test_rules_are_known_and_results_are_known(self):
         for scenario in CATALOGUE.values():
@@ -54,6 +57,13 @@ class Replay(unittest.TestCase):
                 result = run(dataclasses.replace(take, events=tuple(events)), "take", "RW08")
                 self.assertEqual(result.outcome, outcome)
 
+    def test_the_onset_key_is_read_back_from_the_recording(self):
+        take = load(FIXTURES / "index_pinch_front_a.jsonl")
+        first = next(event for event in take.events if isinstance(event, Frame)).raw.processed_timestamp_ns
+        marked = dataclasses.replace(take, annotations=(Annotation(first + 2 * 10**9, ONSET),))
+        self.assertEqual(run(marked, "take", "D24").onset_at, 2.0)
+        self.assertIsNone(run(take, "take", "D24").onset_at)
+
     def test_only_labels_in_the_catalogue_are_replayed(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, label in (("a", "rw05"), ("b", "my experiment"), ("c", None)):
@@ -72,10 +82,23 @@ class Report(unittest.TestCase):
         text = report(runs)
         self.assertIn("| collapse | 1 of 1 | 1.50 h | 2 | 1.3 | not set | no |", text)
         self.assertIn("| drop | 0 of 1 | 1.50 h | 0 | 0.0 | not set | no |", text)  # RW01 is the drop rule's
-        self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 90.0 s | E-SIM | OBS | none | none | **no** |", text)
+        self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 90.0 s | E-SIM | OBS | none | none | no mark | **no** |",
+                      text)
         self.assertIn("Not recorded yet", text)
         self.assertIn("- E05: Wi-Fi down during an alert", text)
-        self.assertIn("Emergencies no rule catches yet: RW02, RW04, RW26, RW38, RW39.", text)
+        self.assertIn("Emergencies no rule catches yet: MED26, MED29, MED31, MED32, RW02, RW04, RW26, RW38, RW39.", text)
+
+    def test_a_take_that_ends_before_its_check_in_could_send_is_too_short_not_a_miss(self):
+        short = Run("rw01", "RW01", 65.6, CHECK, ((39.3, "lean"),), None, opened_at=39.3)
+        long = Run("rw01-2", "RW01", 174.1, CHECK, ((19.2, "collapse"),), None, opened_at=19.2)
+        text = report([short, long])
+        self.assertIn("| rw01 | RW01 Faints forward onto the desk and stays | 65.6 s | E-SIM | CHECK | lean at 39.3 s | "
+                      "none | no mark | too short |", text)
+        self.assertIn("collapse at 19.2 s | none | no mark | **no** |", text)
+
+    def test_the_check_in_and_the_alert_are_timed_from_the_onset_mark(self):
+        item = Run("rw42", "MED42", 125.0, E_SIM, ((26.5, "drop"),), 71.5, onset_at=20.0, opened_at=26.5)
+        self.assertIn("| opened +6.5 s, alert +51.5 s | yes |", report([item]))
 
 
 class TwoCameras(unittest.TestCase):

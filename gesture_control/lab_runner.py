@@ -12,7 +12,9 @@ live app, on the recorded clock, in the lab scene: alerts are simulated by a sen
 reach the network. What Ruby heard during the recording (a reported symptom, "I'm okay", "send
 the alert") is handed to the scene at the moment she heard it; otherwise nobody answers. The report gives each rule its own numbers
 (scope §30): emergencies caught, false check-ins per hour of ordinary life, and the time to the
-check-in. Nothing here promotes a rule: the owner reads the report and adds a rule to
+check-in. A take with an onset mark (key `o` while recording) is also timed from the moment the
+emergency began: onset to the first check-in or report, and onset to the alert. A take that ends before
+its open check-in or report could have sent reads "too short", not a miss. Nothing here promotes a rule: the owner reads the report and adds a rule to
 PROMOTED_RULES in config.py.
 """
 
@@ -24,9 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gesture_control.assist import SandboxAssist
-from gesture_control.config import GATE_FALSE_CHECKINS_PER_HOUR, PROMOTED_RULES
+from gesture_control.config import CHECKIN_SEND_S, GATE_FALSE_CHECKINS_PER_HOUR, PROMOTED_RULES
 from gesture_control.medical import MedicalWatch
-from gesture_control.recording import WATCH, Frame, Heard, Placed, Seen, Toggle, load
+from gesture_control.recording import ONSET, WATCH, Frame, Heard, Placed, Seen, Toggle, load
 from gesture_control.replay import pipeline_for
 from gesture_control.scenarios import CATALOGUE, CHECK, E_SIM, OBS, REPORTS, RULES, URGENT
 from gesture_control.sender import SimulatedSender
@@ -52,6 +54,21 @@ class Run:
     alert_at: float | None
     reported: bool = False  # a spoken symptom opened a card
     cameras: int = 1  # 2 when the take's watch/ recording was replayed with it
+    onset_at: float | None = None  # the take's onset mark, from the start; None when it has none
+    opened_at: float | None = None  # the first check-in or report, from the start
+
+    def too_short(self):
+        """It ended before what it opened could have sent: neither a pass nor a miss."""
+        return (self.alert_at is None and self.opened_at is not None
+                and self.seconds < self.opened_at + CHECKIN_SEND_S)
+
+    def from_onset(self):
+        """Onset to the first check-in or report and to the alert, in words for the report."""
+        if self.onset_at is None:
+            return "no mark"
+        parts = [f"{label} +{round(at - self.onset_at, 1)} s" for label, at in
+                 (("opened", self.opened_at), ("alert", self.alert_at)) if at is not None]
+        return ", ".join(parts) or "nothing"
 
 
 class _Camera:
@@ -103,7 +120,7 @@ def run(recording, name, scenario, watching=None):
         contacts.write_text('{"name": "Rohan"}', encoding="utf-8")
         scene = SandboxAssist(sender, Path(folder) / "log", contacts, lab=True)
         scene.observations = medical.observations
-        start, now, checkins, alert_at, phase, urgent = None, 0.0, [], None, "idle", False
+        start, now, checkins, alert_at, phase, urgent, opened_at = None, 0.0, [], None, "idle", False, None
         reading = None  # the camera the medical layer last read
         for role, event in _events(recordings):
             camera = cameras[role]
@@ -159,14 +176,18 @@ def run(recording, name, scenario, watching=None):
                 if scene.drill == "manual" and not checkins:
                     checkins.append((round(now - start, 1), "signs"))
             urgent = urgent or scene.phase == "urgent"
+            if opened_at is None and (checkins or urgent):
+                opened_at = round(now - start, 1)
             if sender.jobs and alert_at is None:
                 alert_at = round(now - start, 1)
             phase = scene.phase
         for camera in cameras.values():
             camera.pipeline.shutdown()
     outcome = E_SIM if sender.jobs else URGENT if urgent else CHECK if checkins else OBS
+    marks = [to_seconds(note.timestamp_ns) for note in recording.annotations if note.label == ONSET]
+    onset_at = round(marks[0] - start, 1) if marks and start is not None else None
     return Run(name, scenario, round(now - start, 1) if start is not None else 0.0, outcome, tuple(checkins), alert_at,
-               urgent, len(cameras))
+               urgent, len(cameras), onset_at, opened_at)
 
 
 def labelled(folders):
@@ -183,16 +204,18 @@ def labelled(folders):
 def report(runs):
     """The lab report as Markdown: every run, then each rule's numbers and the gate."""
     lines = ["# Medical lab report", "", "Replays of labelled recordings, with what Ruby heard in each.", "",
-             "| Recording | Scenario | Length | Expected | Result | Check-ins | Alert | Pass |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| Recording | Scenario | Length | Expected | Result | Check-ins | Alert | From onset | Pass |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for item in runs:
         scenario = CATALOGUE[item.scenario]
         checks = ", ".join(f"{rule} at {t} s" for t, rule in item.checkins) or "none"
         alert = f"{item.alert_at} s" if item.alert_at is not None else "none"
-        passed = "yes" if item.outcome in scenario.expected else "**no**"
+        passed = ("yes" if item.outcome in scenario.expected
+                  else "too short" if E_SIM in scenario.expected and item.too_short() else "**no**")
         cameras = " (2 cameras)" if item.cameras == 2 else ""
         lines.append(f"| {item.name}{cameras} | {item.scenario} {scenario.title} | {item.seconds} s | "
-                     f"{' or '.join(sorted(scenario.expected))} | {item.outcome} | {checks} | {alert} | {passed} |")
+                     f"{' or '.join(sorted(scenario.expected))} | {item.outcome} | {checks} | {alert} | "
+                     f"{item.from_onset()} | {passed} |")
     lines += ["", "## Rules", "",
               "| Rule | Emergencies caught | Ordinary life | False check-ins | Per hour | Bar | In production |",
               "|---|---|---|---|---|---|---|"]

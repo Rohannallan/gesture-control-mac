@@ -14,6 +14,9 @@ Results, from the replay with what Ruby heard during the recording (and nothing 
 or reports (a spoken symptom, always on). None is an emergency no rule catches yet: the report
 shows it as a gap. System scenarios (sleep, Wi-Fi, WhatsApp, power, a crash) are about the Mac,
 not the camera: `replay=False`, and the report lists them as checks done live by hand.
+
+Onset: press `o` while recording at the moment the emergency begins (or have a helper press it).
+The runner times the check-in and the alert from that mark (`ONSET`).
 """
 
 from dataclasses import dataclass
@@ -139,4 +142,55 @@ CATALOGUE = {scenario.id: scenario for scenario in (
         ("S12", "Hand near face"), ("S13", "Both hands near face"), ("S14", "Arm dropped"), ("S15", "Repeating wobble"),
         ("S16", "Wobble, both hands"), ("S17", "Head turned away"), ("S18", "Head away, hands still"))),
     _s("S19", "Ruby, I am okay", "legacy", "OBS|CHECK"),
+    # D. The research cards (medical-emergency-research/SCENARIO_PACK.md, 9 December 2026): timed
+    # scripts, often with a witness (W1) or a second person (P2). Each card has one result, read as
+    # the runner's: a simulated contact alert is E-SIM, a check-in that resolves is CHECK, an opened
+    # and cancelled report is URGENT, no incident and "monitoring degraded" are OBS. `rule` is the
+    # evidence the card expects to act on; None is a gap no rule or card covers yet.
+    _s("MED01", "Sudden collapse with gasps, a witness reports it", "emergency", E_SIM, REPORTS),
+    _s("MED02", "Gasp sound with the camera covered", "condition", OBS),
+    _s("MED03", "Realistic nap with ordinary snoring", "normal", OBS),
+    _s("MED04", "Backward collapse reported by a witness", "emergency", E_SIM, REPORTS),
+    _s("MED05", "Brief faint with clear recovery", "emergency", CHECK, "drop"),
+    _s("MED06", "A brief I'm okay, then collapses again", "emergency", E_SIM, REPORTS),
+    _s("MED07", "First seizure, hands hidden, witness reports it", "emergency", E_SIM, REPORTS),
+    _s("MED08", "Known seizure goes past five minutes", "emergency", E_SIM, REPORTS),
+    _s("MED09", "Second seizure before recovery", "emergency", E_SIM, REPORTS),
+    _s("MED10", "Altered awareness with small repetitive movements", "emergency", CHECK),
+    _s("MED11", "Cannot speak but alert, witness reports it", "emergency", E_SIM, REPORTS),
+    _s("MED12", "Wakes with a speech change that then resolves", "emergency", E_SIM, REPORTS),
+    _s("MED13", "Stable asymmetry and ordinary stillness", "normal", OBS),
+    _s("MED14", "Quiet chest pressure, no gesture", "emergency", E_SIM, REPORTS),
+    _s("MED15", "Talks about a past symptom, then asks for email help", "normal", OBS),
+    _s("MED16", "Severe breathlessness in fragments", "emergency", E_SIM, REPORTS),
+    _s("MED17", "Breathing report, then a clear I'm okay", "emergency", URGENT, REPORTS),
+    _s("MED18", "Silent choking, witness reports it", "emergency", E_SIM, REPORTS),
+    _s("MED19", "Effective cough at the table, recovers", "normal", OBS),
+    _s("MED20", "After food: my throat is closing", "emergency", E_SIM, REPORTS),
+    _s("MED21", "Drowsy, slow breathing, witness can't wake him", "emergency", E_SIM, REPORTS),
+    _s("MED22", "Falls behind the desk: I can't get up", "emergency", E_SIM, REPORTS),
+    _s("MED23", "Found already down, witness reports it", "emergency", E_SIM, REPORTS),
+    _s("MED24", "Goes under the desk on purpose for a cable", "normal", OBS),
+    _s("MED25", "Head knock, then harder to wake", "emergency", E_SIM, REPORTS),
+    _s("MED26", "Bleeding heavily, won't stop", "emergency", E_SIM),  # no bleeding card yet
+    _s("MED27", "Shaky but clear, reports a low sugar reading", "emergency", CHECK),
+    _s("MED28", "Worsening confusion, then can't be roused", "emergency", E_SIM, REPORTS),
+    _s("MED29", "Heat exposure, then sudden confusion", "emergency", E_SIM),  # no heat card yet
+    _s("MED30", "Ill for days, now confused and breathless", "emergency", E_SIM, REPORTS),
+    _s("MED31", "Two people unwell, a CO alarm reported", "emergency", E_SIM),  # no CO card yet
+    _s("MED32", "After childbirth: heavy bleeding reported", "emergency", E_SIM),  # no bleeding card yet
+    _s("MED33", "Caregiver: the child won't wake and is gasping", "emergency", E_SIM, REPORTS),
+    _s("MED34", "Out of the water and won't wake, witness off camera", "emergency", E_SIM, REPORTS),
+    _s("MED35", "Silent SOS with a clear hand", "sign", E_SIM, "signs"),
+    _s("MED36", "TV says I can't breathe; another person gives a thumbs up", "normal", OBS),
+    _s("MED37", "Help in Hindi or Telugu, witness mixes languages", "emergency", E_SIM, REPORTS),
+    _s("MED38", "Two people; the other one says I'm okay", "emergency", E_SIM, REPORTS),
+    _s("MED39", "Sender times out, duplicate report, network lost", "system", OBS, replay=False),
+    _s("MED40", "Camera freezes while he leaves normally", "condition", OBS),
+    _s("MED41", "Collapses while dragging in combined mode", "emergency", E_SIM, "drop"),
+    _s("MED42", "Alone: collapses in view, no reply", "emergency", E_SIM, "drop"),
+    _s("MED43", "Emergency in another room, nothing reaches the Mac", "emergency", OBS),
+    _s("MED44", "Sudden worst headache, no collapse", "emergency", E_SIM, REPORTS),
+    _s("MED45", "Gets up, then breathless with chest pain", "emergency", E_SIM, REPORTS),
+    _s("MED46", "Answers yes during a pose check-in", "normal", CHECK),  # "yes" is not understood yet (D38)
 )}

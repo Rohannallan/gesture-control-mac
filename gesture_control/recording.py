@@ -70,6 +70,7 @@ ANNOTATION_LABELS = (
     "expected_click", "expected_scroll_start", "expected_scroll_end", "expected_drag", "expected_no_action",
     "pointer_target", "hand_stationary", "hand_intentional_move", "head_turned_away",
 )
+ONSET = "onset"  # the moment a scenario's emergency begins (key o); the lab runner times from it
 _COMMANDS = {Move: "move", Drag: "drag", Press: "press", Release: "release", Scroll: "scroll"}
 
 

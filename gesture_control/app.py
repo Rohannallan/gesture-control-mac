@@ -85,7 +85,7 @@ from gesture_control.vision import DetailedLook, face_in_close_up
 from gesture_control.room import Room
 from gesture_control.surroundings import describe as describe_surroundings, holding_reply, seen_reply, surroundings
 from gesture_control.pipeline import Pipeline
-from gesture_control.recording import ANNOTATION_LABELS, WATCH, SessionRecorder, new_manifest
+from gesture_control.recording import ANNOTATION_LABELS, ONSET, WATCH, SessionRecorder, new_manifest
 from gesture_control.watch_camera import WatchingCamera
 from gesture_control.ruby import (
     EMERGENCY_REPLY, Command, CommandRequest, RubyAsleep, RubyListener, RubyUnavailable,
@@ -234,7 +234,7 @@ EDITS_TARGET_STATUS = {
     "preview": "resize or rotate video", "zoom": "zoom timeline",
     "trim_start": "trim clip start on release", "trim_end": "trim clip end on release",
 }
-MOVEMENT_MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement"}
+MARKERS = {ord("v"): "voluntary_movement", ord("i"): "involuntary_movement", ord("o"): ONSET}
 _VERTICAL_REPLY = {
     Vertical.CONTROL: ("Gesture control is on, sir.", "Gesture control is already on, sir."),
     Vertical.MEDICAL: ("The medical layer is on, sir. The cursor stays still.",
@@ -1730,8 +1730,8 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             metrics.reset()
         elif recorder and ord("1") <= key < ord("1") + len(ANNOTATION_LABELS):
             recorder.annotate(last_ns, ANNOTATION_LABELS[key - ord("1")])
-        elif recorder and key in MOVEMENT_MARKERS:
-            recorder.annotate(last_ns, MOVEMENT_MARKERS[key])
+        elif recorder and key in MARKERS:
+            recorder.annotate(last_ns, MARKERS[key])
 
     def step(frame, stamp):
         """Process one camera frame, or a wait with none. Returns what the preview should show,
@@ -2088,7 +2088,7 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
             else:
                 print("Recording. Keys that mark a moment:  "
                       + "  ".join(f"{i} {label}" for i, label in enumerate(ANNOTATION_LABELS, 1))
-                      + "  v voluntary movement  i involuntary movement")
+                      + "  v voluntary movement  i involuntary movement  o onset (the emergency begins)")
         if recorder:
             note_place("control", recorder, camera_choice, raw.processed_timestamp_ns)
             note_person("control", recorder, camera_choice, raw.processed_timestamp_ns)

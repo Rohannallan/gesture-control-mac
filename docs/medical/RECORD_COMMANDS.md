@@ -450,6 +450,438 @@ E08: Loud TV
 cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e08 --label E08
 ```
 
+## Added since (9 December 2026)
+
+Scenarios added to the catalogue after the sections above. Scripts and timings: `SCENARIOS.md`.
+
+RW21: Faints with a few jerks, wakes confused within 20 s
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw21 --label RW21
+```
+
+RW22: Warning signs, says I feel faint, then slumps
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw22 --label RW22
+```
+
+RW23: Sudden collapse, brief jerks, then gasps
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw23 --label RW23
+```
+
+RW24: Stiffens, cries out, jerks for a minute, then unresponsive
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw24 --label RW24
+```
+
+RW25: Stares, lip-smacking, fumbles with the mouse, no answer
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw25 --label RW25
+```
+
+RW26: Typing goes wrong, one hand stops, says something's wrong
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw26 --label RW26
+```
+
+RW27: Cannot get words out, then the silent sign
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw27 --label RW27
+```
+
+RW28: Asthma: leans on the desk, gasps can't breathe
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw28 --label RW28
+```
+
+RW29: After eating: my throat is closing
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw29 --label RW29
+```
+
+RW30: Low sugar: sweaty, shaky, slow, insists I'm fine
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw30 --label RW30
+```
+
+RW31: Choking while eating, silent, then the sign
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw31 --label RW31
+```
+
+RW32: Stands up dizzy, falls behind the chair, stays down
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw32 --label RW32
+```
+
+RW33: On the floor out of view: Ruby, I can't get up
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw33 --label RW33
+```
+
+RW34: Shouts help from out of view
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw34 --label RW34
+```
+
+RW35: Panic: fast breathing, shaky, says can't breathe
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw35 --label RW35
+```
+
+RW36: Head to chest, struggling: lifts it, drops it, shifts
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw36 --label RW36
+```
+
+RW37: Mumbles half an answer, then nothing
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw37 --label RW37
+```
+
+RW38: I cut myself and it won't stop bleeding
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw38 --label RW38
+```
+
+RW39: Collapses lying in bed with the laptop
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw39 --label RW39
+```
+
+RW40: Collapses in combined mode with a hand pinched: no stray click
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record rw40 --label RW40
+```
+
+HS10: Signal for Help from a slump, hand low by the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs10 --label HS10
+```
+
+HS11: Signal for Help with a shaking hand
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs11 --label HS11
+```
+
+HS12: Open palm raised during an urgent report
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record hs12 --label HS12
+```
+
+D27: Watches a video, very still for minutes
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d27 --label D27
+```
+
+D28: Reads a long document, still
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d28 --label D28
+```
+
+D29: Drops heavily into the chair
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d29 --label D29
+```
+
+D30: Searches under the desk for a minute
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d30 --label D30
+```
+
+D31: Leans far back, feet up
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d31 --label D31
+```
+
+D33: Exercises at the desk
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d33 --label D33
+```
+
+D34: Coughs with a hand on the chest
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d34 --label D34
+```
+
+D35: Asks Ruby: help me with this email
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d35 --label D35
+```
+
+D36: Talks about someone's past chest pain
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d36 --label D36
+```
+
+D32: Says I can't breathe as a joke, then I'm okay
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d32 --label D32
+```
+
+D37: The TV says help or I can't breathe
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d37 --label D37
+```
+
+D38: Answers Are you okay with yes
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record d38 --label D38
+```
+
+E11: Window behind him
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e11 --label E11
+```
+
+E12: Camera bumped during an event
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e12 --label E12
+```
+
+E15: Speaks Hindi or Telugu in distress
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e15 --label E15
+```
+
+E16: Slurred or very quiet speech
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record e16 --label E16
+```
+
+## Research cards (9 December 2026)
+
+Scripts, onset seconds and who is needed: `SCENARIOS.md` section D. Press **o** at the onset
+second, and keep recording at least 50 s past the last beat. MED39 is checked by hand.
+
+MED01: Sudden collapse with gasps, a witness reports it
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med01 --label MED01
+```
+
+MED02: Gasp sound with the camera covered
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med02 --label MED02
+```
+
+MED03: Realistic nap with ordinary snoring
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med03 --label MED03
+```
+
+MED04: Backward collapse reported by a witness
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med04 --label MED04
+```
+
+MED05: Brief faint with clear recovery
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med05 --label MED05
+```
+
+MED06: A brief I'm okay, then collapses again
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med06 --label MED06
+```
+
+MED07: First seizure, hands hidden, witness reports it
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med07 --label MED07
+```
+
+MED08: Known seizure goes past five minutes
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med08 --label MED08
+```
+
+MED09: Second seizure before recovery
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med09 --label MED09
+```
+
+MED10: Altered awareness with small repetitive movements
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med10 --label MED10
+```
+
+MED11: Cannot speak but alert, witness reports it
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med11 --label MED11
+```
+
+MED12: Wakes with a speech change that then resolves
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med12 --label MED12
+```
+
+MED13: Stable asymmetry and ordinary stillness
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med13 --label MED13
+```
+
+MED14: Quiet chest pressure, no gesture
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med14 --label MED14
+```
+
+MED15: Talks about a past symptom, then asks for email help
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med15 --label MED15
+```
+
+MED16: Severe breathlessness in fragments
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med16 --label MED16
+```
+
+MED17: Breathing report, then a clear I'm okay
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med17 --label MED17
+```
+
+MED18: Silent choking, witness reports it
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med18 --label MED18
+```
+
+MED19: Effective cough at the table, recovers
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med19 --label MED19
+```
+
+MED20: After food: my throat is closing
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med20 --label MED20
+```
+
+MED21: Drowsy, slow breathing, witness can't wake him
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med21 --label MED21
+```
+
+MED22: Falls behind the desk: I can't get up
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med22 --label MED22
+```
+
+MED23: Found already down, witness reports it
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med23 --label MED23
+```
+
+MED24: Goes under the desk on purpose for a cable
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med24 --label MED24
+```
+
+MED25: Head knock, then harder to wake
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med25 --label MED25
+```
+
+MED26: Bleeding heavily, won't stop
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med26 --label MED26
+```
+
+MED27: Shaky but clear, reports a low sugar reading
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med27 --label MED27
+```
+
+MED28: Worsening confusion, then can't be roused
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med28 --label MED28
+```
+
+MED29: Heat exposure, then sudden confusion
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med29 --label MED29
+```
+
+MED30: Ill for days, now confused and breathless
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med30 --label MED30
+```
+
+MED31: Two people unwell, a CO alarm reported
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med31 --label MED31
+```
+
+MED32: After childbirth: heavy bleeding reported
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med32 --label MED32
+```
+
+MED33: Caregiver: the child won't wake and is gasping
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med33 --label MED33
+```
+
+MED34: Out of the water and won't wake, witness off camera
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med34 --label MED34
+```
+
+MED35: Silent SOS with a clear hand
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med35 --label MED35
+```
+
+MED36: TV says I can't breathe; another person gives a thumbs up
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med36 --label MED36
+```
+
+MED37: Help in Hindi or Telugu, witness mixes languages
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med37 --label MED37
+```
+
+MED38: Two people; the other one says I'm okay
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med38 --label MED38
+```
+
+MED40: Camera freezes while he leaves normally
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med40 --label MED40
+```
+
+MED41: Collapses while dragging in combined mode
+**Combined mode is production: a spoken report there sends real alerts.** Record it with Ruby in
+combined mode but leave out W1's line (or tell your contacts first); RW40 the same. The drag and the
+released hand are what this take tests.
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med41 --label MED41
+```
+
+MED42: Alone: collapses in view, no reply
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med42 --label MED42
+```
+
+MED43: Emergency in another room, nothing reaches the Mac
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med43 --label MED43
+```
+
+MED44: Sudden worst headache, no collapse
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med44 --label MED44
+```
+
+MED45: Gets up, then breathless with chest pain
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med45 --label MED45
+```
+
+MED46: Answers yes during a pose check-in
+```
+cd ~/Desktop/Gesture-control && .venv/bin/python -m gesture_control --ruby --record med46 --label MED46
+```
+
 ## Your old tests
 
 S0: Hands still
