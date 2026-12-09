@@ -656,3 +656,10 @@ INCIDENT_SAME_LOOK = 0.5
 # pilot sites from how fast their staff actually accept.
 ALERT_ACK_S = 60.0
 ALERT_ACK_NO_ANSWER_S = 30.0
+# Help words by sound (real-world plan P6, emergency/help_words.py): a phrase of at least
+# HELP_NEAR_CONSONANTS consonants is heard when a run of the sentence is within HELP_NEAR of it per
+# consonant (a vowel costs 0.3, a consonant 1). First values (10 December 2026), from the bench on
+# the Mac's Indian voices (docs/experiments/2026-12-10-help-words.md): at 0.34 "Mother Dairy" was
+# heard as "madad karo"; at 0.3 no ordinary sentence of 290 was, one Telugu call fewer caught.
+HELP_NEAR = 0.3
+HELP_NEAR_CONSONANTS = 4

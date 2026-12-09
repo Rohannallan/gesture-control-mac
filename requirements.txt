@@ -11,3 +11,4 @@ onnxruntime==1.32.0
 moderngl==5.13.0
 rtmlib==0.0.16
 scipy==1.18.1
+anyascii==0.3.3

@@ -132,6 +132,41 @@ class CheckIns(unittest.TestCase):
         self.assertNotIn((2, "alert"), actions)
 
 
+class Heard(unittest.TestCase):
+    def test_help_heard_answers_the_one_check_in_there(self):
+        engine = Incidents()
+        engine.sign(0, "kreo", 1, DOWN)
+        self.assertEqual(whats(engine.heard(3, "mic-hall", {"kreo"}, "help", people_in_view=3)), ["alert"])
+        self.assertEqual(engine.incidents[0].alerted_because, "asked")
+
+    def test_help_heard_with_no_one_down_is_a_call_for_help_from_that_room(self):
+        engine = Incidents()
+        self.assertEqual(whats(engine.heard(3, "mic-hall", {"kreo"}, "help", people_in_view=5)), ["alert"])
+        self.assertEqual(engine.incidents[0].kind, HELP)
+        self.assertEqual(engine.heard(4, "mic-hall", {"kreo"}, "help", people_in_view=5), [])  # the same call
+
+    def test_help_heard_with_two_down_does_not_guess_whose(self):
+        engine = Incidents()
+        engine.sign(0, "kreo", 1, DOWN)
+        engine.sign(0, "kreo", 2, DOWN)
+        engine.heard(3, "mic-hall", {"kreo"}, "help", people_in_view=2)
+        self.assertEqual([incident.kind for incident in engine.incidents], [DOWN, DOWN, HELP])
+        self.assertEqual([incident.phase for incident in engine.incidents][:2], ["checking", "checking"])
+
+    def test_okay_ends_a_check_in_only_when_they_are_alone(self):
+        engine = Incidents()
+        engine.sign(0, "kreo", 1, DOWN)
+        self.assertEqual(engine.heard(3, "mic-hall", {"kreo"}, "okay", people_in_view=2), [])
+        self.assertEqual(engine.incidents[0].phase, "checking")
+        self.assertEqual(whats(engine.heard(4, "mic-hall", {"kreo"}, "okay", people_in_view=1)), ["closed"])
+
+    def test_a_microphone_hears_only_its_own_cameras(self):
+        engine = Incidents()
+        engine.sign(0, "kreo", 1, DOWN)
+        engine.heard(3, "mic-office", {"mac"}, "okay", people_in_view=1)
+        self.assertEqual(engine.incidents[0].phase, "checking")
+
+
 class Order(unittest.TestCase):
     def test_no_answer_then_down_then_help(self):
         engine = Incidents()

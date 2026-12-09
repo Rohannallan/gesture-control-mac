@@ -93,6 +93,9 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
 - Sound cues (scream, impact) raise attention only.
 - Done when: help words are measured in noisy places (gym music, classroom, street) with
   synthetic voices mixed into real background noise, then a few real takes.
+- First pass (10 December 2026, `docs/experiments/2026-12-10-help-words.md`): `emergency/help_words.py`
+  and `incidents.heard`; on synthetic voices in a synthetic crowd, help caught down to 10 dB in all
+  three languages, no ordinary sentence misread. Real noise and real voices are next.
 
 ### P7. The lab, rebuilt for the real world
 - Sources: our recordings per place type; public fall and action datasets converted to body points

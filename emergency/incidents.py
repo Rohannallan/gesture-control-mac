@@ -1,7 +1,8 @@
 """Incidents: one per person and event, many open at once, each with its own check-in (plan P4).
 
 Signs come in from every camera: "down" (down.py) and "help", an explicit request for help. Each
-sign is about one tracked person on one camera. The engine turns them into incidents:
+sign is about one tracked person on one camera, or, for a call heard by a microphone, about that
+microphone's room (`heard`, with track 0). The engine turns them into incidents:
 
 - One incident per person and event. A sign already part of an incident only refreshes it.
 - One event seen by two cameras is one incident. A named person (identity confirmed on that
@@ -182,6 +183,23 @@ class Incidents:
             if incident.phase == "alerted":
                 return self._act(incident, now, "okay after alert") + self._close(incident, now, "okay")
             return self._close(incident, now, "okay")
+        return []
+
+    def heard(self, now, microphone, cameras, kind, *, people_in_view):
+        """A microphone that covers `cameras` heard `kind` ("help" or "okay", help_words.py). One
+        microphone cannot tell who spoke, so:
+        - help is from anyone: the answer of the one check-in running on those cameras, if there is
+          exactly one; otherwise a new call for help from that microphone's room.
+        - okay ends a check-in only when it is the one running there and that person is the only
+          one in view (`people_in_view`): a bystander's "I'm fine" must not end someone else's."""
+        checking = [incident for incident in self.incidents if incident.phase == "checking"
+                    and any(item.camera in cameras for item in incident.evidence)]
+        if kind == "help":
+            if len(checking) == 1:
+                return self.answer(now, checking[0].number, "help")
+            return self.sign(now, microphone, 0, HELP)
+        if kind == "okay" and len(checking) == 1 and people_in_view == 1:
+            return self.answer(now, checking[0].number, "okay")
         return []
 
     def close(self, now, number, by):
