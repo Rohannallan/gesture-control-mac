@@ -1,6 +1,6 @@
 # Real-world scope: the medical layer and lab as a product
 
-Draft for the owner's review, 9 December 2026. Nothing here is built until he agrees.
+Agreed by the owner, 9 December 2026 (§10).
 
 The owner, 9 December 2026: "Think of it like a real time surveillance system which keeps track of
 people, surroundings, conditions and acts based on the medical emergencies and proactively alerts
@@ -150,14 +150,12 @@ Diagnosis of any kind; automatic calls to 112/108; violence detection; drowning;
 accidents as such (a person down in a street is in scope); wearables and medical devices (later,
 `Devices records and medical AI` report); reading medical documents (later, a local model).
 
-## 10. Decisions for the owner
+## 10. The owner's decisions (9 December 2026: "i agree with all the points")
 
-1. **First places**: which two or three to pilot first (suggested: a home, a gym, one office or classroom).
-2. **The confirming human** in each pilot place, and whether a central monitoring person (ours)
-   is part of the product, as in every deployed system with evidence.
-3. **Video for the dataset**: recordings today keep body points only, so they cannot be re-read by
-   a better model later. Recording video, with consent, for the dataset only?
-4. **New ground rules**: the product needs a database, networking between edge, hub and apps, and
-   new packages (a multi-person pose model, a tracker). AGENTS.md says none of these today; it
-   needs a product section that he approves.
-5. **First targets** in §2: keep, tighten or loosen.
+1. **First places**: a home, a gym, and an office or classroom.
+2. **The confirming human** in each place is the one in §3's table. A central monitoring person
+   (ours) is part of the product, as in every deployed system with evidence.
+3. **Video for the dataset**: yes, recorded with the consent of everyone in it, for the dataset only.
+   Live monitoring still keeps body points and events, not video.
+4. **New ground rules**: a product section in AGENTS.md, below.
+5. **First targets**: §2 as written.

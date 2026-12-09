@@ -266,3 +266,36 @@ audio events are in scope there, under these rules.
   registry.
 - The medical layer never posts Quartz events. Only the output module does.
 - One incident per event and per person. No global "current emergency".
+
+## The product: medical layer and lab in the real world
+
+Owner, 9 December 2026 (`docs/realworld/SCOPE.md` and `PLAN.md`). The medical layer and the lab
+are a product for many people, many cameras and many kinds of place. For that product these rules
+add to, and where they say so replace, the rules above. Ruby and gesture control keep theirs.
+
+### Separate parts
+- The medical layer and lab, Ruby, and gesture control are three parts. The product's code lives
+  in its own package and never imports Ruby or the cursor; they call it through one narrow
+  interface. Ruby's private access (Mac, WhatsApp, notes, family) never enters the product.
+
+### What the product may use
+- A database, networking between its own edge devices, site hub and responder apps, and the
+  channels that reach responders (call, WhatsApp, SMS). Each is written into SCOPE.md before use.
+- New packages when a phase shows they are needed: a multi-person pose model, a tracker. Prefer
+  permissive licences (Apache-2.0, MIT); an AGPL package only with a licence for it.
+- More than one camera per site, at any position, any number of people per camera. The
+  640x480 and one-camera rules above stay for gesture control only.
+
+### Video
+- Live monitoring keeps body points and events, not video. Video is recorded only for the dataset,
+  with the consent of everyone in it, and stays on the owner's machines. A responder may see a short
+  clip or a skeleton replay of an incident.
+
+### Still true
+- Everything in "V4 medical rules": observations are not diagnoses, missing is "unavailable",
+  one incident per person, the lab never leaves the machine, no claim that help is coming unless
+  confirmed.
+- Emergency services (112, 108) are called only after a human agrees, until a later phase
+  validates an automatic call.
+- Every threshold comes from recordings, reported per place type and per group of people, on
+  places and people held out.

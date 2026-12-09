@@ -1,6 +1,6 @@
 # Real-world plan: from one desk to many people, cameras and places
 
-Draft for the owner's review, 9 December 2026. Follows `docs/realworld/SCOPE.md`. Each phase ends
+Agreed by the owner, 9 December 2026. Follows `docs/realworld/SCOPE.md`. Each phase ends
 with numbers from recordings, not with code alone. Thresholds come from recordings (AGENTS.md).
 
 ## Where we are
