@@ -1,0 +1,163 @@
+# Real-world scope: the medical layer and lab as a product
+
+Draft for the owner's review, 9 December 2026. Nothing here is built until he agrees.
+
+The owner, 9 December 2026: "Think of it like a real time surveillance system which keeps track of
+people, surroundings, conditions and acts based on the medical emergencies and proactively alerts
+required people and authorities." And: "Our job is to get as close as we can to a system which may
+not be perfect but can work, detect and escalate right majority of times."
+
+The evidence behind this scope is the research report
+`medical-emergency-research/reports/Real world emergency monitoring.md` (local, not in git). The
+medical master scope (`docs/medical/SCOPE.md`, 4 December 2026) still holds: its principles,
+its §26 table of what is never concluded, and its six records. This document widens where it
+applies: from one person at a desk to many people, many cameras and many kinds of place.
+
+## 1. What the product is
+
+A system that watches every person any of a site's cameras can see, notices when one of them may
+need help, checks, and gets the right people there: someone on site, the person's own contacts,
+and emergency services. It keeps going for each person separately, however many need help at once.
+
+It is three things, kept apart in code and in data:
+
+| Part | What it is | In this scope |
+|---|---|---|
+| **The medical layer and lab** | Watching, deciding, alerting; the lab replays recordings through the same engine | **Yes. This is the product.** |
+| Ruby | The owner's personal assistant (his Mac, WhatsApp, notes, family) | No. She may be one way the product speaks at his home, nothing more. Her private access never enters the product. |
+| Gesture control | Cursor and clicks from the hands | No. It shares cameras at his desk, nothing else. |
+
+## 2. What "works most of the time" means
+
+The goal is measured, not felt. First targets, to be fixed from the first pilot's numbers:
+
+| Measure | First target | Counted over |
+|---|---|---|
+| A tier-1 event (§4) reaches a human responder | 9 in 10 | held-out sites and people the system never trained on |
+| Onset to the first person told | ≤ 60 s for a collapse with no answer; ≤ 90 s otherwise | each event, from the onset mark |
+| False alerts that reach a responder | ≤ 1 per site per day at first, falling with each site's feedback | per site-day, per camera-hour, per place type |
+| Emergency services called without a human agreeing | **never** | every call |
+| A camera or device that stops working is noticed and said | within 60 s, every time | every outage |
+| Concurrent incidents kept apart | every person their own incident; one event seen by two cameras is one incident | every multi-person take |
+
+A result is reported per place type and per group of people (age, body, mobility aid), never as one
+average that hides where it fails.
+
+## 3. Places
+
+A site is a set of cameras with a place type. The type sets what is normal, where people rest,
+who answers first, and who confirms before emergency services.
+
+| Place | Who is there | Looks like an emergency but is normal | Rest zones | First responder | Who confirms before 112/108 |
+|---|---|---|---|---|---|
+| Home | Family, elderly, visitors | Lying on a sofa or bed, sitting on the floor, playing with children, prayer | Beds, sofas, prayer area | Family at home, then contacts | A family member or contact |
+| Care home / hospital ward | Patients, staff, visitors | Bed transfers, staff kneeling, patients in bed all day | Beds, chairs | Nurse / attendant on duty | Staff on duty |
+| Gym | Members, trainers | Burpees, push-ups, sit-ups, yoga, stretching on the floor, dropping weights | Mats, benches, stretching area | Trainer / front desk | Trainer or manager |
+| Classroom / college | Students, teachers | Heads on desks, sleeping, play, sport | Desks, benches | Teacher / staff | Teacher or campus security |
+| Office | Staff, visitors | Sitting on the floor, napping in a break room | Sofas, break rooms | Floor warden / reception | Warden or security |
+| Street / public area | Passers-by | Sitting on kerbs, sleeping on benches, crowds at events | Benches | Site security / control room | Control-room operator |
+
+Rest zones are proposed by the system from the picture and confirmed by a person once (research:
+open-vocabulary detectors find furniture but mislabel it in clutter). What counts as normal in each
+place comes from recordings in that kind of place; no published data gives it.
+
+## 4. What it notices: three tiers, by what a camera can actually see
+
+**Tier 1, built first: what cameras and microphones can see well enough.**
+
+- A person **down**: on the floor, outside a rest zone, and not getting up within the place's wait.
+- A **sudden collapse** from sitting or standing (the speed of going down).
+- **No answer** to a spoken check-in from a person who is down or collapsed.
+- A **call for help**: spoken ("help", "bachao", "sahayam", a name), or a help sign, from anyone.
+- **Convulsive movement** while down (rhythmic, whole-body). Small seizures are not seen.
+
+**Tier 2, after tier 1 works: seen, with limits.**
+
+- Stillness for too long in a place where people do not stay still (a corridor, a bathroom).
+- Unsteadiness: stagger, grabbing for support, a slow slide down.
+- Crowd density above about 5 people per m², only from calibrated cameras looking down on a known area.
+- A person being helped by others (a group gathering around one person who is down).
+- Screams, a fall's impact sound: cues that raise attention, never alerts on their own.
+
+**Tier 3, not visible to a camera: asked, told, or unavailable.**
+
+Breathing difficulty, choking, chest pain, bleeding, heat illness, low blood sugar, stroke, cardiac
+arrest, and the cause of any collapse. The system does not guess these. It asks the person or the
+people near them, takes a report from anyone present, and passes on what it was told in their
+words. Where it cannot ask, it says "unavailable". A heat-day forecast may make it ask sooner.
+
+Every observation keeps its source, its camera, its time and its quality. A missing measurement is
+"unavailable", never "fine".
+
+## 5. People
+
+- **Everyone in view is watched**, whether or not the system knows them. One track per person per
+  camera; tracks joined into one person across cameras where the evidence allows.
+- **Known people** enrolled at a site with consent: face, voice, body, contacts, language, and the
+  parts of a medical profile they chose to share. The profile changes **who is told and how soon**
+  (shorter waits, which contacts), not what counts as a fall (research: no evidence that
+  profile-adjusted thresholds help).
+- **Unknown people** get the place's defaults and the site's responders. No profile, no name.
+- **Identity is said with its confidence**: named, uncertain, unknown. At CCTV distance faces are
+  often not enough; identity comes from face, voice, body and the track together, and is
+  frequently "unknown". An alert never waits on identity.
+- **Many at once**: each person their own incident and timers. When several are open, they are
+  ordered by what can be seen (no answer > down > called for help > other), never given medical
+  triage labels.
+
+## 6. Response
+
+The order, for each person, with every step waiting for an acknowledgement before the next:
+
+1. **Check in**: spoken from the nearest speaker, in the person's language if known, else the
+   site's languages. A clear "I'm fine" closes it; silence never does.
+2. **Site responder**: the people on duty at that place, by app/phone, with where, who (or
+   "unknown person"), what was seen, and a skeleton replay of the seconds before.
+3. **The person's contacts**, if known: several channels at once (call, WhatsApp, SMS).
+4. **Emergency services (112, 108)**: called by a human who agreed, with a script the system has
+   ready: address and landmark, room, what was seen in observation words, how many people, who is
+   with them, a callback number that belongs to a person, when it began. The system never calls on
+   its own until a later phase validates it (research: no public 112 integration exists, automatic
+   callers can be blocked, and automatic calls elsewhere are mostly false).
+
+For a collapse with no answer, the waits are shorter: each minute without help costs survival.
+"Sent", "delivered" and "acknowledged" are different states. Nothing claims help is coming until
+someone acknowledged.
+
+## 7. How it is built (in outline)
+
+- **Cameras**: any position, including corners and ceilings. USB at first; IP (RTSP) cameras for sites.
+- **Edge**: near the cameras, a small computer runs person detection, multi-person pose and
+  tracking. It sends body points and events, not video.
+- **Site hub**: joins each person across cameras, holds zones and the incident engine, and runs the
+  alert manager. Keeps working without the internet; alerts that need the internet queue and retry.
+- **Responders' side**: an app or messages for staff and contacts, showing the incident and its replay.
+- **Lab**: the same engine replaying recordings, public datasets and synthetic people, with the
+  measures of §2 per place and per group.
+- **Health of the system**: every camera and device reports it is alive; an outage is said to the
+  site at once.
+
+## 8. Data and privacy (kept even with regulation set aside)
+
+- Live processing on site. Body points and events are kept; video is not, except short clips of an
+  incident for the responder, and recordings taken with consent for the dataset.
+- Medical profiles stay per person, encrypted, and only enrolled people have one.
+- Faces are blurred in anything that leaves the site.
+
+## 9. Not in this scope now
+
+Diagnosis of any kind; automatic calls to 112/108; violence detection; drowning; vehicles and road
+accidents as such (a person down in a street is in scope); wearables and medical devices (later,
+`Devices records and medical AI` report); reading medical documents (later, a local model).
+
+## 10. Decisions for the owner
+
+1. **First places**: which two or three to pilot first (suggested: a home, a gym, one office or classroom).
+2. **The confirming human** in each pilot place, and whether a central monitoring person (ours)
+   is part of the product, as in every deployed system with evidence.
+3. **Video for the dataset**: recordings today keep body points only, so they cannot be re-read by
+   a better model later. Recording video, with consent, for the dataset only?
+4. **New ground rules**: the product needs a database, networking between edge, hub and apps, and
+   new packages (a multi-person pose model, a tracker). AGENTS.md says none of these today; it
+   needs a product section that he approves.
+5. **First targets** in §2: keep, tighten or loosen.
