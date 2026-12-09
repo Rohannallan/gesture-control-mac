@@ -50,6 +50,10 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
   hiding (a tracker with an appearance cue: BoT-SORT or Deep OC-SORT).
 - Recording format v2: per camera, per track, raw points with timestamps and quality.
 - Done when: ID switches and lost tracks are measured on our multi-person footage.
+- First pass (9 December 2026, `docs/experiments/2026-12-09-tracks.md`): `emergency/people.py`,
+  `reid.py`, `tracker.py`, `track_take.py` and the format `emergency-tracks/1`. On the first take,
+  ID switches measured (Mac 3, Kreo 1, all two people passing within arm's length of the camera);
+  lost tracks wait for a take marked up for it.
 
 ### P3. "Down" from any angle
 - Per camera, a setup step that finds the floor and the camera's height and tilt (a person walks

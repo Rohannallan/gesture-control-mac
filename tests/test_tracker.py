@@ -1,0 +1,131 @@
+"""Tracks: one number per person, kept through crossing and short hiding (real-world plan P2)."""
+
+import unittest
+
+import numpy as np
+
+from emergency.people import Detection, one_each
+from emergency.tracker import Tracker, iou
+from gesture_control.config import TRACK_CONFIRM_FRAMES, TRACK_KEEP_S
+
+STEP = 1 / 30
+
+
+def person(x, score=0.9, width=100, height=300):
+    return Detection((x, 100, x + width, 100 + height), score)
+
+
+class FixedLooks:
+    """Each box's look, from a name painted at its x position by the test."""
+
+    def __init__(self):
+        self.where = []
+
+    def __call__(self, frame, box):
+        centre = (box[0] + box[2]) / 2
+        name = min(self.where, key=lambda item: abs(item[0] - centre))[1]
+        vector = np.zeros(4)
+        vector[name] = 1
+        return vector
+
+
+def run(tracker, frames, start=0.0, looks=None):
+    """Steps the tracker through frames (lists of (x, name, score)); returns the numbers per frame."""
+    out = []
+    for index, people in enumerate(frames):
+        if looks is not None:
+            looks.where = [(x + 50, name) for x, name, _ in people]
+        seen = tracker.step([person(x, score) for x, _, score in people], start + index * STEP, frame=object())
+        out.append({number: (detection.box[0] + detection.box[2]) / 2 for number, detection in seen.items()})
+    return out
+
+
+class Overlap(unittest.TestCase):
+    def test_iou(self):
+        self.assertEqual(iou((0, 0, 10, 10), (0, 0, 10, 10)), 1.0)
+        self.assertEqual(iou((0, 0, 10, 10), (20, 20, 30, 30)), 0.0)
+        self.assertAlmostEqual(iou((0, 0, 10, 10), (5, 0, 15, 10)), 50 / 150)
+
+
+class Numbers(unittest.TestCase):
+    def test_a_new_person_is_counted_after_frames_in_a_row(self):
+        seen = run(Tracker(), [[(100, 0, 0.9)]] * TRACK_CONFIRM_FRAMES)
+        self.assertEqual(seen[TRACK_CONFIRM_FRAMES - 2], {})
+        self.assertEqual(list(seen[-1]), [1])
+
+    def test_a_flash_of_one_frame_gets_no_number(self):
+        seen = run(Tracker(), [[(100, 0, 0.9)], [], [], []])
+        self.assertTrue(all(frame == {} for frame in seen))
+
+    def test_an_unsure_box_never_starts_a_track(self):
+        seen = run(Tracker(), [[(100, 0, 0.35)]] * 10)
+        self.assertTrue(all(frame == {} for frame in seen))
+
+    def test_an_unsure_box_keeps_a_seen_track_going(self):
+        tracker = Tracker()
+        run(tracker, [[(100, 0, 0.9)]] * 5)
+        seen = run(tracker, [[(102, 0, 0.35)]] * 5, start=5 * STEP)
+        self.assertTrue(all(list(frame) == [1] for frame in seen))
+
+    def test_a_walking_person_keeps_one_number(self):
+        seen = run(Tracker(), [[(100 + 8 * i, 0, 0.9)] for i in range(60)])
+        self.assertEqual({number for frame in seen for number in frame}, {1})
+
+
+class Hiding(unittest.TestCase):
+    def test_short_hiding_keeps_the_number_when_the_look_matches(self):
+        looks, tracker = FixedLooks(), None
+        tracker = Tracker(looks)
+        run(tracker, [[(100, 0, 0.9)]] * 10, looks=looks)
+        hidden = 30  # one second out of sight
+        seen = run(tracker, [[(130, 0, 0.9)]] * 5, start=(10 + hidden) * STEP, looks=looks)
+        self.assertEqual(list(seen[-1]), [1])
+
+    def test_a_long_absence_ends_the_track(self):
+        tracker = Tracker()
+        run(tracker, [[(100, 0, 0.9)]] * 10)
+        later = 10 * STEP + TRACK_KEEP_S + 1
+        seen = run(tracker, [[(100, 0, 0.9)]] * 5, start=later)
+        self.assertEqual(list(seen[-1]), [2])
+
+    def test_someone_else_where_a_person_was_gets_a_new_number(self):
+        looks = FixedLooks()
+        tracker = Tracker(looks)
+        run(tracker, [[(100, 0, 0.9)]] * 10, looks=looks)
+        seen = run(tracker, [[(100, 1, 0.9)]] * 5, start=11 * STEP, looks=looks)
+        self.assertEqual(list(seen[-1]), [2])
+
+
+class Crossing(unittest.TestCase):
+    def test_two_people_crossing_keep_their_numbers(self):
+        looks = FixedLooks()
+        tracker = Tracker(looks)
+        frames = [[(100 + 10 * i, 0, 0.9), (500 - 10 * i, 1, 0.9)] for i in range(41)]
+        seen = run(tracker, frames, looks=looks)
+        first, last = seen[5], seen[-1]
+        left_then = min(first, key=first.get)
+        self.assertEqual(max(last, key=last.get), left_then)  # the one who started on the left ends on the right
+        self.assertEqual(len({number for frame in seen for number in frame}), 2)
+
+
+class OneBoxEach(unittest.TestCase):
+    def _body(self, box, score, offset=0.0):
+        points = np.array([[150 + offset, 120 + 20 * i] for i in range(17)], float)
+        return Detection(box, score, points, np.full(17, 0.9))
+
+    def test_a_second_box_on_the_same_body_is_dropped(self):
+        whole = self._body((100, 100, 200, 450), 0.9)
+        part = self._body((110, 100, 200, 300), 0.6, offset=2)
+        self.assertEqual(one_each([part, whole]), [whole])
+
+    def test_two_people_side_by_side_are_both_kept(self):
+        one = self._body((100, 100, 200, 450), 0.9)
+        other = self._body((220, 100, 320, 450), 0.8, offset=120)
+        self.assertEqual(len(one_each([one, other])), 2)
+
+    def test_a_box_without_a_body_is_kept(self):
+        self.assertEqual(len(one_each([Detection((0, 0, 10, 10), 0.2), self._body((100, 100, 200, 450), 0.9)])), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

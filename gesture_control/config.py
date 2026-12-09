@@ -591,3 +591,33 @@ SCAN_TURN_S = 3.0
 # The tape measure (owner, 8 December 2026): a camera size is checked when it lands within these of
 # his tape: a circumference within TAPE_ROUND_CM. Outside, it is doubtful.
 TAPE_ROUND_CM = 2.0
+
+# The product (emergency/, real-world plan P2, 9 December 2026). Every person a camera sees is found
+# by a person finder (YOLOX-tiny) and read by a body model (RTMPose-s): the light two-step pair,
+# which found 96% of people on the first take (docs/experiments/2026-12-09-perception-bench.md).
+# A box scoring at least PEOPLE_MIN_SCORE is read for its body; a keypoint counts as seen above
+# PEOPLE_KEYPOINT_SCORE.
+PEOPLE_MIN_SCORE = 0.3
+PEOPLE_KEYPOINT_SCORE = 0.3
+# Tracks: each person keeps one number while in view (the ByteTrack idea: sure boxes first, then
+# unsure ones to keep a track going). Sure: score at least TRACK_SURE_SCORE. A box joins a track when
+# it overlaps where the track was going, or was last seen, by at least TRACK_MATCH_IOU, unless the
+# two look unlike (reid.py): a look similarity under TRACK_LOOK_BLOCK never joins. A new track is
+# counted after TRACK_CONFIRM_FRAMES frames in a row. A track out of sight is kept TRACK_KEEP_S, and
+# taken up again by a box within TRACK_REFIND_HEIGHTS of its height from where it was, of a similar
+# size (within TRACK_REFIND_SIZE), that looks like it: similarity at least TRACK_REFIND_LOOK. First
+# take (9 December 2026): the same person 0.39 to 0.78, different people 0.07 to 0.41.
+TRACK_SURE_SCORE = 0.5
+TRACK_MATCH_IOU = 0.3
+TRACK_CONFIRM_FRAMES = 3
+TRACK_KEEP_S = 3.0
+TRACK_REFIND_HEIGHTS = 1.5
+TRACK_REFIND_SIZE = 1.5
+TRACK_REFIND_LOOK = 0.5
+TRACK_LOOK_BLOCK = 0.4
+# One person, two boxes: the finder sometimes gives a whole person and a part of them (9 December
+# 2026, first take: the father carried two numbers). Two read bodies whose points seen in both
+# (at least PEOPLE_SAME_POINTS of them) lie on average within PEOPLE_SAME_BODY of the smaller box's
+# height of each other are one person; the box with the higher score is kept.
+PEOPLE_SAME_POINTS = 4
+PEOPLE_SAME_BODY = 0.1
