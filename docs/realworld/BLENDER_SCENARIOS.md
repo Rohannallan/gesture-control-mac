@@ -210,9 +210,12 @@ angles, and feet toward the camera.
 
 | Batch | Scenes | Cameras | Clips | Purpose |
 |---|---|---|---|---|
-| 1 | BH01, BH02, BH05, BH07, BN01, BN02, BN03, BN05 (×4 each) | C1 to C6 | about 200 | lying people at every angle, and their look-alikes |
-| 2 | all of §4.1, §4.3, §4.7 | C1 to C6 | about 1,200 | homes and wards, the medical core |
-| 3 | §4.2, §4.4, §4.5, §4.6 | own sets | about 800 | crowds, tracking, small people |
+| 1 | BH01, BH02, BH05, BH07, BN01, BN02, BN03, BN05 (×4 each): 32 scenes | C1 to C6 | 192 | lying people at every angle, and their look-alikes |
+| 2 | the rest of §4.1, §4.3, §4.7: 126 more scenes (158 with batch 1) | C1 to C6 | 756 more | homes and wards, the medical core |
+| 3 | §4.2, §4.4 (36 scenes, C1 to C6) and §4.5, §4.6 (56 scenes, 4 cameras) | own sets | about 440 | crowds, tracking, small people |
+
+In all: about 250 scenes and 1,400 videos of 10 to 40 s. One scene is one acted moment; each camera
+that films it makes one video.
 
 Rendering cost: with Eevee at 1280x720, about 0.1 to 0.3 s a frame on this Mac, so a 20 s clip at
 30 fps takes 1 to 3 minutes. Batch 1 is about 5 to 10 hours of rendering, overnight. Cycles looks
