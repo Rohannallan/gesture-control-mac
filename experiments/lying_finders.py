@@ -21,9 +21,13 @@ from emergency.public_falls import labels  # noqa: E402
 from emergency.people import _iou as _overlap  # noqa: E402
 
 
-def main(folder):
+def main(folder, trained=None):
     folder = Path(folder)
     product, crowd = PeopleFinder(), CrowdFinder(size=(608, 1088))
+    if trained:
+        mine = CrowdFinder(size=(608, 1088), model=trained)
+        finders = {"product today": product.boxes, f"trained {Path(trained).stem}": mine.boxes}
+        return tally_all(folder, finders)
 
     def whole(frame):
         return [(tuple(found[:4]), float(found[4])) for found in product._look(frame)]
@@ -39,6 +43,10 @@ def main(folder):
     finders = {"product today": product.boxes, "crowd 608x1088": crowd.boxes,
                "crowd + product whole": lambda frame: union(crowd.boxes(frame), whole(frame)),
                "crowd + product today": lambda frame: union(crowd.boxes(frame), product.boxes(frame))}
+    return tally_all(folder, finders)
+
+
+def tally_all(folder, finders):
     tally = defaultdict(lambda: [0, 0, 0])  # (finder, label): sure, any, frames
     for clip, frames in sorted(labels(folder).items()):
         video = cv2.VideoCapture(str(folder / f"{clip}-cam0.mp4"))
@@ -65,4 +73,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

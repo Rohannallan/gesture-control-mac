@@ -46,9 +46,12 @@ _SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
 class CrowdFinder:
-    def __init__(self, providers=("CoreMLExecutionProvider", "CPUExecutionProvider"), size=SIZE):
-        self.size = size
-        self.session = onnxruntime.InferenceSession(str(MODEL if size == SIZE else sized(size)), providers=list(providers))
+    def __init__(self, providers=("CoreMLExecutionProvider", "CPUExecutionProvider"), size=SIZE, model=None):
+        """`model`: another ONNX file of the same output form, trained by finder_train (BGR 0-255 input,
+        not normalised), at `size`."""
+        self.size, self.normalise = size, model is None
+        path = model or (MODEL if size == SIZE else sized(size))
+        self.session = onnxruntime.InferenceSession(str(path), providers=list(providers))
         grids, strides = [], []
         for stride in (8, 16, 32):
             h, w = size[0] // stride, size[1] // stride
@@ -62,7 +65,8 @@ class CrowdFinder:
         resized = cv2.resize(frame, (int(frame.shape[1] * scale), int(frame.shape[0] * scale)))
         padded = np.full((self.size[0], self.size[1], 3), 114, np.uint8)
         padded[:resized.shape[0], :resized.shape[1]] = resized
-        picture = (padded[:, :, ::-1].astype(np.float32) / 255 - _MEAN) / _SPREAD
+        picture = ((padded[:, :, ::-1].astype(np.float32) / 255 - _MEAN) / _SPREAD if self.normalise
+                   else padded.astype(np.float32))
         out = self.session.run(None, {"images": picture.transpose(2, 0, 1)[None]})[0][0]
         centre = (out[:, :2] + self.grid) * self.stride
         size = np.exp(np.clip(out[:, 2:4], -10, 10)) * self.stride
@@ -97,8 +101,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("takes", nargs="+", type=Path)
     parser.add_argument("--size", nargs=2, type=int, default=SIZE, metavar=("HEIGHT", "WIDTH"))
+    parser.add_argument("--model", type=Path, help="a trained finder (finder_train/export.py)")
     args = parser.parse_args()
     size = tuple(args.size)
-    finder, looks = CrowdFinder(size=size), Looks()
+    finder, looks = CrowdFinder(size=size, model=args.model), Looks()
+    name = f"cache-{args.model.parent.name}-{args.model.stem}.pkl" if args.model else f"cache-crowd-{size[0]}.pkl"
     for take in args.takes:
-        build(take, finder, looks, f"cache-crowd-{size[0]}.pkl")
+        build(take, finder, looks, name)
