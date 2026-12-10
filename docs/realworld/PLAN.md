@@ -104,6 +104,9 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
 - Reports split by place, camera angle, number of people, age group and mobility aid, with the
   measures of SCOPE §2, always on people and places held out.
 - The 165 scenarios are rewritten per place type, with multi-person and concurrent versions.
+- First pass (10 December 2026, `docs/experiments/2026-12-10-public-falls.md`): URFD through
+  `emergency/public_falls.py`. A body found on the ground reads lying 92% of the time; half the
+  on-ground frames have no body found. 13 of 30 falls caught. Next: a finder that sees lying people.
 
 ### P8. Pilots
 - Two or three real places the owner chooses, with consent, the confirming human named, and the
