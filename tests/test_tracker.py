@@ -144,6 +144,24 @@ class CrowdMode(unittest.TestCase):
         self.assertEqual(len({number for frame in seen for number in frame}), 2)
 
 
+class CrowdCrossing(unittest.TestCase):
+    """A crowd tracker matches a box to where a track is going, not where it was (11 December 2026)."""
+
+    def walk_then_someone_steps_in(self, tracker):
+        for i in range(10):  # a person walks right at 20 px a frame
+            tracker.step([person(100 + 20 * i)], i * STEP, frame=object())
+        # the walker is now out of sight; someone else stands exactly where the walker was last seen
+        return tracker.step([person(100 + 20 * 9)], 12 * STEP, frame=object())
+
+    def test_where_a_crowd_track_was_is_not_where_it_is(self):
+        walker = Tracker(crowd=True)
+        seen = self.walk_then_someone_steps_in(walker)
+        self.assertNotIn(1, seen)  # the box three frames behind the walker is not the walker
+
+    def test_a_room_track_still_matches_where_it_was_last_seen(self):
+        self.assertIn(1, self.walk_then_someone_steps_in(Tracker()))  # a bend can throw a room track's movement off
+
+
 class LooksReadBeforehand(unittest.TestCase):
     def test_looks_given_to_step_track_as_looks_read_inside_it(self):
         frames = [[(100 + 10 * i, 0, 0.9), (500 - 10 * i, 1, 0.9), (300, 2, 0.4)] for i in range(41)]

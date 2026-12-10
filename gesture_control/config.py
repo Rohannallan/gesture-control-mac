@@ -641,6 +641,10 @@ PEOPLE_CROWD_POINTS_EVERY_S = 0.33
 PEOPLE_CROWD_SIZE = (608, 1088)
 TRACK_CROWD_SURE_SCORE = 0.6
 TRACK_CROWD_REFIND_LOOK = 0.6
+# A crowd tracker weighs the look this many times in a pair's cost (with the box matched only to where
+# a track is going): MOT17 at every 3rd frame, IDF1 69.1% against 66.2%, held out 64.1% against 62.0%,
+# 30% fewer swaps; 3 gave 69.3%, 4 gave 67.4% (docs/experiments/2026-12-10-mot17-tracker.md, 11 Dec 2026).
+TRACK_CROWD_LOOK_WEIGHT = 2.0
 # The floor per camera (real-world plan P3, emergency/floor.py), fitted from people standing: a
 # body counts as standing with its seen knees at least FLOOR_STRAIGHT_KNEE_DEG open and its trunk
 # within FLOOR_UPRIGHT_LEAN_DEG of the picture's vertical. FLOOR_MIN_SAMPLES standing moments are

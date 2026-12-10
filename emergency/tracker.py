@@ -16,8 +16,12 @@ an appearance cue as in BoT-SORT):
 
 A crowd camera's tracker (`Tracker(looks, crowd=True)`) starts tracks only from boxes of
 TRACK_CROWD_SURE_SCORE, takes a lost track up again only at a look of TRACK_CROWD_REFIND_LOOK, and
-and moves each box by ByteTrack's Kalman filter (KalmanTrack): on MOT17 with the crowd finder, IDF1 74.2%
+moves each box by ByteTrack's Kalman filter (KalmanTrack): on MOT17 with the crowd finder, IDF1 74.2%
 against 71.8% without it on fixed cameras, level on moving ones (docs/experiments/2026-12-10-mot17-tracker.md).
+It also matches a box only to where each track is going, not where it was (in a crowd, where a person
+was is often where the person crossing them now is), and weighs the look TRACK_CROWD_LOOK_WEIGHT times
+in a pair's cost: at every 3rd frame, IDF1 69.1% against 66.2%, held-out clips 64.1% against 62.0%,
+30% fewer swaps (11 December 2026).
 
 A track is a number within one camera and one session. It says nothing about who the person is
 (identity is separate: face_id, voice_id), and it is never merged across cameras here. Missing is
@@ -29,7 +33,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_CROWD_REFIND_LOOK, TRACK_CROWD_SURE_SCORE,
+from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_CROWD_LOOK_WEIGHT, TRACK_CROWD_REFIND_LOOK,
+                                    TRACK_CROWD_SURE_SCORE,
                                     TRACK_KEEP_S, TRACK_LOOK_BLOCK, TRACK_MATCH_IOU, TRACK_REFIND_HEIGHTS,
                                     TRACK_REFIND_LOOK, TRACK_REFIND_SIZE, TRACK_SURE_SCORE)
 
@@ -144,7 +149,10 @@ class KalmanTrack(Track):
         self.take_look(look)
 
 
-def overlap(track, box, now):
+def overlap(track, box, now, last_box=True):
+    """How much `box` overlaps where the track is going, or (with `last_box`) where it was last seen."""
+    if not last_box:
+        return iou(track.where(now), box)
     return max(iou(track.where(now), box), iou(track.box, box))
 
 
@@ -169,6 +177,8 @@ class Tracker:
         self._kind = KalmanTrack if crowd else Track
         self._sure = TRACK_CROWD_SURE_SCORE if crowd else TRACK_SURE_SCORE
         self._refind = TRACK_CROWD_REFIND_LOOK if crowd else TRACK_REFIND_LOOK
+        self._look_weight = TRACK_CROWD_LOOK_WEIGHT if crowd else 1.0
+        self._last_box = not crowd
 
     def _read_looks(self, frame, detections):
         """Each box's look, or None for all when there is no look reader. A reader with `many` reads
@@ -185,12 +195,12 @@ class Tracker:
         cost = np.full((len(tracks), len(detections)), _FAR)
         for row, track in enumerate(tracks):
             for column, detection in enumerate(detections):
-                shared = overlap(track, detection.box, now)
+                shared = overlap(track, detection.box, now, self._last_box)
                 similar = alike(track.look, looks[column])
                 if similar is not None and similar < TRACK_LOOK_BLOCK:
                     continue
                 if shared >= TRACK_MATCH_IOU:
-                    cost[row, column] = (1 - shared) + (1 - similar if similar is not None else 0.5)
+                    cost[row, column] = (1 - shared) + self._look_weight * (1 - similar if similar is not None else 0.5)
                 elif (refind and now > track.last_seen and similar is not None and similar >= self._refind
                       and near(track, detection.box)):
                     cost[row, column] = 2 - similar
@@ -221,7 +231,8 @@ class Tracker:
 
         waiting = [self.tracks[row] for row in left_tracks if self.tracks[row].confirmed]
         near_waiting = [detection for detection in unsure
-                        if any(overlap(track, detection.box, now) >= TRACK_MATCH_IOU for track in waiting)]
+                        if any(overlap(track, detection.box, now, self._last_box) >= TRACK_MATCH_IOU
+                               for track in waiting)]
         read = dict(zip(map(id, near_waiting), self._read_looks(frame, near_waiting)))
         unsure_looks = [read.get(id(detection)) for detection in unsure]
         pairs, _, _ = self._match(waiting, unsure, unsure_looks, now, refind=False)
