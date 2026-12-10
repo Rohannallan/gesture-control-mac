@@ -144,6 +144,26 @@ class CrowdMode(unittest.TestCase):
         self.assertEqual(len({number for frame in seen for number in frame}), 2)
 
 
+class LooksReadBeforehand(unittest.TestCase):
+    def test_looks_given_to_step_track_as_looks_read_inside_it(self):
+        frames = [[(100 + 10 * i, 0, 0.9), (500 - 10 * i, 1, 0.9), (300, 2, 0.4)] for i in range(41)]
+        looks = FixedLooks()
+        inside = run(Tracker(looks, crowd=True), frames, looks=looks)
+        tracker, given = Tracker(looks, crowd=True), []
+        for index, people in enumerate(frames):
+            looks.where = [(x + 50, name) for x, name, _ in people]
+            found = [person(x, score) for x, _, score in people]
+            read = [looks(None, d.box) for d in tracker.sure(found)]
+            seen = tracker.step(found, index * STEP, frame=object(), looks=read)
+            given.append({n: (d.box[0] + d.box[2]) / 2 for n, d in seen.items()})
+        self.assertEqual(inside, given)
+
+    def test_only_sure_boxes_have_looks_read(self):
+        tracker = Tracker(crowd=True)
+        found = [person(100, 0.9), person(300, TRACK_CROWD_SURE_SCORE - 0.1)]
+        self.assertEqual(tracker.sure(found), [found[0]])
+
+
 class OneBoxEach(unittest.TestCase):
     def _body(self, box, score, offset=0.0):
         points = np.array([[150 + offset, 120 + 20 * i] for i in range(17)], float)

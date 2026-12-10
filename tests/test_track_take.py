@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from emergency.people import Detection
-from emergency.track_take import people_now
+from emergency.track_take import ahead, people_now
 from emergency.tracker import Tracker
 from gesture_control.config import PEOPLE_CROWD_POINTS_EVERY_S
 
@@ -46,6 +46,42 @@ class BodyReadings(unittest.TestCase):
         self.assertLessEqual(abs(finder.bodies_read - expected), 2)
         self.assertEqual(sum(d.points is not None for d in seen), finder.bodies_read)
         self.assertTrue(any(d.points is None for d in seen))  # not read is None, never a copy
+
+
+class MovingFinder(FakeFinder):
+    """Two people walking toward each other, so the tracker has work to do; counts its looks."""
+
+    def __init__(self):
+        super().__init__(crowd=True)
+        self.looked = []
+
+    def boxes(self, frame):
+        self.looked.append(frame)
+        x = 10 * frame
+        return [((100 + x, 100, 200 + x, 400), 0.9), ((900 - x, 100, 1000 - x, 400), 0.8)]
+
+
+class ProductionLine(unittest.TestCase):
+    def test_the_finder_looks_once_at_each_frame_in_order(self):
+        finder = MovingFinder()
+        items = [(i, i, i) for i in range(20)]
+        got = list(ahead(finder, items))
+        self.assertEqual([item for item, _ in got], items)
+        self.assertEqual(finder.looked, list(range(20)))
+        self.assertEqual([boxes for _, boxes in got], [MovingFinder().boxes(i) for i in range(20)])
+
+    def test_tracks_are_the_same_with_the_finder_ahead(self):
+        alone, line = MovingFinder(), MovingFinder()
+        tracker, read_at = Tracker(crowd=True), {}
+        one = [people_now(alone, tracker, i, i * STEP, read_at) for i in range(60)]
+        tracker, read_at = Tracker(crowd=True), {}
+        two = [people_now(line, tracker, i, i * STEP, read_at, boxes)
+               for (i, _, _), boxes in ahead(line, [(i, i, i) for i in range(60)])]
+        self.assertEqual([{n: d.box for n, d in f.items()} for f in one], [{n: d.box for n, d in f.items()} for f in two])
+        self.assertEqual(len(line.looked), 60)  # given boxes: the finder is not asked again
+
+    def test_nothing_to_read_yields_nothing(self):
+        self.assertEqual(list(ahead(MovingFinder(), [])), [])
 
 
 if __name__ == "__main__":

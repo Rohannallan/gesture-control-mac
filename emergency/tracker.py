@@ -201,11 +201,17 @@ class Tracker:
         return (pairs, [row for row in range(len(tracks)) if row not in joined_rows],
                 [column for column in range(len(detections)) if column not in joined_columns])
 
-    def step(self, detections, now, frame=None):
-        sure = [detection for detection in detections if detection.score >= self._sure]
+    def sure(self, detections):
+        """The detections sure enough to start a track or be refound by look: the ones whose looks are read."""
+        return [detection for detection in detections if detection.score >= self._sure]
+
+    def step(self, detections, now, frame=None, looks=None):
+        """`looks`: the sure detections' looks read beforehand (in `sure` order), so they can be read
+        while the previous frame is still being tracked; None reads them here."""
+        sure = self.sure(detections)
         unsure = [detection for detection in detections if detection.score < self._sure]
         self.tracks = [track for track in self.tracks if now - track.last_seen <= TRACK_KEEP_S]
-        sure_looks = self._read_looks(frame, sure)
+        sure_looks = self._read_looks(frame, sure) if looks is None else looks
         seen = {}
 
         pairs, left_tracks, left_sure = self._match(self.tracks, sure, sure_looks, now, refind=True)

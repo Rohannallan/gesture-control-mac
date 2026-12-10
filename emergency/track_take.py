@@ -25,6 +25,7 @@ import argparse
 import json
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -56,12 +57,14 @@ def read_tracks(path):
     return lines[0], lines[1:]
 
 
-def people_now(finder, tracker, frame, now, read_at):
+def people_now(finder, tracker, frame, now, read_at, boxes=None):
     """{number: Detection} for one frame. A crowd finder's bodies are read only for tracks due a
-    reading (`read_at`: number -> when last read, updated here); a room finder reads every body."""
+    reading (`read_at`: number -> when last read, updated here); a room finder reads every body.
+    `boxes`: the crowd finder's boxes for this frame, found beforehand by `ahead`."""
     if not finder.crowd:
         return tracker.step(finder.find(frame), now, frame)
-    found = tracker.step([Detection(box, score) for box, score in finder.boxes(frame)], now, frame)
+    boxes = finder.boxes(frame) if boxes is None else boxes
+    found = tracker.step([Detection(box, score) for box, score in boxes], now, frame)
     due = [number for number in found if now - read_at.get(number, -1e9) >= PEOPLE_CROWD_POINTS_EVERY_S]
     for number, detection in zip(due, finder.read_bodies(frame, [found[number] for number in due])):
         found[number] = detection
@@ -69,32 +72,58 @@ def people_now(finder, tracker, frame, now, read_at):
     return found
 
 
+def ahead(finder, kept):
+    """(item, boxes) for each item of `kept` ((index, stamp, frame)), the crowd finder already working
+    on the next frame while the caller tracks this one: the finder runs on the Neural Engine while
+    tracking and bodies use the CPU. The tracker is still stepped by the caller alone, in frame order,
+    so the tracks are the same (P7b, 11 December 2026: a 22-person street, 7.0 to 9.9 frames a second,
+    experiments/pipeline_bench.py)."""
+    source = iter(kept)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        item = next(source, None)
+        pending = worker.submit(finder.boxes, item[2]) if item is not None else None
+        while pending is not None:
+            boxes = pending.result()
+            following = next(source, None)
+            pending = worker.submit(finder.boxes, following[2]) if following is not None else None
+            yield item, boxes
+            item = following
+
+
+def _kept(video, times, every):
+    for index, stamp in enumerate(times):
+        ok, frame = video.read()
+        if not ok:
+            return
+        if index % every == 0:
+            yield index, stamp, frame
+
+
 def track_camera(folder, camera, finder, looks=None, *, review=True, progress=print):
-    """Track one camera of a take. Returns ({track number: seconds seen}, frames read per second of work)."""
+    """Track one camera of a take. Returns ({track number: seconds seen}, frames read per second of work:
+    wall time, video reading included, the review video and the tracks file left out)."""
     folder = Path(folder)
     times = [json.loads(line)["timestamp_ns"] for line in (folder / f"{camera['label']}-frames.jsonl").open()]
     video = cv2.VideoCapture(str(folder / camera["video"]))
     fps = camera.get("fps_kept") or camera.get("fps_asked") or READ_FPS
     every = max(1, round(fps / READ_FPS))
     tracker, seen_s, previous, read_at = Tracker(looks, crowd=finder.crowd), defaultdict(float), {}, {}
-    working_s, read = 0.0, 0
+    other_s, read = 0.0, 0
     writer = None
     out = (folder / f"tracks-{camera['label']}.jsonl").open("w", encoding="utf-8")
     out.write(json.dumps({"format": FORMAT, "camera": camera["label"], "finder": CROWD if finder.crowd else FINDER,
                           "crowd": finder.crowd, "body": BODY,
                           "looks": LOOKS_MODEL.name if looks else None, "keypoints": list(KEYPOINTS),
                           "every": every}) + "\n")
+    kept = _kept(video, times, every)
+    frames = ahead(finder, kept) if finder.crowd else ((item, None) for item in kept)
+    began = time.perf_counter()
     try:
-        for index, stamp in enumerate(times):
-            ok, frame = video.read()
-            if not ok:
-                break
-            if index % every:
-                continue
+        for (index, stamp, frame), boxes in frames:
             now = stamp / 1e9
+            people = people_now(finder, tracker, frame, now, read_at, boxes)
+            read += 1
             started = time.perf_counter()
-            people = people_now(finder, tracker, frame, now, read_at)
-            working_s, read = working_s + time.perf_counter() - started, read + 1
             out.write(json.dumps({"frame": index, "timestamp_ns": stamp,
                                   "people": [person_line(n, d) for n, d in sorted(people.items())]}) + "\n")
             for number in people:
@@ -117,7 +146,9 @@ def track_camera(folder, camera, finder, looks=None, *, review=True, progress=pr
                 writer.write(small)
             if index % (every * 300) == 0:
                 progress(f"  {camera['label']}: {(stamp - times[0]) / 1e9:.0f} s")
+            other_s += time.perf_counter() - started
     finally:
+        working_s = time.perf_counter() - began - other_s
         out.close()
         video.release()
         if writer is not None:
