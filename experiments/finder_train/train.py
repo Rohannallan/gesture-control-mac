@@ -1,13 +1,15 @@
 """Trains YOLOX-m to find people in crowds and on the floor, on this Mac's GPU (P7b step 3).
 
     .venv-train/bin/python -I experiments/finder_train/train.py --epochs 12
+    python train.py --device cuda --batch 16 --workers 24 --data /root/finder --runs /root/runs   (a rented GPU)
 
 Starts from YOLOX-m trained on COCO (models/train/yolox_m.pth; Apache-2.0); its 80-class output is
 replaced by one class, person. Data: datasets/train/finder (prepare.py). Input 608x1088, the crowd
 camera's size (PEOPLE_CROWD_SIZE). YOLOX's own training loop assumes NVIDIA GPUs, so this is a short
 loop of its parts on MPS: mosaic and mixup for all but the last two passes, then plain pictures with the
 L1 box loss, as YOLOX does; its warm cosine learning rate; an exponential moving average of the
-weights, which is what is saved. A checkpoint after every pass in models/train/runs/NAME/, with the
+weights, which is what is saved. On CUDA it trains in half precision (autocast and a gradient scaler),
+as YOLOX does on NVIDIA cards. A checkpoint after every pass in models/train/runs/NAME/, with the
 losses in log.jsonl, so a pass can be exported and checked (export.py) while training goes on.
 """
 
@@ -30,15 +32,15 @@ RUNS = ROOT / "models" / "train" / "runs"
 
 
 class Exp(BaseExp):
-    def __init__(self, epochs):
+    def __init__(self, epochs, data=DATA, workers=6):
         super().__init__()
         self.depth, self.width = 0.67, 0.75  # YOLOX-m
         self.num_classes = 1
         self.input_size = self.test_size = (608, 1088)
-        self.data_dir, self.train_ann, self.val_ann = str(DATA), "train.json", "val.json"
+        self.data_dir, self.train_ann, self.val_ann = str(data), "train.json", "val.json"
         self.max_epoch, self.no_aug_epochs, self.warmup_epochs = epochs, 2, 1
         self.basic_lr_per_img = 0.001 / 64.0  # ByteTrack's rate for fine-tuning on people
-        self.data_num_workers = 6
+        self.data_num_workers = workers
         self.mosaic_scale, self.mixup_scale = (0.5, 1.5), (0.5, 1.5)
         self.exp_name = "people"
 
@@ -55,19 +57,26 @@ def main(argv=None):
     parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--name", default="people-m")
     parser.add_argument("--limit", type=int, help="steps a pass (a quick trial)")
+    parser.add_argument("--device", default="mps")
+    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--data", type=Path, default=DATA)
+    parser.add_argument("--runs", type=Path, default=RUNS)
+    parser.add_argument("--start", type=Path, default=ROOT / "models" / "train" / "yolox_m.pth")
     args = parser.parse_args(argv)
-    device = torch.device("mps")
-    exp = Exp(args.epochs)
+    device = torch.device(args.device)
+    half = args.device == "cuda"
+    exp = Exp(args.epochs, args.data, args.workers)
     model = exp.get_model()
-    start = torch.load(ROOT / "models" / "train" / "yolox_m.pth", map_location="cpu", weights_only=False)["model"]
-    model = load_ckpt(model, {k: v for k, v in start.items() if not k.startswith("head.cls_preds")})
+    start = torch.load(args.start, map_location="cpu", weights_only=False)["model"]
+    model = load_ckpt(model, start)  # a layer whose shape differs (COCO's 80 classes) is left new
     model.to(device).train()
     loader = exp.get_data_loader(args.batch, is_distributed=False)
     steps = args.limit or len(loader)
     optimizer = exp.get_optimizer(args.batch)
     schedule = exp.get_lr_scheduler(exp.basic_lr_per_img * args.batch, steps)
     ema = ModelEMA(model, 0.9998)
-    folder = RUNS / args.name
+    scaler = torch.amp.GradScaler("cuda", enabled=half)
+    folder = args.runs / args.name
     folder.mkdir(parents=True, exist_ok=True)
     log = (folder / "log.jsonl").open("a")
     step = 0
@@ -81,10 +90,12 @@ def main(argv=None):
             pictures, targets, _, _ = next(batches)
             pictures, targets = pictures.to(device).float(), targets.to(device).float()
             targets.requires_grad = False
-            losses = model(pictures, targets)
+            with torch.autocast("cuda", enabled=half):
+                losses = model(pictures, targets)
             optimizer.zero_grad()
-            losses["total_loss"].backward()
-            optimizer.step()
+            scaler.scale(losses["total_loss"]).backward()
+            scaler.step(optimizer)
+            scaler.update()
             ema.update(model)
             step += 1
             for group in optimizer.param_groups:
