@@ -21,9 +21,69 @@ from emergency.public_falls import labels  # noqa: E402
 from emergency.people import _iou as _overlap  # noqa: E402
 
 
-def main(folder, trained=None):
+def ground(crowd_boxes, small_boxes, apart=0.3):
+    """The crowd finder's boxes, kept as they are; a small-finder box overlapping one (IoU `apart`) only
+    raises its score, and one overlapping none is added (plan step 2, 11 December 2026)."""
+    kept = [list(item) for item in crowd_boxes]
+    for box, score in small_boxes:
+        same = [row for row in kept if _overlap(box, row[0]) >= apart]
+        if same:
+            best = max(same, key=lambda row: _overlap(box, row[0]))
+            best[1] = max(best[1], score)
+        else:
+            kept.append([box, score])
+    return [tuple(row) for row in kept]
+
+
+def tracked(folder, crowd, small, every=3, often=(0, 1, 3)):
+    """As live on a crowd camera: every `every`th frame read, the small finder on every `often`th read
+    (0: never), the crowd tracker with looks. Share of read lying and not-lying frames where a tracked
+    number is reported."""
+    from emergency.people import Detection
+    from emergency.reid import Looks
+    from emergency.tracker import Tracker
+
+    looks = Looks()
+    tally = defaultdict(lambda: [0, 0])
+    for clip, frames in sorted(labels(folder).items()):
+        trackers = {k: Tracker(looks, crowd=True) for k in often}
+        video = cv2.VideoCapture(str(folder / f"{clip}-cam0.mp4"))
+        index = read = 0
+        while True:
+            ok, frame = video.read()
+            if not ok:
+                break
+            index += 1
+            if index % every:
+                continue
+            read += 1
+            crowd_boxes = crowd.boxes(frame)
+            small_boxes = small.boxes(frame) if any(k and read % k == 0 for k in often) else []
+            label = frames.get(index)
+            for k, tracker in trackers.items():
+                boxes = ground(crowd_boxes, small_boxes) if k and read % k == 0 else crowd_boxes
+                seen = tracker.step([Detection(box, score) for box, score in boxes], index / 30, frame)
+                if label in (1, -1):
+                    row = tally[(k, label)]
+                    row[0] += bool(seen)
+                    row[1] += 1
+        video.release()
+    for label, words in ((1, "lying on the ground"), (-1, "not lying")):
+        for k in often:
+            got, total = tally[(k, label)]
+            name = "crowd only" if not k else f"+ small every {k}"
+            print(f"tracked {words:20s} {name:16s} {got / total:5.0%}   ({total} frames)")
+
+
+def main(folder, trained=None, mode=None):
     folder = Path(folder)
     product, crowd = PeopleFinder(), CrowdFinder(size=(608, 1088))
+    if trained and mode == "tracked":
+        return tracked(folder, crowd, CrowdFinder(size=(608, 1088), model=trained))
+    if trained and mode == "ground":
+        small = CrowdFinder(size=(608, 1088), model=trained)
+        return tally_all(folder, {"crowd 608x1088": crowd.boxes, "small": small.boxes,
+                                  "crowd + small": lambda frame: ground(crowd.boxes(frame), small.boxes(frame))})
     if trained:
         mine = CrowdFinder(size=(608, 1088), model=trained)
         finders = {"product today": product.boxes, f"trained {Path(trained).stem}": mine.boxes}
@@ -73,4 +133,4 @@ def tally_all(folder, finders):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])
