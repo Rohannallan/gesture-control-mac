@@ -26,3 +26,9 @@ UI /
 recordings/medical-*-report.md
 bench-env/
 datasets/
+
+# Product models in folders, and the training environment (P7b step 3)
+models/bytetrack/
+models/osnet/
+models/train/
+.venv-train/
