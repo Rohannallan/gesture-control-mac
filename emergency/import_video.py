@@ -26,15 +26,18 @@ def slug(path):
     return re.sub(r"[^a-z0-9]+", "-", Path(path).stem.lower()).strip("-")
 
 
-def import_video(source, takes, *, place, width=1280, start=None, end=None, name=None):
-    """Writes the take folder and returns its path."""
+def import_video(source, takes, *, place, width=1280, start=None, end=None, name=None, fps=FPS, frames_from=None):
+    """Writes the take folder and returns its path. `frames_from`: a printf pattern of numbered
+    pictures (a marked benchmark's frames) read at `fps`, in place of a video."""
     source = Path(source)
     folder = Path(takes) / (name or slug(source))
     folder.mkdir(parents=True, exist_ok=True)
     video = folder / "video.mp4"
     cut = (["-ss", str(start)] if start is not None else []) + (["-to", str(end)] if end is not None else [])
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *cut, "-i", str(source), "-an",
-                    "-vf", f"fps={FPS},scale={width}:-2", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+    given = ["-framerate", str(fps), "-i", str(frames_from)] if frames_from else [*cut, "-i", str(source), "-an"]
+    rate = f"scale={width}:-2" if frames_from else f"fps={fps},scale={width}:-2"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *given,
+                    "-vf", rate, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
                     "-pix_fmt", "yuv420p", str(video)], check=True)
     capture = cv2.VideoCapture(str(video))
     frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -42,11 +45,11 @@ def import_video(source, takes, *, place, width=1280, start=None, end=None, name
     capture.release()
     with open(folder / "video-frames.jsonl", "w", encoding="utf-8") as out:
         for index in range(frames):
-            out.write(json.dumps({"frame": index, "timestamp_ns": START_NS + index * 1_000_000_000 // FPS}) + "\n")
+            out.write(json.dumps({"frame": index, "timestamp_ns": START_NS + index * 1_000_000_000 // fps}) + "\n")
     manifest = {"take": folder.name, "place": place, "light": None, "note": f"imported from {source.name}",
                 "source": str(source), "cut": [start, end], "people_count": None,
                 "cameras": [{"label": "video", "position": "unknown", "name": source.name, "size": size,
-                             "fps_asked": FPS, "frames": frames, "fps_kept": float(FPS), "video": "video.mp4",
+                             "fps_asked": fps, "frames": frames, "fps_kept": float(fps), "video": "video.mp4",
                              "frame_times": "video-frames.jsonl"}]}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return folder

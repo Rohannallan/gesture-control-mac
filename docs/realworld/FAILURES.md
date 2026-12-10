@@ -52,3 +52,7 @@ Status: open, partly fixed, fixed (commit), rejected (the idea, not the failure)
 | F37 | 10 Dec | Tracking | A cut in the video (news montage switching cameras or zoom) is not noticed: everyone gets new numbers and old ones linger | incident-gym-floor (cuts at about 5 s and 15 s) | medium | open (cut detection; real cameras do not cut) |
 | F38 | 10 Dec | Monitor view | Labels of nearby people pile on top of each other ("UNKNOWN UNAVAILABLE" over each other) | Monitor render, incident-gym-floor 15 s | low | open (HUD redesign) |
 | F39 | 10 Dec | Floor | No floor fitted yet for the public fixed-camera clips, so posture and "down" read unavailable on them | Monitor renders | medium | open |
+| F40 | 10 Dec | Tracking | MOT17 fixed-camera baseline far below the bar: IDF1 40.9 / 61.4 / 52.3 (target 75), 125 / 66 / 98 number switches, up to 2.31 numbers per person | `experiments/mot_score.py`, MOT17-02/04/09 | high | open |
+| F41 | 10 Dec | Finding people | People mostly hidden behind others are rarely found: under 25% visible, 24-43% found (over 75% visible: 90-99%) | MOT17 recall by visibility | medium | open |
+| F42 | 10 Dec | Finding people | For a half-hidden person the box covers what shows, not the whole body, so it misses MOT17's full-body box (counts as a miss and a false box) | MOT17 precision 63-77% | low | open (a convention; affects scores, not safety) |
+| F43 | 10 Dec | Tooling | motmetrics' own overlap function fails on numpy 2 | mot_score crash | low | fixed (overlap computed in mot_score) |
