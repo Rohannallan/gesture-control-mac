@@ -4,6 +4,9 @@ Every failure found, big or small, until it is fixed and the fix is measured (ow
 2026). One line per failure, newest last. Nothing is removed: a fixed one stays, marked fixed, with
 the commit and the measurement that shows it.
 
+Fixes are tuned on the clips listed here; whether they work is judged on new footage the owner
+brings afterwards, never on the clips they were tuned on (owner, 10 December 2026).
+
 Severity: **high** (misses or invents an emergency, or fails the owner's bar), **medium** (wrong
 reading that later rules usually absorb), **low** (cosmetic, speed, or tooling).
 Status: open, partly fixed, fixed (commit), rejected (the idea, not the failure).
