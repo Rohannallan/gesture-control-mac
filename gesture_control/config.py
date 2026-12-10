@@ -621,6 +621,13 @@ TRACK_LOOK_BLOCK = 0.4
 # height of each other are one person; the box with the higher score is kept.
 PEOPLE_SAME_POINTS = 4
 PEOPLE_SAME_BODY = 0.1
+# The finder also looks at four overlapping parts of the picture, each PEOPLE_TILE of a side; boxes
+# from different looks are one person at PEOPLE_MERGE_IOU overlap, or when PEOPLE_MERGE_INSIDE of the
+# smaller lies inside the larger (a person cut by a part's edge). The values the judge used on the
+# twelve public clips (10 December 2026, docs/experiments/2026-12-10-crowds.md).
+PEOPLE_TILE = 0.6
+PEOPLE_MERGE_IOU = 0.5
+PEOPLE_MERGE_INSIDE = 0.8
 # The floor per camera (real-world plan P3, emergency/floor.py), fitted from people standing: a
 # body counts as standing with its seen knees at least FLOOR_STRAIGHT_KNEE_DEG open and its trunk
 # within FLOOR_UPRIGHT_LEAN_DEG of the picture's vertical. FLOOR_MIN_SAMPLES standing moments are

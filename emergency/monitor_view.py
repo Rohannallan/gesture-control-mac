@@ -105,6 +105,16 @@ def callout(canvas, anchor, lines, colour):
              tracking=1.5)
 
 
+_FULL_LABELS = 8  # more people than this in a frame and each gets only their number
+
+
+def tag(canvas, b, words, colour):
+    x1, y1 = int(b[0]), int(b[1])
+    w = width(words, 12, 700) + 10
+    box(canvas, x1, y1 - 17, w, 17, INK, 0.75)
+    text(canvas, words, (x1 + 5, y1 - 4), colour, 12, 700, shadow=False)
+
+
 def skeleton(canvas, points, colour):
     for a, b in BONES:
         if points[a][2] > PEOPLE_KEYPOINT_SCORE and points[b][2] > PEOPLE_KEYPOINT_SCORE:
@@ -288,8 +298,11 @@ def render(folder, label, *, skeleton_only=False, lab_help=None, out=None):
                 lines = [f"#{person['track']}  UNKNOWN", f"{'DOWN' if down else words}"]
                 if rise is not None:
                     lines.append(f"HEAD AT {rise * 100:.0f}% OF STANDING")
-                anchor = feet(person["points"]) or ((person["box"][0] + person["box"][2]) / 2, person["box"][1])
-                callout(canvas, (anchor[0], person["box"][1] + 10), lines, colour)
+                if len(frame["people"]) > _FULL_LABELS:  # a crowd: the number only, on the box
+                    tag(canvas, person["box"], f"{person['track']}", colour)
+                else:
+                    anchor = feet(person["points"]) or ((person["box"][0] + person["box"][2]) / 2, person["box"][1])
+                    callout(canvas, (anchor[0], person["box"][1] + 10), lines, colour)
             incident_cards(canvas, engine, alerts, now)
             floor_note = (f"FLOOR FITTED · CAMERA {floor.camera_height:.2f} HEAD HEIGHTS UP" if floor
                           else "NO FLOOR · DOWN UNAVAILABLE")

@@ -1,0 +1,51 @@
+# Failures: the product (medical layer + lab, real world)
+
+Every failure found, big or small, until it is fixed and the fix is measured (owner, 10 December
+2026). One line per failure, newest last. Nothing is removed: a fixed one stays, marked fixed, with
+the commit and the measurement that shows it.
+
+Severity: **high** (misses or invents an emergency, or fails the owner's bar), **medium** (wrong
+reading that later rules usually absorb), **low** (cosmetic, speed, or tooling).
+Status: open, partly fixed, fixed (commit), rejected (the idea, not the failure).
+
+| # | Found | Part | Failure | Evidence | Severity | Status |
+|---|---|---|---|---|---|---|
+| F1 | 9 Dec | Tracking | Two people passing within arm's length of the camera swap numbers | Living take 1: Mac 3 swaps, Kreo 1 (`2026-12-09-tracks.md`) | high | open |
+| F2 | 9 Dec | Tracking | Single-frame tracks: a number given for one frame and never seen again | Living take 1, Kreo: 2 (`2026-12-09-tracks.md`) | low | open |
+| F3 | 9 Dec | Floor | The floor cannot be fitted for a camera that saw too few people standing | Living take 1, Mac camera: 3 samples, refused (`2026-12-09-down.md`) | medium | open |
+| F4 | 9 Dec | Down | A person lying with feet toward a high camera within about 3 m reads "low", not "lying" | Geometry test, corner camera (`down.py` docstring, `test_down.py`) | high | open |
+| F5 | 9 Dec | Down | Sitting on a sofa reads "low" (0.62-0.68), close to the lying line when slumped | Living take 1 (`2026-12-09-down.md`) | medium | open |
+| F6 | 10 Dec | Listening | Hindi and Telugu "I'm okay" often missed (spelt too freely to match exactly) | Help-words bench: hi okay 0-1 of 1, te auto 0 of 1 (`2026-12-10-help-words.md`) | medium | open |
+| F7 | 10 Dec | Listening | Calls for help lost in loud noise: 0 dB caught English 3/8, Hindi 0/3, Telugu 0/3 | Help-words bench | high | open |
+| F8 | 10 Dec | Listening | Telugu not recognised unless Whisper is told the language (auto: 1/3 clean) | Help-words bench | high | open (a site must set its languages) |
+| F9 | 10 Dec | Listening | A Telugu call for help ("సహాయం చేయండి" as Whisper spelt it) missed at HELP_NEAR 0.3 | `test_help_words.py` | medium | open |
+| F10 | 10 Dec | Listening | Whisper loops in noise ("I like the video" repeated) and once took 30 s for a 4 s clip | Help-words bench | medium | open (live listener must cut it short) |
+| F11 | 10 Dec | Listening | Synthetic voices and a synthetic crowd only: not measured on real people or real noise | — | high | open (needs owner's noise recordings) |
+| F12 | 10 Dec | Finding people | The light finder (YOLOX-tiny) missed people lying on the floor: about half of on-ground frames in URFD falls had no body | URFD (`2026-12-10-public-falls.md`) | high | partly fixed (new finder, not yet re-measured on URFD) |
+| F13 | 10 Dec | Down | Falls at the bottom edge of a low camera, head or feet cut off, read "unavailable": 2 of 18 caught from that view | URFD setup 11 | high | open (camera placement advice; second camera) |
+| F14 | 10 Dec | Down | Deep crouch (picking something up) read "lying" for 0.3-1 s | URFD: 8 of 70 clips | medium | open (DOWN_HOLD_S absorbs it; the reading is wrong) |
+| F15 | 10 Dec | Down | URFD clips are shorter than DOWN_HOLD_S, so the down episode's timing was not tested on real falls | URFD | medium | open (owner's takes) |
+| F16 | 10 Dec | Finding people | Turned-picture search did not help lying people (ankles not read in turned boxes) | URFD, 70 clips | — | rejected |
+| F17 | 10 Dec | Finding people | The light finder found only 57% of people in crowds (11% of small, far people) | Finder bench, 12 public clips (`2026-12-10-crowds.md`) | high | fixed (YOLOX-m in four parts on CoreML: 93%, small 90%) |
+| F18 | 10 Dec | Finding people | Still missed with the new finder: 7% of people overall; 12% on the collapse clip, 17% on the gym-floor clip | Finder bench, product finder | high | open |
+| F19 | 10 Dec | Finding people | Gym mirrors: reflections are boxed as people | Finder bench frames, crowd-gym-high | high | open (surroundings setup: mirror zones) |
+| F20 | 10 Dec | Finding people | A person lying on the gym floor gets a loose box that takes in nearby equipment | Finder bench frame, incident-gym-floor | medium | open |
+| F21 | 10 Dec | Measurement | "Found" is measured against a larger model, not hand-marked truth; the larger model itself boxed a barbell rack as a person | Finder bench frames | medium | open (hand-marking tool) |
+| F22 | 10 Dec | Speed | Tracking a crowd is far slower than real time: 28 s of a dense street took 7 min 20 s; the 32-person plaza 11x slower than real time | track_take timings | high | partly fixed (looks on CoreML, 15x faster); body points per person per frame still the bottleneck |
+| F23 | 10 Dec | Speed | The looks model took 1.7 s a frame in a crowd (one person at a time on the CPU) | Timing, crowd-italy-street | high | fixed (CoreML, 1.8 ms a person) |
+| F24 | 10 Dec | Speed | Batching the looks model on the CPU gave no gain | Timing | — | rejected |
+| F25 | 10 Dec | Speed | Body model on CoreML: a seen point sometimes lands up to 366 px away | CPU vs CoreML comparison, 8 frames | medium | open (body model kept on the CPU) |
+| F26 | 10 Dec | Tracking | 282 numbers for 45 s of the London street: people are given new numbers when they should keep theirs | fixed-london-bondstreet | high | open |
+| F27 | 10 Dec | Tooling | The importer's first run failed on macOS screen-recording names (a hidden narrow space before "PM") | import_video | low | fixed (files found by their real names) |
+| F28 | 10 Dec | Setup | The system knows people and a floor but not the surroundings: mirrors, screens, posters, equipment, mats, roads | Owner, gym clips | high | open (surroundings setup, planned) |
+| F29 | 10 Dec | Floor | A moving camera (walking tours) cannot have a floor, so "down" cannot be read on it | Crowd clips | low | open (product cameras are fixed; noted) |
+| F30 | 10 Dec | Lab | URFD licence is non-commercial; the owner accepted the risk for now | URFD page | low | open (owner's decision recorded) |
+| F31 | 10 Dec | Tracking | People lose their number and get a new one: numbers per person in view 2.7 (plaza), 12.7 (London), 9.0 (rain street), 4.0 (collapse) | Tracks of five public clips (`2026-12-10-crowds.md`) | high | open |
+| F32 | 10 Dec | Tracking | In London the churn is in the far background crowd: small people hiding behind each other get new numbers; people in front keep theirs | Monitor render, fixed-london-bondstreet 20-21.5 s | high | open |
+| F33 | 10 Dec | Finding people | A person on a poster in a shop window is tracked as a person (#147) | Monitor render, fixed-london-bondstreet | high | open (surroundings setup: picture zones) |
+| F34 | 10 Dec | Finding people | A dog statue at a shop door is tracked as a person (#111) | Monitor render, fixed-london-bondstreet | medium | open |
+| F35 | 10 Dec | Finding people | Gym equipment boxed as people (incident-gym-floor, 6 s) | Monitor render | medium | open |
+| F36 | 10 Dec | Body points | The man lying on the gym floor: his skeleton is drawn across the weight plates (points on the equipment) | Monitor render, incident-gym-floor 9 s | high | open |
+| F37 | 10 Dec | Tracking | A cut in the video (news montage switching cameras or zoom) is not noticed: everyone gets new numbers and old ones linger | incident-gym-floor (cuts at about 5 s and 15 s) | medium | open (cut detection; real cameras do not cut) |
+| F38 | 10 Dec | Monitor view | Labels of nearby people pile on top of each other ("UNKNOWN UNAVAILABLE" over each other) | Monitor render, incident-gym-floor 15 s | low | open (HUD redesign) |
+| F39 | 10 Dec | Floor | No floor fitted yet for the public fixed-camera clips, so posture and "down" read unavailable on them | Monitor renders | medium | open |

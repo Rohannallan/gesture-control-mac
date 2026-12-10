@@ -1,7 +1,7 @@
 """How a person looks, as a number list that is near for the same person and far for others.
 
 Re-identification: OpenCV Zoo's Youtu ReID model (Apache-2.0, models/person_reid_youtu_2021nov.onnx),
-run by onnxruntime on the CPU, about 23 ms per person on this Mac. It reads the whole box of a
+run by onnxruntime with CoreML, about 2 ms per person on this Mac (23 on the CPU). It reads the whole box of a
 person and gives 768 numbers, scaled to length 1, so two looks compare by their dot product: 1 is
 the same look, near 0 unrelated. On the first take, the same person scored 0.39 to 0.78 and
 different people 0.07 to 0.41 (docs/experiments/2026-12-09-tracks.md).
@@ -23,7 +23,10 @@ _MEAN, _STD = np.array([0.485, 0.456, 0.406]), np.array([0.229, 0.224, 0.225])
 
 class Looks:
     def __init__(self, model=MODEL):
-        self._session = onnxruntime.InferenceSession(str(model), providers=["CPUExecutionProvider"])
+        # CoreML (the Mac's graphics and neural engine) when it is there: 1.8 ms a person instead of
+        # 26 on the CPU, looks within 0.001 of the CPU's (docs/experiments/2026-12-10-crowds.md).
+        self._session = onnxruntime.InferenceSession(
+            str(model), providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
 
     def __call__(self, frame, box):
         """The look of the person in `box` of `frame` (BGR), or None when the box is too small."""
