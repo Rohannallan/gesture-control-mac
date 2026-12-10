@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 
 from emergency.people import Detection, one_each
-from emergency.tracker import Tracker, iou
-from gesture_control.config import TRACK_CONFIRM_FRAMES, TRACK_KEEP_S
+from emergency.tracker import KalmanTrack, Track, Tracker, iou
+from gesture_control.config import TRACK_CONFIRM_FRAMES, TRACK_CROWD_SURE_SCORE, TRACK_KEEP_S, TRACK_SURE_SCORE
 
 STEP = 1 / 30
 
@@ -105,6 +105,42 @@ class Crossing(unittest.TestCase):
         first, last = seen[5], seen[-1]
         left_then = min(first, key=first.get)
         self.assertEqual(max(last, key=last.get), left_then)  # the one who started on the left ends on the right
+        self.assertEqual(len({number for frame in seen for number in frame}), 2)
+
+
+class CrowdMode(unittest.TestCase):
+    """A crowd camera's tracker: stricter starts, Kalman motion; the same behaviour otherwise."""
+
+    def test_a_box_sure_enough_for_a_room_does_not_start_a_crowd_track(self):
+        score = (TRACK_SURE_SCORE + TRACK_CROWD_SURE_SCORE) / 2
+        self.assertTrue(run(Tracker(), [[(100, 0, score)]] * 5)[-1])
+        self.assertEqual(run(Tracker(crowd=True), [[(100, 0, score)]] * 5)[-1], {})
+
+    def test_crowd_tracks_move_by_the_kalman_filter_and_room_tracks_do_not(self):
+        crowd, room = Tracker(crowd=True), Tracker()
+        run(crowd, [[(100, 0, 0.9)]])
+        run(room, [[(100, 0, 0.9)]])
+        self.assertIsInstance(crowd.tracks[0], KalmanTrack)
+        self.assertIs(type(room.tracks[0]), Track)
+
+    def test_the_kalman_track_predicts_a_walk(self):
+        track = KalmanTrack(0, (100, 100, 200, 400), 0.0)
+        for i in range(30):
+            track.update((100 + 5 * i, 100, 200 + 5 * i, 400), i * STEP, None)
+        ahead = track.where(29 * STEP + 10 * STEP)
+        self.assertAlmostEqual(ahead[0], 100 + 5 * 39, delta=5)  # ten frames on at 5 px a frame
+        self.assertAlmostEqual(ahead[3] - ahead[1], 300, delta=3)
+
+    def test_a_walking_person_keeps_one_number(self):
+        seen = run(Tracker(crowd=True), [[(100 + 8 * i, 0, 0.9)] for i in range(60)])
+        self.assertEqual({number for frame in seen for number in frame}, {1})
+
+    def test_two_people_crossing_keep_their_numbers(self):
+        looks = FixedLooks()
+        seen = run(Tracker(looks, crowd=True),
+                   [[(100 + 10 * i, 0, 0.9), (500 - 10 * i, 1, 0.9)] for i in range(41)], looks=looks)
+        first, last = seen[5], seen[-1]
+        self.assertEqual(max(last, key=last.get), min(first, key=first.get))
         self.assertEqual(len({number for frame in seen for number in frame}), 2)
 
 

@@ -14,6 +14,11 @@ an appearance cue as in BoT-SORT):
 3. A sure box left over starts a new track, counted once it has been seen TRACK_CONFIRM_FRAMES
    frames in a row. A track unseen for TRACK_KEEP_S ends; a returning person gets a new number.
 
+A crowd camera's tracker (`Tracker(looks, crowd=True)`) starts tracks only from boxes of
+TRACK_CROWD_SURE_SCORE, takes a lost track up again only at a look of TRACK_CROWD_REFIND_LOOK, and
+and moves each box by ByteTrack's Kalman filter (KalmanTrack): on MOT17 with the crowd finder, IDF1 74.2%
+against 71.8% without it on fixed cameras, level on moving ones (docs/experiments/2026-12-10-mot17-tracker.md).
+
 A track is a number within one camera and one session. It says nothing about who the person is
 (identity is separate: face_id, voice_id), and it is never merged across cameras here. Missing is
 missing: a track not seen in a frame has no Detection for that frame.
@@ -24,9 +29,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_KEEP_S, TRACK_LOOK_BLOCK,
-                                    TRACK_MATCH_IOU, TRACK_REFIND_HEIGHTS, TRACK_REFIND_LOOK, TRACK_REFIND_SIZE,
-                                    TRACK_SURE_SCORE)
+from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_CROWD_REFIND_LOOK, TRACK_CROWD_SURE_SCORE,
+                                    TRACK_KEEP_S, TRACK_LOOK_BLOCK, TRACK_MATCH_IOU, TRACK_REFIND_HEIGHTS,
+                                    TRACK_REFIND_LOOK, TRACK_REFIND_SIZE, TRACK_SURE_SCORE)
 
 _FAR = 1e6  # cost of a pair that may not be joined
 _MOTION_KEEP = 0.5  # how much of the previous velocity each new frame keeps
@@ -59,6 +64,7 @@ class Track:
     hits: int = 1
     confirmed: bool = False
     look: np.ndarray = None
+    refind_look: float = TRACK_REFIND_LOOK
 
     def where(self, now):
         """Where the track's box would be at `now`, from its last box and velocity."""
@@ -71,9 +77,71 @@ class Track:
             self.velocity = _MOTION_KEEP * self.velocity + (1 - _MOTION_KEEP) * moved
         self.box, self.last_seen = tuple(box), now
         self.hits += 1
-        if look is not None and (self.look is None or float(np.dot(self.look, look)) >= TRACK_REFIND_LOOK):
+        self.take_look(look)
+
+    def take_look(self, look):
+        """Takes in a reading that looks like the track (all of the first)."""
+        if look is not None and (self.look is None or float(np.dot(self.look, look)) >= self.refind_look):
             blended = look if self.look is None else _LOOK_KEEP * self.look + (1 - _LOOK_KEEP) * look
             self.look = blended / np.linalg.norm(blended)
+
+
+_STEP_S = 1 / 30  # the Kalman filter counts in frames of a 30-a-second camera
+_POSITION, _SPEED = 1 / 20, 1 / 160  # ByteTrack's noise, per unit of box height
+
+
+def _measured(box):
+    x1, y1, x2, y2 = box
+    height = max(y2 - y1, 1e-3)
+    return np.array([(x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / height, height])
+
+
+def _predicted(mean, cov, frames):
+    height = mean[3]
+    noise = np.square(np.r_[_POSITION * height, _POSITION * height, 1e-2, _POSITION * height,
+                            _SPEED * height, _SPEED * height, 1e-5, _SPEED * height]) * max(frames, 1e-3)
+    move = np.eye(8)
+    move[range(4), range(4, 8)] = frames
+    return move @ mean, move @ cov @ move.T + np.diag(noise)
+
+
+@dataclass
+class KalmanTrack(Track):
+    """A track whose box moves by ByteTrack's Kalman filter: centre, width over height, height and
+    their speeds, noise scaled by the box's height."""
+    mean: np.ndarray = None
+    cov: np.ndarray = None
+    _guess: tuple = None  # (now, last_seen, box): one prediction per frame, not one per pairing
+
+    def where(self, now):
+        if self.mean is None:
+            return self.box
+        if self._guess is None or self._guess[:2] != (now, self.last_seen):
+            mean, _ = _predicted(self.mean, self.cov, min(now - self.last_seen, 1.0) / _STEP_S)
+            cx, cy, ratio, height = mean[:4]
+            self._guess = (now, self.last_seen,
+                           (cx - ratio * height / 2, cy - height / 2, cx + ratio * height / 2, cy + height / 2))
+        return self._guess[2]
+
+    def update(self, box, now, look):
+        measured = _measured(box)
+        if self.mean is None:
+            height = measured[3]
+            self.mean = np.r_[measured, np.zeros(4)]
+            self.cov = np.diag(np.square(np.r_[2 * _POSITION * height, 2 * _POSITION * height, 1e-2,
+                                               2 * _POSITION * height, 10 * _SPEED * height, 10 * _SPEED * height,
+                                               1e-5, 10 * _SPEED * height]))
+        else:
+            mean, cov = _predicted(self.mean, self.cov, max(now - self.last_seen, 0.0) / _STEP_S)
+            height = mean[3]
+            seen = np.eye(4, 8)
+            spread = seen @ cov @ seen.T + np.diag(np.square([_POSITION * height, _POSITION * height, 1e-1,
+                                                              _POSITION * height]))
+            gain = cov @ seen.T @ np.linalg.inv(spread)
+            self.mean, self.cov = mean + gain @ (measured - seen @ mean), (np.eye(8) - gain @ seen) @ cov
+        self.box, self.last_seen = tuple(box), now
+        self.hits += 1
+        self.take_look(look)
 
 
 def overlap(track, box, now):
@@ -96,13 +164,19 @@ class Tracker:
     for the confirmed tracks seen in that frame. `looks(frame, box)` reads a person's look (reid.py);
     without it, tracks join by overlap only."""
 
-    def __init__(self, looks=None):
+    def __init__(self, looks=None, crowd=False):
         self.tracks, self._next, self._looks = [], 1, looks
+        self._kind = KalmanTrack if crowd else Track
+        self._sure = TRACK_CROWD_SURE_SCORE if crowd else TRACK_SURE_SCORE
+        self._refind = TRACK_CROWD_REFIND_LOOK if crowd else TRACK_REFIND_LOOK
 
     def _read_looks(self, frame, detections):
-        """Each box's look, or None for all when there is no look reader."""
+        """Each box's look, or None for all when there is no look reader. A reader with `many` reads
+        the frame's boxes together (reid.Looks: half the time on CoreML)."""
         if self._looks is None or frame is None:
             return [None] * len(detections)
+        if hasattr(self._looks, "many"):
+            return self._looks.many(frame, [detection.box for detection in detections])
         return [self._looks(frame, detection.box) for detection in detections]
 
     def _match(self, tracks, detections, looks, now, refind):
@@ -117,7 +191,7 @@ class Tracker:
                     continue
                 if shared >= TRACK_MATCH_IOU:
                     cost[row, column] = (1 - shared) + (1 - similar if similar is not None else 0.5)
-                elif (refind and now > track.last_seen and similar is not None and similar >= TRACK_REFIND_LOOK
+                elif (refind and now > track.last_seen and similar is not None and similar >= self._refind
                       and near(track, detection.box)):
                     cost[row, column] = 2 - similar
         rows, columns = linear_sum_assignment(cost)
@@ -128,10 +202,10 @@ class Tracker:
                 [column for column in range(len(detections)) if column not in joined_columns])
 
     def step(self, detections, now, frame=None):
-        sure = [detection for detection in detections if detection.score >= TRACK_SURE_SCORE]
-        unsure = [detection for detection in detections if detection.score < TRACK_SURE_SCORE]
-        sure_looks = self._read_looks(frame, sure)
+        sure = [detection for detection in detections if detection.score >= self._sure]
+        unsure = [detection for detection in detections if detection.score < self._sure]
         self.tracks = [track for track in self.tracks if now - track.last_seen <= TRACK_KEEP_S]
+        sure_looks = self._read_looks(frame, sure)
         seen = {}
 
         pairs, left_tracks, left_sure = self._match(self.tracks, sure, sure_looks, now, refind=True)
@@ -150,7 +224,7 @@ class Tracker:
             seen[id(waiting[row])] = unsure[column]
 
         for column in left_sure:
-            track = Track(0, sure[column].box, now)
+            track = self._kind(0, sure[column].box, now, refind_look=self._refind)
             track.update(sure[column].box, now, sure_looks[column])
             track.hits = 1
             self.tracks.append(track)

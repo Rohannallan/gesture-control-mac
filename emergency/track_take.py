@@ -14,18 +14,25 @@ Then one line per frame read (every Nth frame of the video, so about 30 a second
      "points": [[x, y, score] x 17] or null}]}
 Frame times are the take's own (monotonic, from when each frame arrived); points are raw camera
 pixels. A frame with nobody tracked has "people": []. Real-world plan P2.
+
+A take of a crowd place (PEOPLE_CROWD_PLACES) uses the crowd finder and tracker (people.py,
+tracker.py), and reads each tracked person's body every PEOPLE_CROWD_POINTS_EVERY_S: between,
+"points" is null (not read, never guessed). The header says "crowd": true and the finder's file.
+The summary gives the frames read per second of work, the speed check of P7b.
 """
 
 import argparse
 import json
+import time
 from collections import defaultdict
 from pathlib import Path
 
 import cv2
 
-from emergency.people import BODY, FINDER, KEYPOINTS, PeopleFinder
+from emergency.people import BODY, CROWD, FINDER, KEYPOINTS, Detection, PeopleFinder
 from emergency.reid import MODEL as LOOKS_MODEL, Looks
 from emergency.tracker import Tracker
+from gesture_control.config import PEOPLE_CROWD_PLACES, PEOPLE_CROWD_POINTS_EVERY_S
 
 FORMAT = "emergency-tracks/1"
 READ_FPS = 30  # frames read per second of video; a 60 fps camera is read every second frame
@@ -49,17 +56,32 @@ def read_tracks(path):
     return lines[0], lines[1:]
 
 
+def people_now(finder, tracker, frame, now, read_at):
+    """{number: Detection} for one frame. A crowd finder's bodies are read only for tracks due a
+    reading (`read_at`: number -> when last read, updated here); a room finder reads every body."""
+    if not finder.crowd:
+        return tracker.step(finder.find(frame), now, frame)
+    found = tracker.step([Detection(box, score) for box, score in finder.boxes(frame)], now, frame)
+    due = [number for number in found if now - read_at.get(number, -1e9) >= PEOPLE_CROWD_POINTS_EVERY_S]
+    for number, detection in zip(due, finder.read_bodies(frame, [found[number] for number in due])):
+        found[number] = detection
+        read_at[number] = now
+    return found
+
+
 def track_camera(folder, camera, finder, looks=None, *, review=True, progress=print):
-    """Track one camera of a take. Returns {track number: seconds seen}."""
+    """Track one camera of a take. Returns ({track number: seconds seen}, frames read per second of work)."""
     folder = Path(folder)
     times = [json.loads(line)["timestamp_ns"] for line in (folder / f"{camera['label']}-frames.jsonl").open()]
     video = cv2.VideoCapture(str(folder / camera["video"]))
     fps = camera.get("fps_kept") or camera.get("fps_asked") or READ_FPS
     every = max(1, round(fps / READ_FPS))
-    tracker, seen_s, previous = Tracker(looks), defaultdict(float), {}
+    tracker, seen_s, previous, read_at = Tracker(looks, crowd=finder.crowd), defaultdict(float), {}, {}
+    working_s, read = 0.0, 0
     writer = None
     out = (folder / f"tracks-{camera['label']}.jsonl").open("w", encoding="utf-8")
-    out.write(json.dumps({"format": FORMAT, "camera": camera["label"], "finder": FINDER, "body": BODY,
+    out.write(json.dumps({"format": FORMAT, "camera": camera["label"], "finder": CROWD if finder.crowd else FINDER,
+                          "crowd": finder.crowd, "body": BODY,
                           "looks": LOOKS_MODEL.name if looks else None, "keypoints": list(KEYPOINTS),
                           "every": every}) + "\n")
     try:
@@ -70,7 +92,9 @@ def track_camera(folder, camera, finder, looks=None, *, review=True, progress=pr
             if index % every:
                 continue
             now = stamp / 1e9
-            people = tracker.step(finder.find(frame), now, frame)
+            started = time.perf_counter()
+            people = people_now(finder, tracker, frame, now, read_at)
+            working_s, read = working_s + time.perf_counter() - started, read + 1
             out.write(json.dumps({"frame": index, "timestamp_ns": stamp,
                                   "people": [person_line(n, d) for n, d in sorted(people.items())]}) + "\n")
             for number in people:
@@ -98,7 +122,7 @@ def track_camera(folder, camera, finder, looks=None, *, review=True, progress=pr
         video.release()
         if writer is not None:
             writer.release()
-    return dict(seen_s)
+    return dict(seen_s), (read / working_s if working_s else None)
 
 
 def main(argv=None):
@@ -107,11 +131,12 @@ def main(argv=None):
     parser.add_argument("--no-review", action="store_true", help="skip the review video")
     args = parser.parse_args(argv)
     manifest = json.loads((args.take / "manifest.json").read_text(encoding="utf-8"))
-    finder, looks = PeopleFinder(), Looks()
+    finder, looks = PeopleFinder(crowd=manifest.get("place") in PEOPLE_CROWD_PLACES), Looks()
     for camera in manifest["cameras"]:
-        seen = track_camera(args.take, camera, finder, looks, review=not args.no_review)
+        seen, speed = track_camera(args.take, camera, finder, looks, review=not args.no_review)
         listed = ", ".join(f"{number}: {seconds:.1f} s" for number, seconds in sorted(seen.items()))
-        print(f"{camera['label']}: {len(seen)} tracks ({listed or 'none'})")
+        print(f"{camera['label']}: {len(seen)} tracks ({listed or 'none'}); "
+              f"{'crowd' if finder.crowd else 'room'} finder, {speed or 0:.1f} frames read per second of work")
     print(f"People in the take: {manifest['people_count']}. More tracks than people means a person was "
           "given a new number: check tracks-*.mp4.")
     return 0

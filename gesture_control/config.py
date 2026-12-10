@@ -628,6 +628,19 @@ PEOPLE_SAME_BODY = 0.1
 PEOPLE_TILE = 0.6
 PEOPLE_MERGE_IOU = 0.5
 PEOPLE_MERGE_INSIDE = 0.8
+# Crowd cameras (owner, 10 December 2026, P7b step 1): a place in PEOPLE_CROWD_PLACES is watched by
+# a finder trained on crowds (ByteTrack's YOLOX-x, CrowdHuman and MOT20) at PEOPLE_CROWD_SIZE, and its
+# tracks start from boxes of TRACK_CROWD_SURE_SCORE, are taken up again only at a look of
+# TRACK_CROWD_REFIND_LOOK, and move by a Kalman filter. On MOT17 (5 clips, 2 held out) mean IDF1 68.6%
+# against 49.2% (docs/experiments/2026-12-10-mot17-tracker.md). Rooms keep the finder above: on
+# URFD's falls the crowd finder boxed people lying on the floor less often (44% against 57%, F50).
+PEOPLE_CROWD_PLACES = ("street", "plaza", "station", "mall")
+# A crowd camera reads each tracked person's body every PEOPLE_CROWD_POINTS_EVERY_S, not every frame: the
+# body model costs 6 ms a person on this Mac (181 ms for 30); a down episode needs seconds of lying.
+PEOPLE_CROWD_POINTS_EVERY_S = 0.33
+PEOPLE_CROWD_SIZE = (608, 1088)
+TRACK_CROWD_SURE_SCORE = 0.6
+TRACK_CROWD_REFIND_LOOK = 0.6
 # The floor per camera (real-world plan P3, emergency/floor.py), fitted from people standing: a
 # body counts as standing with its seen knees at least FLOOR_STRAIGHT_KNEE_DEG open and its trunk
 # within FLOOR_UPRIGHT_LEAN_DEG of the picture's vertical. FLOOR_MIN_SAMPLES standing moments are

@@ -14,6 +14,12 @@ CoreML cannot run the model's own last steps, so the model is cut before them (`
 and the boxes are decoded and thinned here, as the model would. The body model stays on the CPU:
 on CoreML a seen point sometimes lands hundreds of pixels away.
 Real-world plan P1/P2; the first choice: docs/experiments/2026-12-09-perception-bench.md.
+
+A crowd camera (`PeopleFinder(crowd=True)`, a place in PEOPLE_CROWD_PLACES) uses instead ByteTrack's
+YOLOX-x trained on CrowdHuman and MOT20 (MIT code; weights from non-commercial data, risk accepted by
+the owner), on the whole picture at PEOPLE_CROWD_SIZE: it boxes people half hidden behind others,
+which this finder misses, but people lying on the floor less often (F50), so rooms keep the one above.
+Its input is RGB, ImageNet mean and spread, padded with 114; its output is already squashed.
 """
 
 from dataclasses import dataclass
@@ -24,8 +30,8 @@ import numpy as np
 import onnxruntime
 from rtmlib import YOLOX, RTMPose
 
-from gesture_control.config import (PEOPLE_KEYPOINT_SCORE, PEOPLE_MERGE_INSIDE, PEOPLE_MERGE_IOU, PEOPLE_MIN_SCORE,
-                                    PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
+from gesture_control.config import (PEOPLE_CROWD_SIZE, PEOPLE_KEYPOINT_SCORE, PEOPLE_MERGE_INSIDE, PEOPLE_MERGE_IOU,
+                                    PEOPLE_MIN_SCORE, PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
 FINDER = "yolox_m_8xb8-300e_humanart-c2c7a14a.onnx"
@@ -33,6 +39,10 @@ FINDER_HEAD = "yolox_m_8xb8-300e_humanart-c2c7a14a-head.onnx"  # cut by cut_find
 FINDER_SIZE = (640, 640)
 _RAW = ("1369", "1366", "1368")  # the model's boxes, class scores and objectness, before decoding
 _NMS_IOU, _NMS_SCORE, _NMS_KEEP = 0.65, 0.01, 200  # the model's own thinning, as it was exported
+CROWD = "bytetrack/bytetrack_x_mot20.onnx"  # fixed at 896x1600; sized by size_crowd_finder
+_CROWD_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+_CROWD_SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
+_CROWD_NMS_IOU = 0.7
 BODY = "rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.onnx"
 BODY_SIZE = (192, 256)
 KEYPOINTS = ("nose", "left_eye", "right_eye", "left_ear", "right_ear", "left_shoulder", "right_shoulder",
@@ -61,25 +71,53 @@ def cut_finder(models=MODELS):
     onnx.utils.extract_model(str(Path(models) / FINDER), str(Path(models) / FINDER_HEAD), ["input"], list(_RAW))
 
 
-def _grid():
+def crowd_model(models=MODELS, size=PEOPLE_CROWD_SIZE):
+    """The crowd finder fixed at `size` (CoreML runs a fixed size faster than a free one), written beside
+    the original once and sharing its weights: its three fixed reshapes made free, its input set."""
+    import onnx
+
+    path = Path(models) / CROWD.replace(".onnx", f"_{size[0]}x{size[1]}.onnx")
+    if not path.exists():
+        model = onnx.load(str(Path(models) / CROWD), load_external_data=False)
+        constants = {tensor.name: tensor for tensor in model.graph.initializer}
+        for node in model.graph.node:
+            if node.op_type == "Reshape":
+                constants[node.input[1]].CopyFrom(onnx.numpy_helper.from_array(np.array([1, 6, -1], np.int64),
+                                                                               node.input[1]))
+        dims = model.graph.input[0].type.tensor_type.shape.dim
+        dims[2].dim_value, dims[3].dim_value = size
+        cells, _ = _grid(size)
+        model.graph.output[0].type.tensor_type.shape.dim[1].dim_value = len(cells)
+        del model.graph.value_info[:]
+        onnx.save(model, str(path))
+    return path
+
+
+def _grid(size=FINDER_SIZE):
     cells, strides = [], []
     for stride in (8, 16, 32):
-        side = FINDER_SIZE[0] // stride
-        ys, xs = np.mgrid[0:side, 0:side]
+        rows, columns = size[0] // stride, size[1] // stride
+        ys, xs = np.mgrid[0:rows, 0:columns]
         cells.append(np.stack((xs, ys), -1).reshape(-1, 2))
-        strides.append(np.full((side * side, 1), stride))
+        strides.append(np.full((rows * columns, 1), stride))
     return np.concatenate(cells).astype(np.float32), np.concatenate(strides).astype(np.float32)
 
 
 class PeopleFinder:
-    def __init__(self, models=MODELS):
-        if not (Path(models) / FINDER_HEAD).exists():
-            cut_finder(models)
-        self._prepare = YOLOX(str(Path(models) / FINDER), model_input_size=FINDER_SIZE, backend="onnxruntime",
-                              device="cpu").preprocess
-        self._head = onnxruntime.InferenceSession(str(Path(models) / FINDER_HEAD),
-                                                  providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
-        self._cells, self._strides = _grid()
+    def __init__(self, models=MODELS, crowd=False):
+        self.crowd = crowd
+        if crowd:
+            self._head = onnxruntime.InferenceSession(str(crowd_model(models)),
+                                                      providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
+            self._cells, self._strides = _grid(PEOPLE_CROWD_SIZE)
+        else:
+            if not (Path(models) / FINDER_HEAD).exists():
+                cut_finder(models)
+            self._prepare = YOLOX(str(Path(models) / FINDER), model_input_size=FINDER_SIZE, backend="onnxruntime",
+                                  device="cpu").preprocess
+            self._head = onnxruntime.InferenceSession(str(Path(models) / FINDER_HEAD),
+                                                      providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
+            self._cells, self._strides = _grid()
         self._body = RTMPose(str(Path(models) / BODY), model_input_size=BODY_SIZE, backend="onnxruntime",
                              device="cpu")
 
@@ -98,9 +136,36 @@ class PeopleFinder:
         return [(*(corners[i] / ratio + (offset[0], offset[1], offset[0], offset[1])), scores[i])
                 for i in np.array(chosen).reshape(-1)]
 
+    def _crowd_boxes(self, frame):
+        """[(box, score)] from the crowd finder, one look at the whole picture."""
+        height, width = frame.shape[:2]
+        scale = min(PEOPLE_CROWD_SIZE[0] / height, PEOPLE_CROWD_SIZE[1] / width)
+        resized = cv2.resize(frame, (int(width * scale), int(height * scale)))
+        padded = np.full((*PEOPLE_CROWD_SIZE, 3), 114, np.uint8)
+        padded[:resized.shape[0], :resized.shape[1]] = resized
+        picture = (padded[:, :, ::-1].astype(np.float32) / 255 - _CROWD_MEAN) / _CROWD_SPREAD
+        out = self._head.run(None, {"images": picture.transpose(2, 0, 1)[None]})[0][0]
+        scores = out[:, 4] * out[:, 5]
+        keep = scores > _NMS_SCORE
+        centre = (out[keep, :2] + self._cells[keep]) * self._strides[keep]
+        size = np.exp(np.clip(out[keep, 2:4], -10, 10)) * self._strides[keep]
+        corners, scores = np.concatenate((centre - size / 2, centre + size / 2), 1) / scale, scores[keep]
+        chosen = cv2.dnn.NMSBoxes([[x1, y1, x2 - x1, y2 - y1] for x1, y1, x2, y2 in corners.tolist()],
+                                  scores.tolist(), _NMS_SCORE, _CROWD_NMS_IOU)  # no top_k: a crowd has more
+        result = []
+        for i in np.array(chosen).reshape(-1):
+            x1, y1, x2, y2 = corners[i]
+            box = (max(0.0, float(x1)), max(0.0, float(y1)), min(float(width), float(x2)), min(float(height), float(y2)))
+            if box[2] > box[0] and box[3] > box[1]:
+                result.append((box, float(scores[i])))
+        return result
+
     def boxes(self, frame):
         """[(box, score)] for every person the finder reports, any score: the whole picture and four
-        overlapping parts, a person seen in several looks kept once with their best score."""
+        overlapping parts, a person seen in several looks kept once with their best score. A crowd
+        finder looks once at the whole picture."""
+        if self.crowd:
+            return self._crowd_boxes(frame)
         height, width = frame.shape[:2]
         found = self._look(frame)
         part_h, part_w = int(height * PEOPLE_TILE), int(width * PEOPLE_TILE)
@@ -116,6 +181,14 @@ class PeopleFinder:
                        for kept, _ in result):
                 result.append((box, float(score)))
         return result
+
+    def read_bodies(self, frame, detections):
+        """The same Detections with their bodies read (a crowd camera reads bodies only now and then)."""
+        if not detections:
+            return []
+        points, scores = self._body(frame, bboxes=[detection.box for detection in detections])
+        return [Detection(detection.box, detection.score, np.asarray(body_points, float), np.asarray(body_scores, float))
+                for detection, body_points, body_scores in zip(detections, points, scores)]
 
     def find(self, frame):
         """Every person in `frame` (BGR), as Detections."""
