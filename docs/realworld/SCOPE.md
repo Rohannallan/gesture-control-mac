@@ -159,3 +159,17 @@ accidents as such (a person down in a street is in scope); wearables and medical
    Live monitoring still keeps body points and events, not video.
 4. **New ground rules**: a product section in AGENTS.md, below.
 5. **First targets**: §2 as written.
+
+## 11. The owner's decisions (10 December 2026)
+
+1. **Monitoring console: a web console**, opened in a browser and served by the product itself. On
+   the owner's Mac it listens on this computer only (127.0.0.1): no other machine can reach it until
+   a site hub is built, and that wider reach is written here first. It shows live tracking, the
+   surroundings, profiles on click (names only for enrolled people, everyone else "unknown"), and
+   in an emergency zooms to the person with their card and the incident's timeline and ladder.
+   Live video is shown on screen and not stored (§8).
+2. **Order**: the tracking fixes (`FAILURES.md`) first, then the console, then the HUD.
+3. **Testing**: fixes are judged on new footage, never on the clips they were tuned on.
+4. **Public videos**: no consent needed for videos already public; licence risk accepted for now,
+   to measure and to train the prototype.
+

@@ -120,6 +120,14 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
   `emergency/public_falls.py`. A body found on the ground reads lying 92% of the time; half the
   on-ground frames have no body found. 13 of 30 falls caught. Next: a finder that sees lying people.
 
+### P7b. Tracking fixes, then the console (owner, 10 December 2026)
+- Fix plan, in order: 0 a true score (MOT17/MOT20 marked identities; a marking tool for the owner's
+  clips); 1 tracking keeps each person's number; 2 speed (body points a few times a second); 3 the
+  surroundings setup (mirrors, screens, posters, equipment, zones; confirmed by a person); 4 body points
+  on hard bodies; 5 floor and down; 6 listening. Pass, on fixed cameras: 95% of people found, at most
+  1.3 numbers per person, IDF1 75 or more, live with 30 people in view. Judged on new footage.
+- Then the web console (SCOPE §11), then the HUD.
+
 ### P8. Pilots
 - Two or three real places the owner chooses, with consent, the confirming human named, and the
   system running for weeks. Every alert is reviewed; every false alarm becomes a lab case.
