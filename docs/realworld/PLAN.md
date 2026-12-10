@@ -104,6 +104,18 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
 - Reports split by place, camera angle, number of people, age group and mobility aid, with the
   measures of SCOPE §2, always on people and places held out.
 - The 165 scenarios are rewritten per place type, with multi-person and concurrent versions.
+- Four kinds of video (owner, 10 December 2026), each scored on its own, never mixed:
+  1. Busy places, many people walking: every person found as a person and followed with one
+     number. Identity (face, voice, body) comes after, on top of that. Public crowd videos and
+     tracking benchmarks with every person marked (MOT17/MOT20 style); measured: people found,
+     number swaps, frame rate with many in view.
+  2. Falls and other incidents, already public (URFD, CAUCAFall, Le2i, OmniFall in-the-wild,
+     internet CCTV): is each incident recognised, and how many false ones per camera-hour.
+  3. Blender scenes: any camera height and angle, crowds, hiding, body types, several people
+     down; motion-capture movement; labels exact from the scene. Reported apart from real video.
+  4. The owner's own recordings of incidents, real takes: the held-out test closest to the product.
+  Public videos are used as they are published, on the owner's machines, to measure; a licence is
+  checked before anything is trained on or shipped.
 - First pass (10 December 2026, `docs/experiments/2026-12-10-public-falls.md`): URFD through
   `emergency/public_falls.py`. A body found on the ground reads lying 92% of the time; half the
   on-ground frames have no body found. 13 of 30 falls caught. Next: a finder that sees lying people.
