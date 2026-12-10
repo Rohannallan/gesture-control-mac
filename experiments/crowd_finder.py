@@ -19,26 +19,48 @@ import numpy as np
 import onnxruntime
 
 MODEL = Path("models/bytetrack/bytetrack_x_mot20.onnx")
-SIZE = (896, 1600)  # height, width
+
+
+def sized(size):
+    """The same model fixed at another input size (CoreML runs a fixed size faster than a free one):
+    its three fixed reshapes made free, the input set to `size`. Saved beside it, sharing its weights."""
+    import onnx
+
+    path = MODEL.with_name(f"bytetrack_x_mot20_{size[0]}x{size[1]}.onnx")
+    if not path.exists():
+        model = onnx.load(str(MODEL), load_external_data=False)
+        constants = {tensor.name: tensor for tensor in model.graph.initializer}
+        for node in model.graph.node:
+            if node.op_type == "Reshape":
+                constants[node.input[1]].CopyFrom(onnx.numpy_helper.from_array(np.array([1, 6, -1], np.int64), node.input[1]))
+        dims = model.graph.input[0].type.tensor_type.shape.dim
+        dims[2].dim_value, dims[3].dim_value = size
+        model.graph.output[0].type.tensor_type.shape.dim[1].dim_value = sum(
+            (size[0] // stride) * (size[1] // stride) for stride in (8, 16, 32))
+        del model.graph.value_info[:]
+        onnx.save(model, str(path))
+    return path
+SIZE = (896, 1600)  # height, width; the size it was trained at
 _MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 _SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
 
 
 class CrowdFinder:
-    def __init__(self, providers=("CoreMLExecutionProvider", "CPUExecutionProvider")):
-        self.session = onnxruntime.InferenceSession(str(MODEL), providers=list(providers))
+    def __init__(self, providers=("CoreMLExecutionProvider", "CPUExecutionProvider"), size=SIZE):
+        self.size = size
+        self.session = onnxruntime.InferenceSession(str(MODEL if size == SIZE else sized(size)), providers=list(providers))
         grids, strides = [], []
         for stride in (8, 16, 32):
-            h, w = SIZE[0] // stride, SIZE[1] // stride
+            h, w = size[0] // stride, size[1] // stride
             ys, xs = np.mgrid[0:h, 0:w]
             grids.append(np.stack([xs, ys], -1).reshape(-1, 2))
             strides.append(np.full((h * w, 1), stride))
         self.grid, self.stride = np.concatenate(grids).astype(np.float32), np.concatenate(strides).astype(np.float32)
 
     def boxes(self, frame, min_score=0.1):
-        scale = min(SIZE[0] / frame.shape[0], SIZE[1] / frame.shape[1])
+        scale = min(self.size[0] / frame.shape[0], self.size[1] / frame.shape[1])
         resized = cv2.resize(frame, (int(frame.shape[1] * scale), int(frame.shape[0] * scale)))
-        padded = np.full((SIZE[0], SIZE[1], 3), 114, np.uint8)
+        padded = np.full((self.size[0], self.size[1], 3), 114, np.uint8)
         padded[:resized.shape[0], :resized.shape[1]] = resized
         picture = (padded[:, :, ::-1].astype(np.float32) / 255 - _MEAN) / _SPREAD
         out = self.session.run(None, {"images": picture.transpose(2, 0, 1)[None]})[0][0]
@@ -53,7 +75,7 @@ class CrowdFinder:
         return [(tuple(float(v) for v in corner[i]), float(score[i])) for i in np.array(chosen).reshape(-1)]
 
 
-def build(take, finder, looks):
+def build(take, finder, looks, cache="cache-crowd.pkl"):
     times = [json.loads(line)["timestamp_ns"] for line in (take / "video-frames.jsonl").open()]
     video, rows, started = cv2.VideoCapture(str(take / "video.mp4")), [], time.monotonic()
     for index, stamp in enumerate(times):
@@ -61,15 +83,22 @@ def build(take, finder, looks):
         if not ok:
             break
         found = finder.boxes(frame)
-        rows.append((index, stamp, [(box, score, None, None, looks(frame, box) if score >= 0.5 else None)
+        rows.append((index, stamp, [(box, score, None, None, looks(frame, box) if score >= 0.3 else None)
                                     for box, score in found]))
     video.release()
-    (take / "cache-crowd.pkl").write_bytes(pickle.dumps(rows))
+    (take / cache).write_bytes(pickle.dumps(rows))
     print(take.name, len(rows), f"frames, {(time.monotonic() - started) / len(rows) * 1000:.0f} ms a frame", flush=True)
 
 
 if __name__ == "__main__":
+    import argparse
+
     from emergency.reid import Looks
-    finder, looks = CrowdFinder(), Looks()
-    for path in sys.argv[1:]:
-        build(Path(path), finder, looks)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("takes", nargs="+", type=Path)
+    parser.add_argument("--size", nargs=2, type=int, default=SIZE, metavar=("HEIGHT", "WIDTH"))
+    args = parser.parse_args()
+    size = tuple(args.size)
+    finder, looks = CrowdFinder(size=size), Looks()
+    for take in args.takes:
+        build(take, finder, looks, f"cache-crowd-{size[0]}.pkl")
