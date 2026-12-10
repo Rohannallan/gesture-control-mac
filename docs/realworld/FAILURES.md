@@ -56,3 +56,6 @@ Status: open, partly fixed, fixed (commit), rejected (the idea, not the failure)
 | F41 | 10 Dec | Finding people | People mostly hidden behind others are rarely found: under 25% visible, 24-43% found (over 75% visible: 90-99%) | MOT17 recall by visibility | medium | open |
 | F42 | 10 Dec | Finding people | For a half-hidden person the box covers what shows, not the whole body, so it misses MOT17's full-body box (counts as a miss and a false box) | MOT17 precision 63-77% | low | open (a convention; affects scores, not safety) |
 | F43 | 10 Dec | Tooling | motmetrics' own overlap function fails on numpy 2 | mot_score crash | low | fixed (overlap computed in mot_score) |
+| F44 | 10 Dec | Finding people | The crowd finder (ByteTrack YOLOX-x, CrowdHuman+MOT20) takes 160-270 ms a frame on this Mac: about 4 frames a second, not live | `experiments/crowd_finder.py` | high | open |
+| F45 | 10 Dec | Tracking | The densest street (MOT17-02) stays at IDF1 58% with the best settings: 60% of people found, 218 number switches | `experiments/track_variants.py` | high | open |
+| F46 | 10 Dec | Tooling | OSNet (Market-1501, Qualcomm ONNX) separates people worse than today's Youtu model (AUC 0.95-0.99 vs 0.99-1.00): rejected | `experiments/looks_bench.py` | low | closed (rejected) |

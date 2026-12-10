@@ -33,9 +33,9 @@ def build(take, finder, looks):
     print(take.name, len(rows), "frames", flush=True)
 
 
-def replay(take, tracker_class, **settings):
+def replay(take, tracker_class, cache="cache.pkl", **settings):
     """[(frame, timestamp_ns, {number: Detection})] from the cache, through `tracker_class(looks, **settings)`."""
-    rows = pickle.loads((take / "cache.pkl").read_bytes())
+    rows = pickle.loads((take / cache).read_bytes())
     saved = {}
 
     def look(frame, box):
