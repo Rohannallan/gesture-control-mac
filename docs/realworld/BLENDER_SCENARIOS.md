@@ -4,6 +4,10 @@ Owner, 10 December 2026: Blender scenes are for what real recordings cannot give
 incident seen from many camera positions, with exact labels. This file says exactly what is needed,
 why, and in what form.
 
+The scenes are built by scripts, not by hand (owner, 10 December 2026): another Claude session or
+Codex writes Blender Python that assembles rooms, people, motion and cameras, renders, and writes the
+labels. §11 is the brief for that session. Start with batch 1 (§8) and nothing else.
+
 ## 1. Why we need them
 
 Measured on 10 December 2026 (docs/experiments/2026-12-10-mot17-tracker.md, PLAN P7b step 3):
@@ -22,19 +26,21 @@ owner's own takes).
 
 ## 2. What every scene must export
 
-One folder a scene: `datasets/blender/<scene id>/`.
+One folder a scene: `datasets/blender/<scene id>_v<nn>/`, for example `BH01_v03/` (version 3 of
+BH01). A list of every scene rendered, with its seed and settings, goes in `datasets/blender/scenes.json`,
+so any scene can be made again exactly.
 
 | File | Contents |
 |---|---|
-| `cam_<n>.mp4` | one video for each camera: 1280x720, 30 fps, H.264, 10 to 40 s |
+| `cam_<id>.mp4` | one video for each camera (`cam_C1.mp4` to `cam_C6.mp4`): 1280x720, 15 fps, H.264, 10 to 40 s. 15 fps halves the rendering, and the product reads 8 to 10 frames a second. |
 | `cameras.json` | for each camera: position (m), height above the floor (m), tilt down (degrees), turn (degrees), field of view (degrees), lens (normal or fisheye), resolution |
 | `floor.json` | the floor plane (point and normal, metres) and the floor's outline |
 | `zones.json` | each place for lying or sitting (bed, sofa, yoga mat, bench, hospital bed, wheelchair): its kind and its 3D corners |
 | `people.json` | one row for each person: id, age group (child, adult, older), height (m), build (slim, medium, heavy), clothing (§5), skin tone (Monk 1 to 10) |
-| `labels/cam_<n>.jsonl` | one line a frame a camera, as below |
+| `labels/cam_<id>.jsonl` | one line a frame a camera, as below |
 | `events.json` | for each incident: person id, kind, the frame it starts (onset), the frame the person is on the floor, the frame they get up (or none) |
 
-One frame line (`labels/cam_<n>.jsonl`):
+One frame line (`labels/cam_<id>.jsonl`):
 
 ```json
 {"frame": 120, "t": 4.0, "people": [
@@ -61,10 +67,16 @@ One frame line (`labels/cam_<n>.jsonl`):
   tells a nap from a person down.
 - A person entirely out of a camera's view is left out of that camera's line, never written with
   made-up numbers.
+- Units and directions: picture coordinates in pixels, (0, 0) at the top left, x to the right, y
+  down. 3D in metres, z up, the floor at z = 0. `frame` counts from 0; `t` = frame / 15.
+- `head_above_floor_m`: the nose's height above the floor, or the eyes' if the nose is inside the
+  body's mesh. Ground truth for down.py's height.
+- Each person keeps one `id` for the whole scene and in every camera. That is what scores tracking.
 
-A Blender Python script can write all of this from the scene: camera projection for the points,
-raycasts for visibility, the armature for posture. I will write that exporter once Blender is
-installed on the Mac (`experiments/blender_export.py`).
+Everything comes from the scene, never from looking at the picture: points from projecting the rig's
+joints through each camera; visibility from raycasts (a joint is seen if a ray from the camera reaches
+it before any other mesh); `visible` from rendering each person's mask; posture from the animation's
+timeline (§4).
 
 ## 3. The camera positions: the same scene, every view
 
@@ -217,9 +229,16 @@ angles, and feet toward the camera.
 In all: about 250 scenes and 1,400 videos of 10 to 40 s. One scene is one acted moment; each camera
 that films it makes one video.
 
-Rendering cost: with Eevee at 1280x720, about 0.1 to 0.3 s a frame on this Mac, so a 20 s clip at
-30 fps takes 1 to 3 minutes. Batch 1 is about 5 to 10 hours of rendering, overnight. Cycles looks
-more real but is 10 to 50 times slower; it can be rented by the hour, like the training.
+Where to render (Apple M5, 16 GB):
+
+| Stage | Where | Why |
+|---|---|---|
+| Writing scripts, test renders, checking labels | the Mac | free, quick to change |
+| Batch 1 (192 videos) | the Mac, overnight, Eevee | about 3 to 5 hours at 15 fps |
+| Batches 2 and 3 | a rented GPU (RTX 4090, about $0.90 an hour), deleted when done | about 10 to 20 hours, $9 to $18; big crowds need more memory than 16 GB |
+
+Eevee (fast) is the default. Cycles looks more real but is 10 to 50 times slower; use it only if
+batch 1 shows Eevee's look hurts the scores.
 
 ## 9. How the results are used and judged
 
@@ -234,8 +253,34 @@ more real but is 10 to 50 times slower; it can be rented by the hour, like the t
 
 ## 10. Still to decide
 
-- Who builds the scenes: the owner in Blender by hand, or a script that assembles them from the
-  parts in §7 (faster and more varied; I can write it once Blender is installed).
-- Mixamo's terms for training, before any Mixamo fall is used to train.
+- Mixamo's terms for training, before any Mixamo fall is used to train. Until then, Mixamo motion
+  may be used for batch 1, which is a test set and is not trained on.
 - Whether the owner records his own falls on a mat for §7's last row: the most realistic movement we
   can get.
+
+## 11. Brief for the session that writes the scripts
+
+Read this file first, then `emergency/people.py` (KEYPOINTS, the order of the 17 points) and
+`emergency/down.py` (what "lying" and head height mean to the product). Then:
+
+1. **Install.** Blender 4.2 LTS or newer from blender.org into /Applications. Run it headless:
+   `/Applications/Blender.app/Contents/MacOS/Blender -b -P script.py -- args`.
+2. **Where to write.** Scripts in `experiments/blender/`. Renders and labels in `datasets/blender/`
+   (git-ignored: renders never go to GitHub). Downloaded characters, motions and rooms in
+   `models/blender/` (add to .gitignore). Touch nothing else: not `emergency/`, not
+   `gesture_control/`, not the Ruby files.
+3. **Parts.** One script builds one scene from a scenario id, a version number and a seed:
+   room, people (§5), motion (§7), zones, light (§6), the six cameras (§3). Same inputs, same scene.
+4. **Labels.** One export script writes §2's files for a built scene. Labels come from the scene,
+   never from a model looking at the picture.
+5. **Check before batch 1.** For 3 scenes, draw the labels (boxes, 17 points, posture word) on the
+   rendered frames, and show them to the owner. Points must sit on the joints in every camera,
+   including C4 (fisheye). A label 10 px off on a lying person makes the test worthless.
+6. **Batch 1 only** (§8): 32 scenes, 192 videos. Render on the Mac overnight. Then stop and report:
+   how many scenes, how long they took, any scenario that could not be built and why.
+7. **Licences.** Write each downloaded part's source and licence into `datasets/blender/SOURCES.md`.
+8. **Commits.** Scripts only, never renders. Stage files by name; do not commit files from other
+   sessions. End messages with the Co-Authored-By line the session is given.
+
+The product session (this one) then scores today's finder and down.py on batch 1, per camera
+position (§9).
