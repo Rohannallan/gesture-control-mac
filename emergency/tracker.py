@@ -22,6 +22,10 @@ It also matches a box only to where each track is going, not where it was (in a 
 was is often where the person crossing them now is), and weighs the look TRACK_CROWD_LOOK_WEIGHT times
 in a pair's cost: at every 3rd frame, IDF1 69.1% against 66.2%, held-out clips 64.1% against 62.0%,
 30% fewer swaps (11 December 2026).
+A crowd track not yet numbered is not dropped at the first frame it is missed: it survives
+TRACK_CROWD_TENTATIVE_S, kept going by unsure boxes, and is numbered after TRACK_CONFIRM_FRAMES sure
+readings. A person a finder sees surely only now and then (someone lying, seen faintly by the crowd
+finder) still gets a number.
 
 A track is a number within one camera and one session. It says nothing about who the person is
 (identity is separate: face_id, voice_id), and it is never merged across cameras here. Missing is
@@ -34,7 +38,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_CROWD_LOOK_WEIGHT, TRACK_CROWD_REFIND_LOOK,
-                                    TRACK_CROWD_SURE_SCORE,
+                                    TRACK_CROWD_SURE_SCORE, TRACK_CROWD_TENTATIVE_S,
                                     TRACK_KEEP_S, TRACK_LOOK_BLOCK, TRACK_MATCH_IOU, TRACK_REFIND_HEIGHTS,
                                     TRACK_REFIND_LOOK, TRACK_REFIND_SIZE, TRACK_SURE_SCORE)
 
@@ -75,13 +79,14 @@ class Track:
         """Where the track's box would be at `now`, from its last box and velocity."""
         return tuple(np.asarray(self.box) + self.velocity * min(now - self.last_seen, 1.0))
 
-    def update(self, box, now, look):
+    def update(self, box, now, look, sure=True):
+        """`sure`: a sure box, counted towards the track's confirmation; an unsure one only keeps it going."""
         elapsed = now - self.last_seen
         if elapsed > 0:
             moved = (np.asarray(box) - np.asarray(self.box)) / elapsed
             self.velocity = _MOTION_KEEP * self.velocity + (1 - _MOTION_KEEP) * moved
         self.box, self.last_seen = tuple(box), now
-        self.hits += 1
+        self.hits += sure
         self.take_look(look)
 
     def take_look(self, look):
@@ -128,7 +133,7 @@ class KalmanTrack(Track):
                            (cx - ratio * height / 2, cy - height / 2, cx + ratio * height / 2, cy + height / 2))
         return self._guess[2]
 
-    def update(self, box, now, look):
+    def update(self, box, now, look, sure=True):
         measured = _measured(box)
         if self.mean is None:
             height = measured[3]
@@ -145,7 +150,7 @@ class KalmanTrack(Track):
             gain = cov @ seen.T @ np.linalg.inv(spread)
             self.mean, self.cov = mean + gain @ (measured - seen @ mean), (np.eye(8) - gain @ seen) @ cov
         self.box, self.last_seen = tuple(box), now
-        self.hits += 1
+        self.hits += sure
         self.take_look(look)
 
 
@@ -179,6 +184,7 @@ class Tracker:
         self._refind = TRACK_CROWD_REFIND_LOOK if crowd else TRACK_REFIND_LOOK
         self._look_weight = TRACK_CROWD_LOOK_WEIGHT if crowd else 1.0
         self._last_box = not crowd
+        self._tentative_s = TRACK_CROWD_TENTATIVE_S if crowd else 0.0
 
     def _read_looks(self, frame, detections):
         """Each box's look, or None for all when there is no look reader. A reader with `many` reads
@@ -229,7 +235,7 @@ class Tracker:
             self.tracks[row].update(sure[column].box, now, sure_looks[column])
             seen[id(self.tracks[row])] = sure[column]
 
-        waiting = [self.tracks[row] for row in left_tracks if self.tracks[row].confirmed]
+        waiting = [self.tracks[row] for row in left_tracks if self.tracks[row].confirmed or self._tentative_s]
         near_waiting = [detection for detection in unsure
                         if any(overlap(track, detection.box, now, self._last_box) >= TRACK_MATCH_IOU
                                for track in waiting)]
@@ -237,8 +243,9 @@ class Tracker:
         unsure_looks = [read.get(id(detection)) for detection in unsure]
         pairs, _, _ = self._match(waiting, unsure, unsure_looks, now, refind=False)
         for row, column in pairs:
-            waiting[row].update(unsure[column].box, now, unsure_looks[column])
-            seen[id(waiting[row])] = unsure[column]
+            waiting[row].update(unsure[column].box, now, unsure_looks[column], sure=False)
+            if waiting[row].confirmed:
+                seen[id(waiting[row])] = unsure[column]
 
         for column in left_sure:
             track = self._kind(0, sure[column].box, now, refind_look=self._refind)
@@ -250,7 +257,7 @@ class Tracker:
         kept = []
         for track in self.tracks:
             if id(track) not in seen:
-                if not track.confirmed or now - track.last_seen > TRACK_KEEP_S:
+                if now - track.last_seen > (TRACK_KEEP_S if track.confirmed else self._tentative_s):
                     continue  # a new track must be seen frame after frame; an old one ends after a while
             elif not track.confirmed and track.hits >= TRACK_CONFIRM_FRAMES:
                 track.confirmed, track.number = True, self._next

@@ -6,7 +6,8 @@ import numpy as np
 
 from emergency.people import Detection, one_each
 from emergency.tracker import KalmanTrack, Track, Tracker, iou
-from gesture_control.config import TRACK_CONFIRM_FRAMES, TRACK_CROWD_SURE_SCORE, TRACK_KEEP_S, TRACK_SURE_SCORE
+from gesture_control.config import (TRACK_CONFIRM_FRAMES, TRACK_CROWD_SURE_SCORE, TRACK_CROWD_TENTATIVE_S,
+                                    TRACK_KEEP_S, TRACK_SURE_SCORE)
 
 STEP = 1 / 30
 
@@ -160,6 +161,33 @@ class CrowdCrossing(unittest.TestCase):
 
     def test_a_room_track_still_matches_where_it_was_last_seen(self):
         self.assertIn(1, self.walk_then_someone_steps_in(Tracker()))  # a bend can throw a room track's movement off
+
+
+class CrowdTentative(unittest.TestCase):
+    """A crowd track not yet numbered survives short gaps (11 December 2026); a room's does not."""
+
+    def now_and_then(self, tracker):
+        # sure every 3rd frame, unsure (faint) between: a person lying, seen surely only now and then
+        return run(tracker, [[(100, 0, 0.9 if i % 3 == 0 else 0.4)] for i in range(12)])
+
+    def test_a_person_seen_surely_only_now_and_then_gets_a_crowd_number(self):
+        self.assertTrue(self.now_and_then(Tracker(crowd=True))[-1])
+
+    def test_a_room_track_still_needs_sure_boxes_frame_after_frame(self):
+        self.assertEqual(self.now_and_then(Tracker())[-1], {})
+
+    def test_faint_boxes_alone_never_start_or_number_a_crowd_track(self):
+        self.assertEqual(run(Tracker(crowd=True), [[(100, 0, 0.4)]] * 30)[-1], {})
+
+    def test_a_crowd_flash_still_gets_no_number(self):
+        frames = [[(100, 0, 0.9)]] * 2 + [[]] * 30
+        self.assertFalse(any(run(Tracker(crowd=True), frames)))
+
+    def test_a_tentative_crowd_track_ends_after_the_window(self):
+        tracker = Tracker(crowd=True)
+        run(tracker, [[(100, 0, 0.9)]])
+        tracker.step([], (TRACK_CROWD_TENTATIVE_S + 0.1), frame=object())
+        self.assertEqual(tracker.tracks, [])
 
 
 class LooksReadBeforehand(unittest.TestCase):

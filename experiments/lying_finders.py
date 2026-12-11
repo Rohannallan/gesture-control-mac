@@ -35,7 +35,7 @@ def ground(crowd_boxes, small_boxes, apart=0.3):
     return [tuple(row) for row in kept]
 
 
-def tracked(folder, crowd, small, every=3, often=(0, 1, 3)):
+def tracked(folder, crowd, small, every=3, often=(0, 1, 3), alive_s=0.5):
     """As live on a crowd camera: every `every`th frame read, the small finder on every `often`th read
     (0: never), the crowd tracker with looks. Share of read lying and not-lying frames where a tracked
     number is reported."""
@@ -44,7 +44,7 @@ def tracked(folder, crowd, small, every=3, often=(0, 1, 3)):
     from emergency.tracker import Tracker
 
     looks = Looks()
-    tally = defaultdict(lambda: [0, 0])
+    tally = defaultdict(lambda: [0, 0, 0])
     for clip, frames in sorted(labels(folder).items()):
         trackers = {k: Tracker(looks, crowd=True) for k in often}
         video = cv2.VideoCapture(str(folder / f"{clip}-cam0.mp4"))
@@ -67,12 +67,15 @@ def tracked(folder, crowd, small, every=3, often=(0, 1, 3)):
                     row = tally[(k, label)]
                     row[0] += bool(seen)
                     row[1] += 1
+                    row[2] += any(track.confirmed and index / 30 - track.last_seen <= alive_s
+                                  for track in tracker.tracks)
         video.release()
     for label, words in ((1, "lying on the ground"), (-1, "not lying")):
         for k in often:
-            got, total = tally[(k, label)]
+            got, total, alive = tally[(k, label)]
             name = "crowd only" if not k else f"+ small every {k}"
-            print(f"tracked {words:20s} {name:16s} {got / total:5.0%}   ({total} frames)")
+            print(f"tracked {words:20s} {name:16s} seen this frame {got / total:5.0%}   "
+                  f"numbered and seen in the last {alive_s} s {alive / total:5.0%}   ({total} frames)")
 
 
 def main(folder, trained=None, mode=None):

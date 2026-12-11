@@ -645,6 +645,11 @@ TRACK_CROWD_REFIND_LOOK = 0.6
 # a track is going): MOT17 at every 3rd frame, IDF1 69.1% against 66.2%, held out 64.1% against 62.0%,
 # 30% fewer swaps; 3 gave 69.3%, 4 gave 67.4% (docs/experiments/2026-12-10-mot17-tracker.md, 11 Dec 2026).
 TRACK_CROWD_LOOK_WEIGHT = 2.0
+# A crowd track not yet numbered survives this long unseen (a room's must be seen frame after frame),
+# kept going by unsure boxes, still numbered only after TRACK_CONFIRM_FRAMES sure readings. MOT17 at every
+# 3rd frame: IDF1 70.3% against 69.1% (0.7 s: 70.1%); URFD lying people numbered and seen within 0.5 s:
+# 80% against 78%, 91% with the small finder on every 3rd read (11 December 2026).
+TRACK_CROWD_TENTATIVE_S = 0.4
 # The floor per camera (real-world plan P3, emergency/floor.py), fitted from people standing: a
 # body counts as standing with its seen knees at least FLOOR_STRAIGHT_KNEE_DEG open and its trunk
 # within FLOOR_UPRIGHT_LEAN_DEG of the picture's vertical. FLOOR_MIN_SAMPLES standing moments are
