@@ -49,9 +49,17 @@ class CrowdFinder:
     def __init__(self, providers=("CoreMLExecutionProvider", "CPUExecutionProvider"), size=SIZE, model=None):
         """`model`: another ONNX file of the same output form, trained by finder_train (BGR 0-255 input,
         not normalised), at `size`."""
-        self.size, self.normalise = size, model is None
+        self.size, self.normalise = size, model is None or "bytetrack" in str(model)
         path = model or (MODEL if size == SIZE else sized(size))
-        self.session = onnxruntime.InferenceSession(str(path), providers=list(providers))
+        if str(path).endswith(".mlpackage"):  # converted by coreml_convert.py, run on the graphics chip
+            import coremltools as ct
+
+            converted = ct.models.MLModel(str(path), compute_units=ct.ComputeUnit.CPU_AND_GPU)
+            name = converted.get_spec().description.output[0].name
+            self.run = lambda picture: converted.predict({"input": picture})[name]
+        else:
+            session = onnxruntime.InferenceSession(str(path), providers=list(providers))
+            self.run = lambda picture: session.run(None, {"images": picture})[0]
         grids, strides = [], []
         for stride in (8, 16, 32):
             h, w = size[0] // stride, size[1] // stride
@@ -67,7 +75,7 @@ class CrowdFinder:
         padded[:resized.shape[0], :resized.shape[1]] = resized
         picture = ((padded[:, :, ::-1].astype(np.float32) / 255 - _MEAN) / _SPREAD if self.normalise
                    else padded.astype(np.float32))
-        out = self.session.run(None, {"images": picture.transpose(2, 0, 1)[None]})[0][0]
+        out = self.run(np.ascontiguousarray(picture.transpose(2, 0, 1)[None]))[0]
         centre = (out[:, :2] + self.grid) * self.stride
         size = np.exp(np.clip(out[:, 2:4], -10, 10)) * self.stride
         score = out[:, 4] * out[:, 5]
@@ -105,6 +113,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     size = tuple(args.size)
     finder, looks = CrowdFinder(size=size, model=args.model), Looks()
-    name = f"cache-{args.model.parent.name}-{args.model.stem}.pkl" if args.model else f"cache-crowd-{size[0]}.pkl"
+    name = (f"cache-{args.model.parent.name}-{args.model.stem}.pkl" if args.model else f"cache-crowd-{size[0]}.pkl")
+    if args.model and "bytetrack" in str(args.model):
+        name = f"cache-crowd-{size[0]}-coreml.pkl"
     for take in args.takes:
         build(take, finder, looks, name)
