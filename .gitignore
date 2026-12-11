@@ -31,4 +31,5 @@ datasets/
 models/bytetrack/
 models/osnet/
 models/train/
+models/ground/
 .venv-train/

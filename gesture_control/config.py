@@ -639,6 +639,13 @@ PEOPLE_CROWD_PLACES = ("street", "plaza", "station", "mall")
 # body model costs 6 ms a person on this Mac (181 ms for 30); a down episode needs seconds of lying.
 PEOPLE_CROWD_POINTS_EVERY_S = 0.33
 PEOPLE_CROWD_SIZE = (608, 1088)
+# A crowd camera can also run the ground finder (people lying) every this many reads (0: never), and a
+# ground box overlapping a crowd box at PEOPLE_GROUND_SAME_IOU is that person. Every 3rd read: URFD lying
+# people numbered 91% against 80% with the crowd tracker, MOT17 unchanged, 7 to 15% slower on this Mac
+# (under 10 frames a second); every read 93%, MOT17 -2 points, 20% slower (11 December 2026). Off until
+# the owner decides, or a hub with more compute runs it.
+PEOPLE_CROWD_GROUND_EVERY = 0
+PEOPLE_GROUND_SAME_IOU = 0.3
 TRACK_CROWD_SURE_SCORE = 0.6
 TRACK_CROWD_REFIND_LOOK = 0.6
 # A crowd tracker weighs the look this many times in a pair's cost (with the box matched only to where

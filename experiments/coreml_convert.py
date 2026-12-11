@@ -3,6 +3,8 @@
 
     .venv-train/bin/python -I experiments/coreml_convert.py crowd small looks8
 
+`crowd` writes the product's crowd finder for the graphics chip (people.CROWD_COREML).
+
 ONNX -> PyTorch (onnx2torch) -> traced -> Core ML ML Program (coremltools), half precision, written beside
 the ONNX file as .mlpackage. Each is timed on CPU+Neural Engine, CPU+GPU and all, and its output compared
 with onnxruntime's on the same random input (largest difference). Accuracy on real frames is measured
@@ -28,6 +30,26 @@ CHAIN = {
 UNITS = {"neural": ct.ComputeUnit.CPU_AND_NE, "gpu": ct.ComputeUnit.CPU_AND_GPU, "all": ct.ComputeUnit.ALL}
 
 
+def crowd_op13():
+    """The crowd finder at 608x1088 (people.crowd_model) marked as opset 13, which onnx2torch reads: its
+    two Resize nodes and its Reshapes use only what opset 13 has (the newer attributes at their defaults)."""
+    import onnx
+
+    sys.path.insert(0, str(MODELS.parent))
+    from emergency.people import crowd_model
+
+    path = CHAIN["crowd"]
+    if not path.exists():
+        model = onnx.load(str(crowd_model(MODELS)), load_external_data=False)
+        for node in model.graph.node:
+            for attribute in list(node.attribute):
+                if (node.op_type, attribute.name) in {("Resize", "keep_aspect_ratio_policy"), ("Resize", "antialias"),
+                                                      ("Reshape", "allowzero")}:
+                    node.attribute.remove(attribute)
+        model.opset_import[0].version = 13
+        onnx.save(model, str(path))
+
+
 def timed(run, runs=20):
     for _ in range(3):
         run()
@@ -38,6 +60,8 @@ def timed(run, runs=20):
 
 
 def main(names):
+    if "crowd" in names:
+        crowd_op13()
     for name in names:
         path = CHAIN[name]
         reference = onnxruntime.InferenceSession(str(path), providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])

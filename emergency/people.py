@@ -20,6 +20,16 @@ YOLOX-x trained on CrowdHuman and MOT20 (MIT code; weights from non-commercial d
 the owner), on the whole picture at PEOPLE_CROWD_SIZE: it boxes people half hidden behind others,
 which this finder misses, but people lying on the floor less often (F50), so rooms keep the one above.
 Its input is RGB, ImageNet mean and spread, padded with 114; its output is already squashed.
+
+With PEOPLE_CROWD_GROUND_EVERY set, a crowd camera also runs, every that many reads, the ground finder
+(GROUND): YOLOX-m trained here on
+CrowdHuman, public fall pictures and COCO (finder_train, round 2 pass 5; CrowdHuman is non-commercial,
+prototype only), which boxes people lying on the floor (URFD 75% against 44%). The crowd finder's boxes
+are kept as they are; a ground box overlapping one at PEOPLE_GROUND_SAME_IOU only raises its score, and
+one overlapping none is added: with the crowd tracker, a person lying is numbered 91% of the time
+against 80%, MOT17 unchanged, but on this Mac it costs 7 to 15% of the speed, under 10 frames a second
+(docs/experiments/2026-12-10-mot17-tracker.md). The ground finder's input is BGR, 0 to 255, padded
+with 114; its output has the crowd finder's form.
 """
 
 from dataclasses import dataclass
@@ -30,8 +40,9 @@ import numpy as np
 import onnxruntime
 from rtmlib import YOLOX, RTMPose
 
-from gesture_control.config import (PEOPLE_CROWD_SIZE, PEOPLE_KEYPOINT_SCORE, PEOPLE_MERGE_INSIDE, PEOPLE_MERGE_IOU,
-                                    PEOPLE_MIN_SCORE, PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
+from gesture_control.config import (PEOPLE_CROWD_GROUND_EVERY, PEOPLE_CROWD_SIZE, PEOPLE_GROUND_SAME_IOU,
+                                    PEOPLE_KEYPOINT_SCORE, PEOPLE_MERGE_INSIDE, PEOPLE_MERGE_IOU, PEOPLE_MIN_SCORE,
+                                    PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
 FINDER = "yolox_m_8xb8-300e_humanart-c2c7a14a.onnx"
@@ -43,6 +54,8 @@ CROWD = "bytetrack/bytetrack_x_mot20.onnx"  # fixed at 896x1600; sized by size_c
 _CROWD_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 _CROWD_SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
 _CROWD_NMS_IOU = 0.7
+GROUND = "ground/people-m-2026-12-10.onnx"
+_GROUND_MIN = 0.1  # the ground finder's boxes under this are not used (as measured: experiments/crowd_finder.py)
 BODY = "rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.onnx"
 BODY_SIZE = (192, 256)
 KEYPOINTS = ("nose", "left_eye", "right_eye", "left_ear", "right_ear", "left_shoulder", "right_shoulder",
@@ -103,13 +116,34 @@ def _grid(size=FINDER_SIZE):
     return np.concatenate(cells).astype(np.float32), np.concatenate(strides).astype(np.float32)
 
 
+def with_ground(crowd, ground):
+    """The crowd finder's [(box, score)] as they are, a ground box overlapping one at PEOPLE_GROUND_SAME_IOU
+    raising its score (the one it overlaps most), and a ground box overlapping none added."""
+    kept = [[box, score] for box, score in crowd]
+    for box, score in ground:
+        same = [row for row in kept if _iou(box, row[0]) >= PEOPLE_GROUND_SAME_IOU]
+        if same:
+            row = max(same, key=lambda row: _iou(box, row[0]))
+            row[1] = max(row[1], score)
+        else:
+            kept.append([box, score])
+    return [(box, score) for box, score in kept]
+
+
 class PeopleFinder:
     def __init__(self, models=MODELS, crowd=False):
         self.crowd = crowd
         if crowd:
-            self._head = onnxruntime.InferenceSession(str(crowd_model(models)),
+            crowd_session = onnxruntime.InferenceSession(str(crowd_model(models)),
+                                                         providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
+            self._crowd = lambda picture: crowd_session.run(None, {"images": picture})[0]
+            self._ground = None
+            if PEOPLE_CROWD_GROUND_EVERY:
+                ground = onnxruntime.InferenceSession(str(Path(models) / GROUND),
                                                       providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
+                self._ground = lambda picture: ground.run(None, {"images": picture})[0]
             self._cells, self._strides = _grid(PEOPLE_CROWD_SIZE)
+            self.reads = 0
         else:
             if not (Path(models) / FINDER_HEAD).exists():
                 cut_finder(models)
@@ -137,14 +171,25 @@ class PeopleFinder:
                 for i in np.array(chosen).reshape(-1)]
 
     def _crowd_boxes(self, frame):
-        """[(box, score)] from the crowd finder, one look at the whole picture."""
+        """[(box, score)] from the crowd finder, one look at the whole picture; every
+        PEOPLE_CROWD_GROUND_EVERY reads, with the ground finder's people (module docstring)."""
         height, width = frame.shape[:2]
         scale = min(PEOPLE_CROWD_SIZE[0] / height, PEOPLE_CROWD_SIZE[1] / width)
         resized = cv2.resize(frame, (int(width * scale), int(height * scale)))
         padded = np.full((*PEOPLE_CROWD_SIZE, 3), 114, np.uint8)
         padded[:resized.shape[0], :resized.shape[1]] = resized
         picture = (padded[:, :, ::-1].astype(np.float32) / 255 - _CROWD_MEAN) / _CROWD_SPREAD
-        out = self._head.run(None, {"images": picture.transpose(2, 0, 1)[None]})[0][0]
+        found = self._decode(self._crowd(np.ascontiguousarray(picture.transpose(2, 0, 1)[None]))[0], scale, width, height)
+        self.reads += 1
+        if self._ground is None or self.reads % PEOPLE_CROWD_GROUND_EVERY:
+            return found
+        raw = np.ascontiguousarray(padded.astype(np.float32).transpose(2, 0, 1)[None])
+        ground = [(box, score) for box, score in self._decode(self._ground(raw)[0], scale, width, height)
+                  if score >= _GROUND_MIN]
+        return with_ground(found, ground)
+
+    def _decode(self, out, scale, width, height):
+        """[(box, score)] in the frame's pixels from a crowd-form output (cells x [box, objectness, class])."""
         scores = out[:, 4] * out[:, 5]
         keep = scores > _NMS_SCORE
         centre = (out[keep, :2] + self._cells[keep]) * self._strides[keep]
