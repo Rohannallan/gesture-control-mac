@@ -5,6 +5,12 @@
 For every frame the authors label 1 (lying on the ground) or 0 (falling), and a sample of -1 frames
 (not lying): does each finder report a box of score >= 0.5 (can start a track) and >= 0.3? URFD
 clips have one person, so any box counts. URFD (CC BY-NC-SA) measured on this Mac only.
+
+Each URFD video is the depth picture (left half) beside the colour picture (right half); the finders
+read the colour half, enlarged to 640x480, as the product's public_falls does. Before 11 December 2026
+they read both halves, and today's finder often boxed the person in the depth picture: every result in
+the experiment logs before then is void. The finder trained here (finder_train) saw URFD frames that
+came in with the public fall collection: its URFD results do not count.
 """
 
 import sys
@@ -17,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from crowd_finder import CrowdFinder  # noqa: E402
 from emergency.people import PeopleFinder  # noqa: E402
-from emergency.public_falls import labels  # noqa: E402
+from emergency.public_falls import colour_half, labels  # noqa: E402
 from emergency.people import _iou as _overlap  # noqa: E402
 
 
@@ -53,6 +59,7 @@ def tracked(folder, crowd, small, every=3, often=(0, 1, 3), alive_s=0.5):
             ok, frame = video.read()
             if not ok:
                 break
+            frame = colour_half(frame)
             index += 1
             if index % every:
                 continue
@@ -118,6 +125,7 @@ def tally_all(folder, finders):
             ok, frame = video.read()
             if not ok:
                 break
+            frame = colour_half(frame)
             index += 1
             label = frames.get(index)
             if label is None or label == 0 or (label == -1 and index % 10):
