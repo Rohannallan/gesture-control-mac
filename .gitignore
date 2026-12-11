@@ -33,4 +33,5 @@ models/bytetrack/
 models/osnet/
 models/train/
 models/ground/
+models/rtmo/
 .venv-train/
