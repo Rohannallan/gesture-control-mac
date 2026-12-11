@@ -641,8 +641,9 @@ PEOPLE_CROWD_POINTS_EVERY_S = 0.33
 PEOPLE_CROWD_SIZE = (608, 1088)
 # A crowd camera can also run the ground finder (people lying) every this many reads (0: never), and a
 # ground box overlapping a crowd box at PEOPLE_GROUND_SAME_IOU is that person. Every 3rd read: URFD lying
-# people numbered 91% against 80% with the crowd tracker, MOT17 unchanged, 7 to 15% slower on this Mac
-# (under 10 frames a second); every read 93%, MOT17 -2 points, 20% slower (11 December 2026). Off until
+# people numbered 89% against 84% with the crowd tracker (URFD colour half; the ground finder saw URFD
+# frames, so not shown), MOT17 unchanged, 7 to 15% slower on this Mac
+# (under 10 frames a second); every read 90%, MOT17 -2 points, 20% slower (11 December 2026). Off until
 # the owner decides, or a hub with more compute runs it.
 PEOPLE_CROWD_GROUND_EVERY = 0
 PEOPLE_GROUND_SAME_IOU = 0.3

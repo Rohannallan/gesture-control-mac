@@ -24,11 +24,11 @@ Its input is RGB, ImageNet mean and spread, padded with 114; its output is alrea
 With PEOPLE_CROWD_GROUND_EVERY set, a crowd camera also runs, every that many reads, the ground finder
 (GROUND): YOLOX-m trained here on
 CrowdHuman, public fall pictures and COCO (finder_train, round 2 pass 5; CrowdHuman is non-commercial,
-prototype only), which boxes people lying on the floor (URFD 75% against 44%). The crowd finder's boxes
-are kept as they are; a ground box overlapping one at PEOPLE_GROUND_SAME_IOU only raises its score, and
-one overlapping none is added: with the crowd tracker, a person lying is numbered 91% of the time
-against 80%, MOT17 unchanged, but on this Mac it costs 7 to 15% of the speed, under 10 frames a second
-(docs/experiments/2026-12-10-mot17-tracker.md). The ground finder's input is BGR, 0 to 255, padded
+prototype only), for people lying on the floor. The crowd finder's boxes are kept as they are; a ground
+box overlapping one at PEOPLE_GROUND_SAME_IOU only raises its score, and one overlapping none is added.
+On URFD a person lying is numbered 89% of the time against 84%, but the ground finder saw URFD frames in
+training, so that gain is not shown; MOT17 is unchanged and on this Mac it costs 7 to 15% of the speed,
+under 10 frames a second (docs/experiments/2026-12-10-mot17-tracker.md). The ground finder's input is BGR, 0 to 255, padded
 with 114; its output has the crowd finder's form.
 """
 
