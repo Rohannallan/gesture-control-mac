@@ -19,11 +19,13 @@ TAKES = Path("datasets/public/takes/mot17")
 TRAIN = Path("datasets/public/mot/MOT17/train")
 SEQUENCES = ("MOT17-02-FRCNN", "MOT17-04-FRCNN", "MOT17-09-FRCNN")
 HELD_OUT = ("MOT17-05-FRCNN", "MOT17-10-FRCNN", "MOT17-11-FRCNN", "MOT17-13-FRCNN")
+ALL = ("MOT17-02-FRCNN", "MOT17-04-FRCNN", "MOT17-05-FRCNN", "MOT17-09-FRCNN", "MOT17-10-FRCNN", "MOT17-11-FRCNN",
+       "MOT17-13-FRCNN")
 
 
-def replay_every(take, cache, every):
-    """The finder read on every `every`th frame only; between, each track seen on the last read frame is
-    reported where its motion puts it. [(frame, [{track, box}])]."""
+def replay_every(take, cache, every, start=0):
+    """The finder read on every `every`th frame only, from frame `start`; between, each track seen on the
+    last read frame is reported where its motion puts it. [(frame, [{track, box}])]."""
     import pickle
 
     from emergency.people import Detection
@@ -34,7 +36,7 @@ def replay_every(take, cache, every):
     out, last = [], {}
     for index, stamp, people in rows:
         now = stamp / 1e9
-        if index % every == 0:
+        if index % every == start % every:
             detections = []
             for box, score, points, point_scores, vector in people:
                 saved[(index, tuple(box))] = vector
@@ -52,6 +54,7 @@ def run(settings, sequences=SEQUENCES):
     kalman = settings.pop("kalman", False)
     cache = settings.pop("cache", "cache.pkl")
     every = settings.pop("every", 1)
+    start = settings.pop("start", 0)
     saved = {name: getattr(tracker_module, name) for name in settings}
     for name, value in settings.items():
         setattr(tracker_module, name, value)
@@ -62,7 +65,7 @@ def run(settings, sequences=SEQUENCES):
         rows = []
         for sequence in sequences:
             frames = [{"frame": index, "people": people}
-                      for index, people in replay_every(TAKES / sequence, cache, every)]
+                      for index, people in replay_every(TAKES / sequence, cache, every, start)]
             rows.append(score_frames(TRAIN / sequence, frames))
         return rows
     finally:
@@ -80,6 +83,18 @@ def show(name, rows):
     mean = sum(r["idf1"] for r in rows) / len(rows)
     kept = sum(r["idf1"] / (2 * r["recall"] * r["precision"] / (r["recall"] + r["precision"])) for r in rows) / len(rows)
     print(f"{name:34s} {cells}   mean IDF1 {mean:5.1%}  kept {kept:5.1%}", flush=True)
+
+
+def steady(settings, sequences=ALL):
+    """Mean IDF1 over `sequences`, read every `every`th frame from each of the `every` possible first frames,
+    averaged: one replay moves by about 1.5 points from tiny box changes alone (11 December 2026), the
+    average of the starts much less. (mean, [mean per start])."""
+    every = settings.get("every", 1)
+    means = []
+    for start in range(every):
+        rows = run({**settings, "start": start}, sequences)
+        means.append(sum(r["idf1"] for r in rows) / len(rows))
+    return sum(means) / len(means), means
 
 
 VARIANTS = {
