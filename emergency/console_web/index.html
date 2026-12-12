@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GestureLayer · Medical console</title>
+<link rel="stylesheet" href="/console.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="mark"></span>GESTURELAYER <em>MEDICAL</em></div>
+  <div id="where" class="where">—</div>
+  <div id="practice" class="practice" hidden>LAB PRACTICE · NOBODY IS IN DANGER</div>
+  <nav id="cameras"></nav>
+  <div id="mode" class="mode">REPLAY</div>
+</header>
+
+<main id="stage">
+  <div id="view">
+    <video id="video" muted playsinline preload="auto"></video>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <aside id="incidents" class="panel right">
+    <h2>INCIDENTS <span id="open-count">0 OPEN</span></h2>
+    <div id="cards"></div>
+  </aside>
+
+  <aside id="profile" class="panel left" hidden>
+    <h2><span id="profile-title">PERSON</span> <button id="profile-close" title="Close (Esc)">×</button></h2>
+    <div class="profile-body">
+      <canvas id="face" width="132" height="160"></canvas>
+      <dl id="facts"></dl>
+    </div>
+    <div class="spark-label">HEAD HEIGHT · 20 S <span>% OF STANDING</span></div>
+    <canvas id="spark" width="296" height="54"></canvas>
+  </aside>
+
+  <aside id="incident-detail" class="panel bottom-right" hidden>
+    <h2 id="detail-title">INCIDENT</h2>
+    <ol id="detail-timeline"></ol>
+  </aside>
+
+  <div id="feed"></div>
+</main>
+
+<footer id="bottom">
+  <button id="play" title="Play / pause (space)">▶</button>
+  <div id="scrub"><div id="scrub-fill"></div><div id="scrub-marks"></div></div>
+  <div id="clock" class="clock">T+ 0.0 S</div>
+  <div id="status" class="status">—</div>
+  <div class="keys">SPACE PLAY · ←→ 5 S · K SKELETON · F FLOOR · Z ZONES · L LABELS · C CROWD · A AUTO-ZOOM · ESC BACK</div>
+</footer>
+
+<script src="/console.js"></script>
+</body>
+</html>

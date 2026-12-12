@@ -127,6 +127,17 @@ landmarks-only. Desk-only, one-person takes may still be recorded; they stay val
   on hard bodies; 5 floor and down; 6 listening. Pass, on fixed cameras: 95% of people found, at most
   1.3 numbers per person, IDF1 75 or more, live with 30 people in view. Judged on new footage.
 - Then the web console (SCOPE §11), then the HUD.
+- Status, 12 December 2026. Checks on public clips: A (MOT17 IDF1, steady measure) 67.5% on all seven
+  clips, 71.3% on the three fixed-camera ones (tuned on them); B (URFD, colour half, after F57/F58) not
+  met: rooms now use RTMO-s COCO, 13 of 30 falls caught as before; C about 10 frames a second, borderline.
+  The owner chose to go on to the console and HUD and to re-judge A and B on his own fixed-camera
+  footage and the Blender batch.
+- Console, first version (12 December 2026): `python -m emergency.console TAKE...`, on 127.0.0.1:8765.
+  Replays takes through monitor_view.play (the same decisions as the monitor video, checked frame for
+  frame) over the take's video: floor, zones, people with detail by crowd size (full labels up to 5, a
+  number up to 15, markers and a density layer beyond), a card on click (face crop, UNKNOWN, measured
+  facts, head height over 20 s), incident cards, the timeline and ladder, auto-zoom to the person, and
+  a skeleton-only mode. Live cameras come next.
 
 ### P8. Pilots
 - Two or three real places the owner chooses, with consent, the confirming human named, and the
