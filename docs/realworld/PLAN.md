@@ -1,5 +1,8 @@
 # Real-world plan: from one desk to many people, cameras and places
 
+> Replaced on 12 December 2026 by `BUILD_PLAN.md` (the product on real footage first; 3D and wireframe
+> rendering later). Kept for its history.
+
 Agreed by the owner, 9 December 2026. Follows `docs/realworld/SCOPE.md`. Each phase ends
 with numbers from recordings, not with code alone. Thresholds come from recordings (AGENTS.md).
 
