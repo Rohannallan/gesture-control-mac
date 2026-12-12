@@ -29,14 +29,16 @@ sys.path.insert(0, str(Path(__file__).parent))
 MODELS = Path(__file__).resolve().parent.parent / "models" / "rtmo"
 SIZES = {"s": "rtmo-s_8xb32-600e_body7-640x640-dac2bf74_20231211",
          "m": "rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211",
-         "l": "rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211"}
+         "l": "rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211",
+         "s-coco": "rtmo-s_coco-640x640-8db55a59_20231211.onnx"}  # written by experiments/rtmo_coco.py
 INPUT = 640
 NMS_IOU = 0.45  # rtmlib's default for RTMO
 
 
 class Rtmo:
     def __init__(self, size, providers=("CoreMLExecutionProvider", "CPUExecutionProvider")):
-        self.session = onnxruntime.InferenceSession(str(MODELS / SIZES[size] / "end2end.onnx"),
+        path = MODELS / SIZES[size]
+        self.session = onnxruntime.InferenceSession(str(path if path.suffix == ".onnx" else path / "end2end.onnx"),
                                                     providers=list(providers))
 
     def people(self, frame, min_score=0.1):
@@ -70,7 +72,7 @@ def speed():
     frames = [video.read()[1] for _ in range(20)]
     runs = {"crowd finder 608x1088 (today)": CrowdFinder(size=(608, 1088)).boxes}
     for size in SIZES:
-        if (MODELS / SIZES[size] / "end2end.onnx").exists():
+        if (MODELS / SIZES[size]).exists():
             runs[f"RTMO-{size} 640x640"] = Rtmo(size).people
     for name, run in runs.items():
         run(frames[0])
