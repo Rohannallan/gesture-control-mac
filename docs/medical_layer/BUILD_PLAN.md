@@ -279,6 +279,11 @@ unless confirmed.
 
 ## Phase 10. The operator console (about 3 weeks)
 
+**Before design starts**, discuss the owner's specific multilayer UI and HUD concept with them.
+Agree on the layers, interactions and visual treatment together before implementing the console.
+The capabilities below describe what operators need to do. The labelling tools, review overlays
+and earlier prototypes leave the product interface open.
+
 Live cameras with the real footage; boxes, labels and layers (place, people, activity, incidents, one
 chosen person); the identity card (what was measured about this person); incidents with their timeline
 and stages; replay from the buffer; several cameras.
