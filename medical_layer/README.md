@@ -15,3 +15,8 @@ Built by us: our code, our models, our weights.
 - `medical_layer/AGENTS.md`: the rules for building it.
 
 Status, 12 December 2026: phase 0 (foundations) starting.
+
+[Phase 0 event review](../docs/medical_layer/results/00-event-review.md) covers the local label editor,
+offline event scorer and reproducible controls. Benchmark labels and review evidence are local only.
+The [timeline review](../docs/medical_layer/results/01-timelines.md) was accepted for moving on to frame labels.
+The full Phase 0 gate and individual unconfirmed labels remain open.

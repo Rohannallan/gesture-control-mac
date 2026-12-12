@@ -10,13 +10,45 @@ listed here and the owner has said yes.
 | `datasets/medical_layer/own/2026-12-09-living-down-01/` | The owner's living room, Kreo and Mac cameras, with annotations | The owner's recording | The owner's; never leaves the owner's machines | Benchmark (home), floor geometry |
 | `datasets/medical_layer/own/2026-12-09-test-01/` | A short Mac-camera test with annotations | The owner's recording | Same | Tooling checks |
 | `datasets/medical_layer/train/crowdhuman/` | CrowdHuman: about 15,000 training and 4,370 validation pictures of crowds, full and visible boxes per person | huggingface.co/datasets/sshao0516/CrowdHuman | Non-commercial research | Person finder training (crowds, occlusion) |
-| `datasets/medical_layer/train/falls-hiennguyen9874/` | Fall pictures with person boxes (6 parquet files, 2.7 GB) | huggingface.co/datasets/hiennguyen9874/fall-detection-dataset | **Not yet checked**: to be read before use | Lying and fallen people, after the terms are checked |
+| `datasets/medical_layer/train/falls-hiennguyen9874/` | Fall pictures with person boxes (6 parquet files, 2.7 GB) | huggingface.co/datasets/hiennguyen9874/fall-detection-dataset | No licence identified on the dataset card (12 Dec 2026). Quarantined pending source rights and overlap checks (F58) | Lying and fallen people, after the terms are checked |
 | `datasets/medical_layer/train/urfd/` | UR Fall: 70 staged clips (falls and daily activities), one camera, with labels | University of Rzeszów | Research use | Staged falls; never the benchmark |
 | `datasets/medical_layer/public/MOT17/` | MOT17: 7 street sequences with tracked people | motchallenge.net | CC BY-NC-SA 3.0 | Public check for our tracker |
 
-## Waiting for a yes
+## Approved on 12 December 2026
 
-| Data | What | Size | Terms |
-|---|---|---|---|
-| COCO 2017 | About 250,000 labelled people with 17 body points | About 19 GB | Labels CC BY 4.0; photos under their Flickr licences |
-| OmniFall OOPS-Fall | 818 real (not staged) falls, labelled in seconds: walking, falling, fallen, lying, getting up | 2.6 GB kept (about 45 GB streamed) | CC BY-NC-SA 4.0 |
+| Folder under `datasets/medical_layer/train/` | Source | Terms and use |
+|---|---|---|
+| `coco/` | [COCO 2017](https://cocodataset.org/#download), train2017, val2017, annotations_trainval2017 from the images.cocodataset.org S3 bucket | [Annotations CC BY 4.0](https://cocodataset.org/#termsofuse). Flickr terms and licences vary by photo. Preserve the licence IDs and attribution. Research only pending per-photo review. |
+| `oops-fall/` | [OmniFall OF-ItW](https://huggingface.co/datasets/simplexsigil2/omnifall), mapping and timed labels, [OOPS original video archive](https://oops.cs.columbia.edu/data/) | OOPS is CC BY-NC-SA 4.0, third-party footage for non-commercial research or education only. OmniFall metadata says CC BY-NC 4.0, prose says CC BY-NC-SA 4.0. Keep local for non-commercial research only, no redistribution or commercial training pending clarification. Credit both projects. |
+
+Reviewed the OOPS path in [omnifall 0.2.0](https://pypi.org/project/omnifall/0.2.0/) before transfer.
+The wheel SHA-256 was `d3033a7fc7df6ad7f6380474b2b63fa11dc18ba9de1c11ace9452391924d75ee`.
+Only the mapping and labels from simplexsigil2/omnifall and the nested archive on oops.cs.columbia.edu are expected.
+The directory name does not grant training permission. Reserve evaluation sources before sampling training frames.
+
+### Transfer checks, 12 December
+
+- COCO. The annotations ZIP matched the publisher's ETag and all six files passed CRC during extraction.
+  The keypoint JSONs list 118,287 train and 5,000 validation images. Of 262,465 train and 11,004 validation
+  person annotations, 149,813 and 6,352 respectively have at least one labelled point.
+  **Complete.** The three ZIPs totalled 20,405,354,669 bytes. Ranged HTTPS transfers recovered
+  after timeouts. Both multipart ETags matched (train `62ff7d7fbcc7e0c0604cbb0f9047ce77-2306`,
+  val `d366be60d3dc737327160d62453e3973-98`). All entries passed CRC during allowlisted extraction.
+  All 123,287 filenames matched their split's keypoint JSON. A fixed sample of 100 per split
+  (seed 1212, sorted filenames) decoded at the annotated dimensions, 200/200. Only extracted
+  data remains in the dataset folder.
+- OmniFall. Fetched only the mapping, class list, OOPS labels and CS split CSVs at
+  [revision 83572a3](https://huggingface.co/datasets/simplexsigil2/omnifall/tree/83572a37b9e3081df8c06a56874b1d1f2a19386c).
+  All 4,022 rows map to the same 818 unique paths as the mapping. The CS lists contain repeated paths.
+  Deduplicating within split gives 165 train, 81 validation and 572 test, with zero overlap.
+  Preserve the upstream test split. Video coverage is **0/818**. Columbia's archive returned HTTP 404 for
+  HEAD and a range GET. No alternate host used. The wheel was inspected as text and never installed or run.
+- The [existing fall image collection](https://huggingface.co/datasets/hiennguyen9874/fall-detection-dataset)
+  exposes 46,273 rows and no licence field in its card or API. Keep it out of training and evaluation.
+
+### Candidate only
+
+[UCF-Crime](https://www.crcv.ucf.edu/projects/real-world/) reports 1,900 videos over 128 hours.
+Its linked Dropbox endpoint returned a content length of 102,967,273,958 bytes for
+`Anomaly-Detection-Dataset.zip` (about 103 GB). Research candidate only. Confirm terms and obtain
+the owner's approval before acquiring footage. No UCF archive downloaded.
