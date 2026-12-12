@@ -32,8 +32,8 @@ FRAME = np.full((480, 640, 3), 90, np.uint8)  # 640 wide: the input is the frame
 
 
 class RoomFinder(unittest.TestCase):
-    def test_rooms_use_rtmo(self):
-        self.assertEqual(PEOPLE_ROOM_FINDER, "rtmo")
+    def test_rooms_use_the_yolox_finder_until_rtmo_sees_people_lying(self):
+        self.assertEqual(PEOPLE_ROOM_FINDER, "yolox")  # F61: RTMO missed a man lying in a gym
 
     def test_people_with_points_in_the_frames_pixels(self):
         finder = rtmo_finder([((100, 50, 200, 400), 0.9, 0)])

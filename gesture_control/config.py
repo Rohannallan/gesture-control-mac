@@ -601,7 +601,9 @@ PEOPLE_MIN_SCORE = 0.3
 # A room's people and points: "rtmo" (RTMO-s, COCO-only weights, one look) or "yolox" (the YOLOX-m
 # finder with four parts, then RTMPose body7 on each box). On URFD colour, rtmo: 13 of 30 falls caught,
 # 8 of 70 clips read lying while not lying, 36 ms a frame; yolox: 13, 8, 80 ms (12 December 2026).
-PEOPLE_ROOM_FINDER = "rtmo"
+# Back to "yolox" the same day: on a real gym collapse filmed from high (incident-gym-floor, 9-13 s) RTMO
+# boxes the man lying at 0.00-0.49, the YOLOX-m finder with four parts at 0.34-0.89 (F61).
+PEOPLE_ROOM_FINDER = "yolox"
 PEOPLE_KEYPOINT_SCORE = 0.3
 # Tracks: each person keeps one number while in view (the ByteTrack idea: sure boxes first, then
 # unsure ones to keep a track going). Sure: score at least TRACK_SURE_SCORE. A box joins a track when

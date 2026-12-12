@@ -121,7 +121,7 @@ function brackets([x1, y1, x2, y2], colour) {
 
 function skeleton(points, colour) {
   if (!points) return;
-  ctx.strokeStyle = colour; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.9; ctx.beginPath();
+  ctx.strokeStyle = colour; ctx.lineWidth = 1.6; ctx.globalAlpha *= 0.9; ctx.beginPath();
   for (const [a, b] of BONES) {
     if (points[a][2] > POINT_SCORE && points[b][2] > POINT_SCORE) {
       ctx.moveTo(points[a][0], points[a][1]); ctx.lineTo(points[b][0], points[b][1]);
@@ -130,7 +130,6 @@ function skeleton(points, colour) {
   ctx.stroke();
   ctx.fillStyle = colour;
   for (const [x, y, s] of points) if (s > POINT_SCORE) { ctx.beginPath(); ctx.arc(x, y, 2.2, 0, 7); ctx.fill(); }
-  ctx.globalAlpha = 1;
 }
 
 let taken = [];  // label boxes placed this frame, so labels never sit on each other
@@ -140,10 +139,9 @@ function free(x, y, w, h) {
   return y;
 }
 
-function callout(person, rows, colour) {
+function callout(person, rows, colour, right) {
   const [x1, y1, x2] = person.box;
   const ax = (x1 + x2) / 2, ay = y1 + 6;
-  const right = ax < canvas.width * 0.62;
   const lx = ax + (right ? 70 : -70);
   const ly = free(right ? lx : lx - 260, Math.max(60, y1 - 46) - 14, 260, rows.length * 17 + 8) + 14;
   ctx.strokeStyle = colour; ctx.lineWidth = 1; ctx.beginPath();
@@ -203,6 +201,61 @@ function words(p) {
   return p.state.toUpperCase() + (p.rest ? ` · ${p.rest.toUpperCase()}` : "");
 }
 
+// --- steady drawing ------------------------------------------------------------------------
+// Display only: what is drawn eases toward each new measurement, a body point stays drawn until it has
+// been unseen for HIDE_S, a person missing for up to HOLD_S stays drawn, dimmed, at their last place, a
+// crowd person's last body reading moves with their box between readings (they are read three times a
+// second), and a posture word changes once it has held for WORD_S (DOWN at once). The data, the card's
+// facts and the incidents are the measurements themselves.
+const EASE_S = 0.12, HIDE_S = 0.3, HOLD_S = 0.5, WORD_S = 0.4, POINTS_KEEP_S = 0.5;
+let shown = {}, lastT = null;
+
+function ease(a, b, k) { return a + (b - a) * k; }
+
+function steady(frame) {
+  const t = frame.t;
+  const jump = lastT === null || t < lastT || t - lastT > 1;
+  const k = jump ? 1 : 1 - Math.exp(-(t - lastT) / EASE_S);
+  if (jump) shown = {};
+  lastT = t;
+  const here = new Set();
+  for (const p of frame.people) {
+    here.add(p.track);
+    let d = shown[p.track];
+    if (!d) d = shown[p.track] = { box: p.box.slice(), points: null, seenAt: [], pointsT: -1, word: words(p), wordT: t,
+                                   pending: null, right: (p.box[0] + p.box[2]) / 2 < canvas.width * 0.62 };
+    const before = d.box.slice();
+    d.box = d.box.map((v, i) => ease(v, p.box[i], k));
+    d.p = p; d.lastT = t;
+    if (p.points) {
+      if (!d.points) d.points = p.points.map(q => q.slice());
+      p.points.forEach((q, i) => {
+        if (q[2] > POINT_SCORE) { d.points[i][0] = ease(d.points[i][0], q[0], d.seenAt[i] === undefined ? 1 : k);
+                                  d.points[i][1] = ease(d.points[i][1], q[1], d.seenAt[i] === undefined ? 1 : k);
+                                  d.seenAt[i] = t; }
+      });
+      d.pointsT = t;
+    } else if (d.points && t - d.pointsT <= POINTS_KEEP_S) {
+      const dx = (d.box[0] + d.box[2] - before[0] - before[2]) / 2, dy = (d.box[1] + d.box[3] - before[1] - before[3]) / 2;
+      d.points.forEach(q => { q[0] += dx; q[1] += dy; });
+    }
+    const word = words(p);
+    if (p.down || word === d.word) { d.word = word; d.pending = null; }
+    else if (!d.pending || d.pending.word !== word) d.pending = { word, t };
+    else if (t - d.pending.t >= WORD_S) { d.word = word; d.pending = null; }
+  }
+  for (const [track, d] of Object.entries(shown)) {
+    d.held = !here.has(Number(track));
+    if (d.held && t - d.lastT > HOLD_S) delete shown[track];
+  }
+  return Object.values(shown).sort((a, b) => a.p.track - b.p.track);
+}
+
+function drawnPoints(d, t) {
+  if (!d.points || t - d.pointsT > POINTS_KEEP_S) return null;
+  return d.points.map((q, i) => [q[0], q[1], d.seenAt[i] !== undefined && t - d.seenAt[i] <= HIDE_S ? 1 : 0]);
+}
+
 function draw() {
   requestAnimationFrame(draw);
   if (!data) return;
@@ -212,21 +265,25 @@ function draw() {
   if (!frame) return;
   if (layers.floor) floorLayer();
   if (layers.zones) zonesLayer();
-  const people = frame.people, crowd = people.length > NUMBERED;
-  if (crowd && layers.crowd) crowdLayer(people);
-  for (const p of people) {
-    const chosen = selected === p.track;
+  const people = steady(frame), crowd = frame.people.length > NUMBERED;
+  if (crowd && layers.crowd) crowdLayer(people.map(d => ({ box: d.box })));
+  for (const d of people) {
+    const p = d.p, chosen = selected === p.track;
     const colour = p.down ? COLOUR.orange : chosen ? COLOUR.cyan : p.state ? COLOUR.white : COLOUR.dim;
-    if (!crowd || chosen) skeleton(p.points, colour);
-    if (crowd && !chosen) { marker(p, colour); continue; }
-    brackets(p.box, colour);
-    if (!layers.labels) continue;
-    if (people.length <= FULL || chosen) {
-      const rows = [`#${p.track}  UNKNOWN`, words(p)];
+    ctx.globalAlpha = d.held ? 0.35 : 1;
+    const at = { track: p.track, box: d.box };
+    if (!crowd || chosen) skeleton(drawnPoints(d, frame.t), colour);
+    ctx.globalAlpha = d.held ? 0.35 : 1;
+    if (crowd && !chosen) { marker(at, colour); continue; }
+    brackets(d.box, colour);
+    if (!layers.labels || d.held) continue;
+    if (frame.people.length <= FULL || chosen) {
+      const rows = [`#${p.track}  UNKNOWN`, d.word];
       if (p.rise !== null) rows.push(`HEAD AT ${Math.round(p.rise * 100)}% OF STANDING`);
-      callout(p, rows, colour);
-    } else tag(p, colour);
+      callout(at, rows, colour, d.right);
+    } else tag(at, colour);
   }
+  ctx.globalAlpha = 1;
   overlays(frame);
 }
 
