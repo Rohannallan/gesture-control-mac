@@ -69,11 +69,13 @@ class RoomFinder(unittest.TestCase):
         self.assertAlmostEqual(score, 0.9, places=5)
 
     def test_a_missing_model_says_how_to_make_it(self):
-        with self.assertRaisesRegex(FileNotFoundError, "rtmo_coco.py"):
+        with unittest.mock.patch("emergency.people.PEOPLE_ROOM_FINDER", "rtmo"), \
+                self.assertRaisesRegex(FileNotFoundError, "rtmo_coco.py"):
             PeopleFinder(models="/nonexistent")
 
     def test_the_take_records_the_model_used(self):
-        with unittest.mock.patch("emergency.people.Path.exists", return_value=True), \
+        with unittest.mock.patch("emergency.people.PEOPLE_ROOM_FINDER", "rtmo"), \
+                unittest.mock.patch("emergency.people.Path.exists", return_value=True), \
                 unittest.mock.patch("emergency.people.onnxruntime.InferenceSession"):
             finder = PeopleFinder(models="/nonexistent")
         self.assertIn("rtmo-s_coco", finder.finder_model)
