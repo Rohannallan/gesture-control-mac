@@ -1,4 +1,4 @@
-"""Score person boxes on every sampled frame, including frames with no detections."""
+"""Score boxes and optional joints and track IDs on every sampled frame."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from ..config import BOX_IOU
+from . import points, tracks
 from .frames import check_box, frame_key, validate_frames
 from .labels import digest, identifier, load_labels, require
 
@@ -76,11 +77,13 @@ def recall(people):
     return dict(found=found, total=len(people), recall=found / len(people) if people else None)
 
 
-def summarize(rows):
+def summarize(rows, observations=False):
     people = [p for row in rows for p in row["people"]]
     false = sum(len(row["false"]) for row in rows)
     result = recall(people)
     predicted = result["found"] + false
+    if observations:
+        result.update(points=points.summarize(people), tracking=tracks.summarize(rows))
     return dict(frames=len(rows), **result, false=false, false_per_100_frames=100 * false / len(rows),
                 ignored=sum(len(row["ignored"]) for row in rows),
                 precision=result["found"] / predicted if predicted else None,
@@ -91,33 +94,65 @@ def summarize(rows):
                 distance_unknown=sum(p["far"] is None for p in people))
 
 
+def observations_for(frame, output, canvas):
+    detections = output.get("detections")
+    require(isinstance(detections, list), "explicit detection list required")
+    seen = set()
+    for d in detections:
+        require(isinstance(d, dict) and "track" in d, "missing track or explicit null")
+        check_box(d.get("box"), canvas)
+        points.validate_points(d.get("points"), canvas)
+        if d["track"] is not None:
+            require(identifier(d["track"]) and d["track"] not in seen, "invalid or duplicate track")
+            seen.add(d["track"])
+    row = compare(frame, [d["box"] for d in detections])
+    for p, label in zip(row["people"], frame["people"], strict=True):
+        index = p["prediction"]
+        d = None if index is None else detections[index]
+        p.update(points.measure(label, d, canvas))
+        p.update(tracks.measure(label, d))
+    return row
+
+
 def score(windows, labels, run, *, allow_drafts=False):
     clips, drafts = validate_frames(windows, labels)
     require(allow_drafts or not drafts, "unconfirmed frames or clips, use --allow-drafts for review only")
-    require(isinstance(run, dict) and run.get("format") == "boxes-v1", "expected boxes-v1")
+    require(isinstance(run, dict) and run.get("format") in ("boxes-v1", "observations-v1"),
+            "expected boxes-v1 or observations-v1")
+    observations = run["format"] == "observations-v1"
     require(identifier(run.get("model_version")), "missing model version or control name")
     require(run.get("labels_sha256") == digest(labels), "run refers to different frame labels")
     require(run.get("canvas") == labels["canvas"], "wrong coordinate canvas")
     require(isinstance(run.get("frames"), list), "missing frame coverage")
     pending = {frame_key(f): f for f in labels["frames"]}
-    groups = defaultdict(list)
+    rows = {}
     for output in run["frames"]:
         frame = pending.pop(frame_key(output), None)
         require(frame is not None, "duplicate or unknown frame")
-        boxes = output.get("boxes")
-        require(isinstance(boxes, list), "explicit box list required")
-        for box in boxes:
-            check_box(box, labels["canvas"])
-        row = compare(frame, boxes)
+        if observations:
+            row = observations_for(frame, output, labels["canvas"])
+        else:
+            boxes = output.get("boxes")
+            require(isinstance(boxes, list), "explicit box list required")
+            for box in boxes:
+                check_box(box, labels["canvas"])
+            row = compare(frame, boxes)
+        rows[frame_key(frame)] = row
+    require(not pending, "missing frame coverage")
+    groups = defaultdict(list)
+    for frame in labels["frames"]:
+        row = rows[frame_key(frame)]
         clip = clips[frame["clip"]]
         for split in ("all", clip["split"]):
             groups[split, None].append(row)
             groups[split, clip["place"]].append(row)
-    require(not pending, "missing frame coverage")
+    if observations:
+        tracks.transitions(groups["all", None], clips)
     return dict(model_version=run["model_version"], labels_sha256=digest(labels),
                 windows_sha256=digest(windows), run_sha256=digest(run), box_iou=BOX_IOU,
                 drafts=drafts, frames=groups["all", None],
-                scores=[dict(split=s, place=p, **summarize(rows)) for (s, p), rows in groups.items()])
+                scores=[dict(split=s, place=p, **summarize(group, observations))
+                        for (s, p), group in groups.items()])
 
 
 def main():
