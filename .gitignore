@@ -28,10 +28,7 @@ recordings/medical-*-report.md
 bench-env/
 datasets/
 
-# Product models in folders, and the training environment (P7b step 3)
-models/bytetrack/
-models/osnet/
-models/train/
-models/ground/
-models/rtmo/
+# The medical layer's trained models, training runs and training environment (docs/medical_layer)
+models/medical_layer/
+runs/
 .venv-train/

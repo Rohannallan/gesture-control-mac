@@ -1,0 +1,330 @@
+# Build plan: the product, built by us, on real footage
+
+Owner, 12 December 2026. The plan for the medical layer, a vertical of its own in the Gesture-control
+repository. `SCOPE.md` says what the product is; where the two differ, this plan wins. The rules for
+building it are in `medical_layer/AGENTS.md`.
+
+**Why a rebuild.** The product as of 12 December 2026 is not usable on real footage: people are missed
+(especially lying down), boxes and points flicker, identities swap, surroundings are not understood,
+and incidents are not raised. It was built on small ready-made models and never measured on real clips
+before more was built on top. This plan builds the product again, our own way, and measures every
+piece before the next one starts.
+
+## The vision
+
+The product watches any place through its cameras and understands it as layers: the place, the people,
+what they are doing, and what is going wrong. When someone goes down or is hurt, it knows at once, shows
+exactly what happened, and alerts the right people with evidence, over several channels, while everyone
+around is busy helping. The data is the power: every measurement and every incident is kept with its
+source and makes the system better.
+
+## Decisions this plan rests on (owner, 12 December 2026)
+
+- **Built by us.** Our code, our models, our weights. No ready-made detection, pose, tracking or
+  segmentation product. Public data and footage only as training examples, each set's terms recorded
+  before download. Building blocks allowed: PyTorch, OpenCV, numpy, ONNX. Where something is hard, we
+  write our own logic for it rather than download something to cover it.
+- **3D and wireframe rendering wait** until the product works. 3D *measurement* (the floor, camera
+  height, body height above the floor) is in scope because it makes detection reliable.
+- Live footage is shown on screen; never stored, except a rolling buffer kept only when an incident
+  opens.
+- The automatic call to 112/108 is built in the lab and stays there until it is right; in production
+  a person agrees first.
+- Fights are in scope as a cause of injury. Strangers stay unknown unless enrolled; height and build
+  describe a person, never name one.
+- Compute: the owner's RunPod GPU for training, run only for work and stopped in between.
+- Ruby and gesture control are other verticals of the same repository and stay outside the product;
+  joined for the owner's own use after it works.
+- **The working product first; the AI layer later.** The product's own networks (people, body points,
+  scene, looks, events) are the product and are built now. The language and vision-language layer
+  (incident check, alert writing, operator questions) is plugged in after the product works.
+- **No customer buys a GPU.** The product runs in three ways, all designed in from the start (below).
+- A clip of a few seconds around an incident may go to our cloud for checking, only where the
+  customer agrees; otherwise skeletons only.
+
+## How we work: the milestone loop
+
+Every milestone goes through the same five steps. Nothing is built on a milestone that has not passed.
+
+1. **Build** the smallest piece that can be tested.
+2. **Test** it on the benchmark (and the piece's own test set).
+3. **Analyse**: a short results note in `docs/medical_layer/results/` with the numbers, the worst failures
+   as pictures, and a video of the result.
+4. **Gate**: the owner looks at the note and the video. Pass, the next milestone starts. Fail, we fix
+   and re-test, or change the approach; every failure goes in `FAILURES.md`.
+5. **Commit** with the numbers in the message.
+
+Further rules:
+- A **small run before every long run**: a training run starts at minutes, to prove the code and
+  measure GPU hours, before a run of hours or days.
+- Each milestone has a **time box**. When it runs out, work stops and comes back to the owner with what
+  was learned.
+- Thresholds live in config, each with the recording evidence it came from.
+- Every pass test is absolute (the numbers below), measured at the reference box's speed.
+
+## How it runs: three ways, one product
+
+The same models and the same code in all three; only where they run changes.
+
+| | Where it runs | The customer buys | For |
+|---|---|---|---|
+| **A. Our box** (main) | A small device we supply in the subscription, with an AI chip, beside their existing cameras | Nothing | Homes, gyms, clinics; places with patchy internet |
+| **B. Our cloud** | Their cameras stream to our servers | Nothing | Sites with good internet that want no box |
+| **C. Their hardware** | Our software on a PC, a hospital server or a control-room server they own | Nothing new | Hospitals, city control rooms |
+
+What this means for the design:
+- **Compute only when something happens**: motion first, then people, then body points, then events.
+  A fall needs about 10 frames a second, a person lying needs 2 to 5.
+- **Big teacher, fast student**: large models of ours trained on the GPU teach small models of ours
+  that run on the box.
+- **One reference box** is chosen in phase 0, and every pass test is measured at that box's speed, not
+  only on the GPU.
+- **Alerts work without the internet** in A and C; the cloud adds the heavy checks and the console.
+- Video never leaves the site in A and C, except the incident clip where the customer agrees.
+
+## Where the code lives
+
+A vertical of its own in the Gesture-control repository, beside gesture control and Ruby:
+
+| What | Where |
+|---|---|
+| Code: one package, one folder per part (`dataset/`, `vision/`, `track/`, `place/`, `body/`, `events/`, `platform/`, `alerts/`, `console/`, `runtime/`) | `medical_layer/` |
+| The rules for this vertical | `medical_layer/AGENTS.md` |
+| Plan, scope, lessons, data register, results | `docs/medical_layer/` |
+| Data (git-ignored) | `datasets/medical_layer/` |
+| Trained models and training runs (git-ignored) | `models/medical_layer/`, `runs/medical_layer/` |
+| Tests | `tests/medical_layer/` |
+
+`medical_layer/` never imports `gesture_control/`, `emergency/` or anything of Ruby's; a test enforces
+it. `docs/medical_layer/DATA.md` lists every dataset with its source and terms. The first product is
+kept only as the git tag `product-baseline-2026-12-12`; its 62 failures are in
+`docs/medical_layer/LESSONS.md`, and each becomes a check the new system must pass. The 13 modules in
+`emergency/` that Ruby still runs on are Ruby's, not the product's, until the product replaces them.
+
+---
+
+# Phases
+
+Times are working estimates for planning; each milestone's real time is reported in its note.
+
+## Phase 0. Foundations (about 2 weeks)
+
+What everything else is measured with and built on.
+
+**0.1 Benchmark clips.** Real incidents (collapses, falls that do not get up, people hurt after a fight),
+gathered by the owner and Claude; real falls from OmniFall OOPS-Fall; hours of normal footage (homes,
+gyms, streets, wards, offices, CCTV) for false alarms; the owner's own recordings. Each clip: source,
+terms, place type, camera height, number of people, lighting.
+*Target:* 30+ real incidents, 100+ real falls, 20+ hours of normal footage. Held-out part chosen now
+and never used for tuning.
+
+**0.2 Our labelling tool.** A local web page (127.0.0.1 only) to label clips fast: event labels
+("person goes down 0:09, lies to 0:14"), people boxes, body points, posture, floor and zones. Built by
+us; it is used in every phase.
+
+**0.3 Labels.** Event labels on every benchmark clip. A frame subset (about 2,000 frames, chosen across
+places) labelled with boxes, points and posture, for perception scores.
+
+**0.4 The scorer.** One command runs a system on the benchmark and reports, per place type and on the
+held-out part:
+- people: found (recall), false people (precision), lying and far people separately;
+- body points: accuracy, and how often points are available on the floor;
+- tracking: identity swaps, box jitter;
+- events: incidents caught, seconds to alert, false alarms per camera-hour.
+
+**0.5 GPU workflow.** RunPod setup script, data sync, a run log for every training run (code version,
+data version, settings, scores), export to ONNX, a runner that plays clips through our models.
+
+**0.6 Reference box.** Two or three candidate devices bought or rented and measured (frames per second
+for a known network, power, price); one chosen as the box every pass test is measured on.
+
+*Gate:* the owner confirms the benchmark and its labels; the scorer's numbers on 3 known clips match
+what we see by eye; reference box chosen.
+
+## Phase 1. Training data (about 2 weeks, overlaps phase 0)
+
+**1.1 Public examples.** COCO 2017 (people boxes and body points), OOPS-Fall frames (real falls); other
+sets only after their terms are checked and the owner agrees.
+
+**1.2 Our own lying-people data.** The gap in public data. Three sources, all ours:
+- the owner's recordings with consent (lying on floors, beds, sofas; different rooms and heights);
+- Blender renders of people lying, sitting and falling in many rooms, camera heights and lights,
+  labelled automatically because we made them;
+- frames from the benchmark's *training* part, labelled in our tool.
+
+**1.3 Our own augmentation logic.** Turning, perspective as seen from a ceiling or a high CCTV camera,
+blur, low light, compression, rain, crowds pasted in. It teaches the models what real cameras show.
+
+*Gate:* data counts per kind (standing, sitting, lying, far, crowded, overhead) reported; a sample of
+each checked by eye.
+
+## Phase 2. Finding people (about 3 weeks)
+
+Our own detection network: a backbone, a feature pyramid and a head that predicts each person's centre
+and box, written by us in PyTorch and trained from nothing on our GPU.
+
+- **2.1 First small run.** Train on a slice of COCO for minutes; the loss falls; boxes appear on test
+  pictures. Measures GPU hours per epoch.
+- **2.2 Full training** on COCO and CrowdHuman people.
+- **2.3 Lying and overhead people.** Trained further on phase 1.2 data. Our own logic: a lying person
+  is long and low, so the network also predicts the body's angle, and the box follows the body, not
+  the screen.
+- **2.4 Far and small people.** Our own tiling: the picture is read in overlapping tiles where people
+  are small, the results merged.
+- **2.5 Things that are not people.** Mirrors, screens, posters and mannequins taught as "not a
+  person" from our examples.
+- **2.6 Speed.** Exported to ONNX; frames per second on the Mac and the GPU.
+
+*Pass:* on the benchmark, standing people found in at least 95% of frames, lying in at least 85%, far
+people reported separately; at most 1 false person per 100 frames; at least 15 frames per second per
+camera on the site GPU.
+
+## Phase 3. Body points (about 3 weeks)
+
+Our own keypoint network: given a person, where are the head, shoulders, elbows, wrists, hips, knees,
+ankles, each with its own certainty.
+
+- **3.1 First small run**, then **3.2 full training** on COCO body points.
+- **3.3 Lying bodies.** Our own logic: the person is turned upright using the body angle from phase 2,
+  read, and the points turned back. Trained further on our lying data.
+- **3.4 Hidden points.** A point the network cannot see is "unavailable", never guessed.
+- **3.5 Outline (optional).** The person's outline from the same network, for occlusion and, later,
+  the wireframe view.
+
+*Pass:* body points available in at least 80% of on-floor frames; accuracy reported on standing and
+lying people separately, at the agreed bar.
+
+## Phase 4. Tracking (about 2-3 weeks)
+
+Our own tracker: each person keeps one number for as long as they are in view.
+
+- **4.1 Motion.** Our own motion model predicts where each person moves next.
+- **4.2 Appearance.** Our own small network that turns a person's look into numbers, trained on our
+  tracks, so a person who is hidden for a moment gets their number back.
+- **4.3 Matching logic.** Motion, appearance, body points and the floor position together; crossings,
+  short misses and people sitting or lying down handled.
+- **4.4 Steady display.** The raw measurements are kept; the screen shows a smoothed version, so boxes
+  and points do not flicker.
+- **4.5 Across cameras** at one site, using the floor positions from phase 5.
+
+*Pass:* no identity swap on any person involved in a benchmark incident; swaps per minute and box
+jitter within the agreed bar on every place type (MOT17 as the public check).
+
+## Phase 5. The place (about 3 weeks)
+
+- **5.1 Camera geometry from one picture.** Our own logic: lines in the room and the sizes of people
+  give the camera's height, tilt and lens, so the floor is known on day one, not after people walk.
+- **5.2 Scene labels.** Our own segmentation network: floor, wall, door, window, bed, sofa, chair,
+  table, stairs, road, pavement, grass, car, bike, tree, pole and street light, sign and billboard,
+  screen, mirror. Trained on public scenes whose terms allow it, and our own labelled setup pictures.
+- **5.3 Zones from labels.** Where lying is normal (bed, sofa, mat, bench) and where it is not (floor,
+  road, stairs), from the labels and the floor, with a one-picture setup a person confirms.
+- **5.4 Changes.** The place re-checked when furniture moves or light changes.
+
+*Pass:* floor and zones correct on every benchmark camera; labels scored on labelled frames; no false
+person from a screen, mirror or poster on the benchmark.
+
+## Phase 6. Body understanding (about 2 weeks)
+
+Per person, every frame, from body points and the floor, our own logic:
+- posture: standing, walking, sitting, kneeling, on hands and knees, lying, and in a place for lying
+  or not;
+- head and hips height above the floor; body angle; speed of movement; stillness;
+- attempts to get up;
+- height and build, as description only.
+
+*Pass:* posture correct on labelled frames per place type; height within an agreed error on people we
+measured.
+
+## Phase 7. Events (about 3 weeks)
+
+From body understanding over time:
+- **fall**: a fast drop toward the floor;
+- **down**: on the floor, outside a place for lying;
+- **not getting up**: down and still, or trying and failing;
+- **collapse vs lying down on purpose**: the speed and shape of the descent;
+- **fight** and **injury after a fight**: two or more people, strikes, then one down.
+
+Stages shown as they build: falling, possibly down, down, incident. Our own temporal network trained on
+labelled falls, with written rules beside it; waits per place type set from the benchmark's training
+part.
+
+*Pass:* incidents caught, seconds to alert and false alarms per camera-hour within the agreed bar on
+every place type, on held-out clips; quiet on every clip of the false-alarm library (yoga, push-ups,
+children playing, sleeping on a bench, tying shoes, lifting).
+
+## Phase 8. Incidents and the data platform (about 3 weeks)
+
+- **8.1 Incidents** on the new events: one per person and event, many at once; written anew, with the
+  lessons of the old incident logic.
+- **8.2 The database**: every measurement, track, event, incident and alert stored with its camera,
+  time, model version and certainty, linked as Person, Camera, Place, Measurement, Observation,
+  Episode, Decision, Response.
+- **8.3 The incident buffer**: rolling video kept only when an incident opens; the clip and the
+  replay come from it.
+- **8.4 The flywheel**: a human confirms or rejects each incident; that becomes a label and goes back
+  into training.
+- **8.5 Retention and deletion** per site and per person.
+
+*Pass:* any incident traced to its evidence; one confirmed incident becomes a training label without
+hand work.
+
+## Phase 9. Alerts and response (about 2-3 weeks)
+
+Words, the picture of the moment and a short clip, over the responder app, WhatsApp, SMS and voice;
+who is reached in what order; acceptance and escalation; several incidents at once. Written anew. The 112 call composed in full in the lab only. No message claims help is coming
+unless confirmed.
+
+*Pass:* the whole flow runs on benchmark incidents in the lab; no lab alert leaves the machine.
+
+## Phase 10. The operator console (about 3 weeks)
+
+Live cameras with the real footage; boxes, labels and layers (place, people, activity, incidents, one
+chosen person); the identity card (what was measured about this person); incidents with their timeline
+and stages; replay from the buffer; several cameras.
+
+*Pass:* an operator follows a benchmark incident from first sign to closed report; no visible flicker.
+
+## Phase 11. Running everywhere (about 4 weeks)
+
+- **11.1 The box (A):** our runtime on the reference box; several cameras; camera loss and recovery;
+  alerts without the internet; model updates from our servers.
+- **11.2 The cloud (B):** cameras streaming to our servers; many sites on one GPU; bandwidth per camera
+  measured.
+- **11.3 Their hardware (C):** the same runtime installed on a customer's PC or server.
+
+*Pass:* the agreed cameras per box at the agreed frame rate; time from camera to alert measured end to
+end in all three; alerts keep working with the internet cut in A and C.
+
+## Phase 12. Pilot
+
+Real sites, with consent. *Pass:* the benchmark numbers hold on site, or the gap is known and written.
+
+## Later
+
+- The simulated view: 3D and wireframe layers from the same data (prototype kept from 12 December
+  2026).
+- The AI layer: a vision-language check of each incident clip before the alert (fewer false alarms,
+  what happened in words), alerts written in English, Hindi and Telugu, a voice call that answers a
+  responder's questions from live data, and operator questions over all the data. Open models
+  fine-tuned on our data, running at the site where they can. Tested rules still decide every alert;
+  112 is never called by AI alone.
+- More events: breathing difficulty, seizures, crowd crush, sound (a thud, a scream, a call for help),
+  as each is shown to work.
+- Ruby and gesture control joined to the product for the owner's own use.
+
+---
+
+## Order and overlap
+
+Phases 0 and 1 run together. Phases 2 and 3 are in order (3 uses 2's body angle). Phase 5.1 can start
+beside phase 3. Phase 4 needs 2, 3 and 5.1. Phases 6 and 7 follow in order. Phase 8 can start beside 6.
+Planning total to a working product on the benchmark (end of phase 10): about 7-8 months, re-estimated
+after phase 2 when real training times are known.
+
+## What the owner provides
+
+- Benchmark clips found in parallel; confirmation of labels.
+- A yes before each download (source, size, terms stated).
+- Consent arrangements for recordings and pilot sites.
+- The gate decision at the end of each milestone.
