@@ -6,7 +6,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 
 from ..config import BOX_IOU
-from . import points, tracks
+from . import occlusion, points, tracks
 from .frames import check_box, frame_key, validate_frames
 from .labels import digest, identifier, load_labels, require
 
@@ -84,6 +84,8 @@ def summarize(rows, observations=False):
     predicted = result["found"] + false
     if observations:
         result.update(points=points.summarize(people), tracking=tracks.summarize(rows))
+        if any("returns" in row for row in rows):
+            result["tracking"]["after_occlusion"] = occlusion.summarize(rows)
     return dict(frames=len(rows), **result, false=false, false_per_100_frames=100 * false / len(rows),
                 ignored=sum(len(row["ignored"]) for row in rows),
                 precision=result["found"] / predicted if predicted else None,
@@ -106,6 +108,8 @@ def observations_for(frame, output, canvas):
             require(identifier(d["track"]) and d["track"] not in seen, "invalid or duplicate track")
             seen.add(d["track"])
     row = compare(frame, [d["box"] for d in detections])
+    if "hidden" in frame:
+        row["hidden"] = frame["hidden"]
     for p, label in zip(row["people"], frame["people"], strict=True):
         index = p["prediction"]
         d = None if index is None else detections[index]
@@ -147,7 +151,10 @@ def score(windows, labels, run, *, allow_drafts=False):
             groups[split, None].append(row)
             groups[split, clip["place"]].append(row)
     if observations:
-        tracks.transitions(groups["all", None], clips)
+        frames = groups["all", None]
+        tracks.transitions(frames, clips)
+        if any("hidden" in row for row in frames):
+            occlusion.mark_returns(frames)
     return dict(model_version=run["model_version"], labels_sha256=digest(labels),
                 windows_sha256=digest(windows), run_sha256=digest(run), box_iou=BOX_IOU,
                 drafts=drafts, frames=groups["all", None],

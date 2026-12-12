@@ -5,6 +5,7 @@ import re
 from fractions import Fraction
 
 from .labels import identifier, require, validate
+from .occlusion import check_hidden
 
 
 def check_box(box, canvas):
@@ -67,4 +68,5 @@ def validate_frames(windows, labels):
                     "missing posture or explicit null")
             require(type(person.get("partial")) is bool, "missing visibility")
             require(person.get("far") is None or type(person["far"]) is bool, "invalid distance flag")
+        check_hidden(frame, seen)
     return clips, drafts

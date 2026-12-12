@@ -114,3 +114,19 @@ class Observations(unittest.TestCase):
         self.frames[-1]["detections"][0]["track"] = "different"
         s = self.check()["tracking"]
         self.assertEqual((s["sample_pairs"], s["sample_id_changes"]), (1, 0))
+
+    def test_labelled_occlusion_is_separate_from_identity_changes_in_view(self):
+        frame = self.labels["frames"][1]
+        frame.update(people=[], hidden=["p1"])
+        self.frames[1]["detections"] = []
+        self.frames[2]["detections"][0]["track"] = "replacement"
+        result = self.check()
+        tracking = result["tracking"]
+        self.assertEqual((result["total"], result["found"], tracking["sample_id_changes"]), (2, 2, 0))
+        self.assertEqual(tracking["after_occlusion"]["changed"], 1)
+        self.assertEqual(tracking["after_occlusion"]["retention"], 0)
+        self.frames[2]["detections"] = []
+        self.assertEqual(self.check()["tracking"]["after_occlusion"]["missing"], 1)
+        self.labels["frames"][0]["hidden"] = ["p1"]
+        with self.assertRaisesRegex(ValueError, "simultaneously visible"):
+            self.check()
