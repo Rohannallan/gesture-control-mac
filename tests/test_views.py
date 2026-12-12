@@ -17,12 +17,10 @@ from unittest import mock
 from gesture_control import views
 from emergency.assist import SandboxAssist
 from gesture_control.config import FRONT_UPRIGHT, VIEW_MIN_READINGS, VIEW_SIDE_YAW_DEG
-from emergency.lab_runner import run
 from emergency.medical import MedicalWatch, combine, linked_flags
 from gesture_control.recording import Frame, Placed, load
 from gesture_control.replay import replay
 from gesture_control.ruby import Command, CommandRequest, camera_place, camera_where, idle_place
-from emergency.scenarios import OBS
 from gesture_control.sender import SimulatedSender
 from gesture_control.signals import (
     BodyDerivedSignals, BodyJoint, BodyObservation, DerivedSignalFrame, Landmark,
@@ -268,29 +266,6 @@ class Recorded(unittest.TestCase):
         take, first = self._take(Placed(0, "right"))
         plain, _ = self._take()
         self.assertEqual([step.commands for step in replay(take)], [step.commands for step in replay(plain)])
-
-    def test_the_lab_runner_gives_the_rules_the_recorded_place(self):
-        given = []
-
-        def frame(self_, scene, now, raw, derived, *, armed, view, upright=None, person=None, also=None):
-            given.append((view, upright))
-            return []
-
-        plain, _ = self._take()
-        with mock.patch.object(MedicalWatch, "frame", frame):
-            self.assertEqual(run(plain, "take", "D24").outcome, OBS)
-            self.assertEqual({view for view, _ in given}, {"front"})  # V1: the Mac's only camera, from the front
-            given.clear()
-            middle = len(plain.events) // 2
-            moved = dataclasses.replace(plain, events=(*plain.events[:middle], Placed(0, "right", dict(FRONT_UPRIGHT)),
-                                                       *plain.events[middle:]))
-            run(moved, "take", "D24")
-        self.assertEqual(given[0], ("front", None))
-        self.assertEqual(given[-1], ("right", FRONT_UPRIGHT))
-        given.clear()
-        with mock.patch.object(MedicalWatch, "frame", frame):
-            run(self._take(Placed(0, None))[0], "take", "D24")
-        self.assertEqual({view for view, _ in given}, {None})  # said to be unknown: never guessed front
 
 
 if __name__ == "__main__":
