@@ -29,6 +29,27 @@ and body proportions from body points.
 - Ruby and gesture control are joined to the medical layer for the owner's own use only after it works,
   and stay outside the product.
 
+## Built by us (owner, 12 December 2026)
+
+The whole product is our own: our code, our models, our weights. No ready-made detection, pose,
+tracking or segmentation product is used in it. Public data (labelled photo sets, public footage) is
+used only as examples to train our models, each set's terms recorded before it is downloaded.
+
+Basic building blocks are allowed: PyTorch to write and train networks, OpenCV and numpy for images
+and maths, ONNX to run trained models.
+
+| Part | What we build |
+|---|---|
+| Person finder | Our own detection network, trained on our GPU, lying people a focus |
+| Body points | Our own keypoint network, lying and far people included |
+| Tracking | Our own tracker: identities kept, no flicker |
+| The place | Our own floor and camera geometry; our own scene-labelling network (floor, wall, bed, road, car, tree...) |
+| Events | Our own model and tested rules over body movement in time |
+| Data platform, alerts, console | Our own |
+
+The models already in the code (YOLOX, RTMO, RTMPose, ByteTrack, MediaPipe) stay only as the
+baseline we must beat on the benchmark, and are removed from the product when ours pass.
+
 ## How every step is judged
 
 One benchmark of **real clips**, gathered first and used for everything:
@@ -51,15 +72,15 @@ numbers. Run today's system on it.
 **Pass:** benchmark built and confirmed by the owner; today's numbers written down as the baseline.
 
 ### B1. People, reliably (2-3 weeks)
-Find people from any camera height, lying ones included; body points that hold on the floor (a lying
-person's crop turned upright before reading); one box per person (duplicates merged by overlap).
-Models retrained on the GPU where needed, licence-clean for the product.
+Our own person finder and body-point networks, designed and trained by us on the GPU: people from any
+camera height, lying ones included; body points that hold on the floor; one box per person. First a
+small training run to measure GPU hours and check the training code, before any long run.
 **Pass:** on the benchmark, people lying found in at least 85% of frames and standing in at least 95%;
 body points available for at least 80% of on-ground frames; at most one box per person.
 
 ### B2. The place (1-2 weeks)
-The floor known on day one (depth plus the floor fit, with a one-picture setup a person confirms when
-needed); zones (bed, sofa, mat, road, stairs, equipment); things that are not people (mirrors, screens,
+Our own scene-labelling network and floor geometry: the floor known on day one (with a one-picture
+setup a person confirms when needed); zones (bed, sofa, mat, road, stairs, equipment); things that are not people (mirrors, screens,
 posters, billboards).
 **Pass:** every benchmark camera has a floor and its zones; no alert caused by a reflection or a picture.
 
