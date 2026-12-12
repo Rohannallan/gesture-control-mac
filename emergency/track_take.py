@@ -30,7 +30,7 @@ from pathlib import Path
 
 import cv2
 
-from emergency.people import BODY, CROWD, FINDER, KEYPOINTS, Detection, PeopleFinder
+from emergency.people import KEYPOINTS, Detection, PeopleFinder
 from emergency.reid import MODEL as LOOKS_MODEL, Looks
 from emergency.tracker import Tracker
 from gesture_control.config import PEOPLE_CROWD_PLACES, PEOPLE_CROWD_POINTS_EVERY_S
@@ -111,8 +111,8 @@ def track_camera(folder, camera, finder, looks=None, *, review=True, progress=pr
     other_s, read = 0.0, 0
     writer = None
     out = (folder / f"tracks-{camera['label']}.jsonl").open("w", encoding="utf-8")
-    out.write(json.dumps({"format": FORMAT, "camera": camera["label"], "finder": CROWD if finder.crowd else FINDER,
-                          "crowd": finder.crowd, "body": BODY,
+    out.write(json.dumps({"format": FORMAT, "camera": camera["label"], "finder": finder.finder_model,
+                          "crowd": finder.crowd, "body": finder.body_model,
                           "looks": LOOKS_MODEL.name if looks else None, "keypoints": list(KEYPOINTS),
                           "every": every}) + "\n")
     kept = _kept(video, times, every)

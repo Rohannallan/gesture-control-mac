@@ -15,6 +15,14 @@ and the boxes are decoded and thinned here, as the model would. The body model s
 on CoreML a seen point sometimes lands hundreds of pixels away.
 Real-world plan P1/P2; the first choice: docs/experiments/2026-12-09-perception-bench.md.
 
+A room (PEOPLE_ROOM_FINDER "rtmo") is read instead by RTMO-s (MMPose, Apache-2.0) with its COCO-only
+weights (put into the published network by experiments/rtmo_coco.py): every person's box and 17 points
+in one look at the whole picture at 640x640, BGR 0 to 255 padded with 114. On URFD's colour pictures it
+catches as many falls as the finder above with RTMPose (13 of 30, 8 of 70 clips read lying while not
+lying) in 36 ms a frame against 80, and neither its data nor its code is research-only; it finds fewer
+people lying by box alone (44% against 55%) and loses distant people, so crowd cameras keep their own
+finder (docs/experiments/2026-12-10-mot17-tracker.md, 12 December 2026).
+
 A crowd camera (`PeopleFinder(crowd=True)`, a place in PEOPLE_CROWD_PLACES) uses instead ByteTrack's
 YOLOX-x trained on CrowdHuman and MOT20 (MIT code; weights from non-commercial data, risk accepted by
 the owner), on the whole picture at PEOPLE_CROWD_SIZE: it boxes people half hidden behind others,
@@ -42,7 +50,7 @@ from rtmlib import YOLOX, RTMPose
 
 from gesture_control.config import (PEOPLE_CROWD_GROUND_EVERY, PEOPLE_CROWD_SIZE, PEOPLE_GROUND_SAME_IOU,
                                     PEOPLE_KEYPOINT_SCORE, PEOPLE_MERGE_INSIDE, PEOPLE_MERGE_IOU, PEOPLE_MIN_SCORE,
-                                    PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
+                                    PEOPLE_ROOM_FINDER, PEOPLE_SAME_BODY, PEOPLE_SAME_POINTS, PEOPLE_TILE)
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
 FINDER = "yolox_m_8xb8-300e_humanart-c2c7a14a.onnx"
@@ -55,6 +63,9 @@ _CROWD_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 _CROWD_SPREAD = np.array([0.229, 0.224, 0.225], np.float32)
 _CROWD_NMS_IOU = 0.7
 GROUND = "ground/people-m-2026-12-10.onnx"
+ROOM_RTMO = "rtmo/rtmo-s_coco-640x640-8db55a59_20231211.onnx"  # experiments/rtmo_coco.py
+ROOM_RTMO_SIZE = 640
+_RTMO_NMS_IOU = 0.45  # rtmlib's default for RTMO
 _GROUND_MIN = 0.1  # the ground finder's boxes under this are not used (as measured: experiments/crowd_finder.py)
 BODY = "rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.onnx"
 BODY_SIZE = (192, 256)
@@ -133,6 +144,15 @@ def with_ground(crowd, ground):
 class PeopleFinder:
     def __init__(self, models=MODELS, crowd=False):
         self.crowd = crowd
+        self.rtmo = not crowd and PEOPLE_ROOM_FINDER == "rtmo"
+        self.finder_model, self.body_model = (CROWD, BODY) if crowd else (ROOM_RTMO, ROOM_RTMO) if self.rtmo else (FINDER, BODY)
+        if self.rtmo:
+            path = Path(models) / ROOM_RTMO
+            if not path.exists():
+                raise FileNotFoundError(f"{path}: run .venv-train/bin/python -I experiments/rtmo_coco.py")
+            rtmo = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])  # CPU: 36 ms, CoreML 39
+            self._rtmo = lambda picture: rtmo.run(None, {"input": picture})
+            return
         if crowd:
             crowd_session = onnxruntime.InferenceSession(str(crowd_model(models)),
                                                          providers=["CoreMLExecutionProvider", "CPUExecutionProvider"])
@@ -205,12 +225,33 @@ class PeopleFinder:
                 result.append((box, float(scores[i])))
         return result
 
+    def _room_people(self, frame):
+        """[(box, score, points 17x2, point scores 17)] from RTMO, one look at the whole picture."""
+        height, width = frame.shape[:2]
+        scale = min(ROOM_RTMO_SIZE / height, ROOM_RTMO_SIZE / width)
+        padded = np.full((ROOM_RTMO_SIZE, ROOM_RTMO_SIZE, 3), 114, np.uint8)
+        padded[:int(height * scale), :int(width * scale)] = cv2.resize(frame, (int(width * scale), int(height * scale)))
+        dets, points = self._rtmo(np.ascontiguousarray(padded.transpose(2, 0, 1)[None], np.float32))
+        corners, scores = dets[0, :, :4] / scale, dets[0, :, 4]
+        keep = np.nonzero(scores > _NMS_SCORE)[0]
+        chosen = cv2.dnn.NMSBoxes([[x1, y1, x2 - x1, y2 - y1] for x1, y1, x2, y2 in corners[keep].tolist()],
+                                  scores[keep].tolist(), _NMS_SCORE, _RTMO_NMS_IOU)
+        found = []
+        for i in keep[np.array(chosen, int).reshape(-1)]:
+            x1, y1, x2, y2 = corners[i]
+            box = (max(0.0, float(x1)), max(0.0, float(y1)), min(float(width), float(x2)), min(float(height), float(y2)))
+            if box[2] > box[0] and box[3] > box[1]:
+                found.append((box, float(scores[i]), points[0, i, :, :2].astype(float) / scale, points[0, i, :, 2].astype(float)))
+        return found
+
     def boxes(self, frame):
         """[(box, score)] for every person the finder reports, any score: the whole picture and four
         overlapping parts, a person seen in several looks kept once with their best score. A crowd
-        finder looks once at the whole picture."""
+        finder, and RTMO in a room, look once at the whole picture."""
         if self.crowd:
             return self._crowd_boxes(frame)
+        if self.rtmo:
+            return [(box, score) for box, score, _, _ in self._room_people(frame)]
         height, width = frame.shape[:2]
         found = self._look(frame)
         part_h, part_w = int(height * PEOPLE_TILE), int(width * PEOPLE_TILE)
@@ -237,6 +278,9 @@ class PeopleFinder:
 
     def find(self, frame):
         """Every person in `frame` (BGR), as Detections."""
+        if self.rtmo:
+            return one_each([Detection(box, score, points, point_scores) if score >= PEOPLE_MIN_SCORE
+                             else Detection(box, score) for box, score, points, point_scores in self._room_people(frame)])
         found = self.boxes(frame)
         read = [box for box, score in found if score >= PEOPLE_MIN_SCORE]
         points, scores = self._body(frame, bboxes=read) if read else (np.zeros((0, 17, 2)), np.zeros((0, 17)))
