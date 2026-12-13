@@ -1,4 +1,4 @@
-"""Bind person boxes to annotated frames inside one-shot benchmark windows."""
+"""Bind annotations to source frames inside one-shot benchmark windows."""
 
 import math
 import re
@@ -26,10 +26,10 @@ def frame_key(frame):
     return frame["clip"], frame["camera"], base, frame["pts"]
 
 
-def validate_frames(windows, labels):
+def validate_samples(windows, labels, expected_format):
     validate(windows)
     clips = {c["id"]: c for c in windows["clips"]}
-    require(isinstance(labels, dict) and labels.get("format") == "people-v1", "expected people-v1")
+    require(isinstance(labels, dict) and labels.get("format") == expected_format, f"expected {expected_format}")
     require(identifier(labels.get("annotation_version")), "missing annotation version")
     canvas = labels.get("canvas")
     require(isinstance(canvas, list) and len(canvas) == 2 and
@@ -54,6 +54,13 @@ def validate_frames(windows, labels):
         require(frame.get("review") in ("draft", "confirmed"), "missing frame review")
         if "draft" in (frame["review"], clip["review"]):
             drafts.append({"clip": name, "index": index})
+    return clips, drafts
+
+
+def validate_frames(windows, labels):
+    clips, drafts = validate_samples(windows, labels, "people-v1")
+    canvas = labels["canvas"]
+    for frame in labels["frames"]:
         require(isinstance(frame.get("ignore"), list), "missing ignore list")
         for box in frame["ignore"]:
             check_box(box, canvas)

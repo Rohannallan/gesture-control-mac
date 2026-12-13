@@ -1,5 +1,7 @@
 """Offline evaluation conventions. No live decision thresholds."""
 
+from typing import NamedTuple
+
 # Provisional box overlap rule checked on incident-gym-floor and
 # incident-collapse-helpers in docs/medical_layer/results/03-box-scores.md.
 BOX_IOU = 0.50
@@ -85,14 +87,21 @@ TAG_CONTRAST = 55               # min intensity range of sampled cells
 TAG_STEP = 0.5                  # threshold between dark and light cells
 TARGET_PRINT_ERROR_MM = 1.0     # verify both axes after printing
 
+
+class SurfaceLimits(NamedTuple):
+    seed: float
+    edge: int
+    chroma: int
+    shade: int
+
+
 # Bottom-connected appearance proposals at 320 x 180. Provisional on MOT17-02,
 # MOT17-10 and the two gym drafts. See results/13-guided.md.
+SURFACE_DEFAULT = SurfaceLimits(seed=0.78, edge=18, chroma=15, shade=24)
+# Offline comparison only. Better on the original gym, failed in rain (results/14-surface.md).
+SURFACE_TRIAL = SurfaceLimits(seed=0.70, edge=15, chroma=4, shade=32)
 SURFACE_START = 0.35
-SURFACE_SEED = 0.78
 SURFACE_STEP = 5
-SURFACE_EDGE = 18
-SURFACE_CHROMA = 15
-SURFACE_SHADE = 24
 SURFACE_AREA = 0.025
 SURFACE_MAX_AREA = 0.60
 SURFACE_SIDE = 0.20             # withhold isolated side strips on letterboxed footage

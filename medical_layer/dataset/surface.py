@@ -10,7 +10,7 @@ from .scene_change import check_image
 SIZE = (320, 180)
 
 
-def proposal(image, exclude=None):
+def proposal(image, exclude=None, *, limits=config.SURFACE_DEFAULT):
     """Find a smooth, similar-colour region connected to the lower part of the image."""
     check_image(image)
     h, w = image.shape[:2]
@@ -19,19 +19,19 @@ def proposal(image, exclude=None):
     lab = cv2.cvtColor(cv2.GaussianBlur(small, (5, 5), 0), cv2.COLOR_BGR2LAB)
     kernel = np.ones((config.SURFACE_STEP,)*2, np.uint8)
     contrast = cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, kernel)
-    allowed = (contrast.max(axis=2) <= config.SURFACE_EDGE).astype(np.uint8)
+    allowed = (contrast.max(axis=2) <= limits.edge).astype(np.uint8)
     allowed[:int(height*config.SURFACE_START)] = 0
     if exclude is not None:
         require(exclude.shape == (h, w) and exclude.dtype == np.uint8, "wrong exclusion mask")
         blocked = cv2.resize((exclude != 0).astype(np.float32), SIZE, interpolation=cv2.INTER_AREA)
         allowed[cv2.dilate(blocked, kernel) > 0] = 0
-    seed = int(height*config.SURFACE_SEED)
+    seed = int(height*limits.seed)
     band = lab[seed:][allowed[seed:] != 0]
     empty = np.zeros((h, w), np.uint8)
     if not len(band):
         return empty
     centre = np.median(band, axis=0)
-    limit = np.array([config.SURFACE_SHADE, config.SURFACE_CHROMA, config.SURFACE_CHROMA])
+    limit = np.array([limits.shade, limits.chroma, limits.chroma])
     similar = cv2.inRange(lab, centre-limit, centre+limit)
     eligible = cv2.morphologyEx(allowed & similar, cv2.MORPH_OPEN, kernel)
     interior = cv2.erode(eligible, kernel)

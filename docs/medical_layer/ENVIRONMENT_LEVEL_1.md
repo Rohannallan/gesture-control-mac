@@ -251,6 +251,9 @@ The [offline guided check](results/13-guided.md) uses one optional
 cannot establish scale. A draft surface comes from the lower, connected, relatively
 smooth part of the image. Changing regions can be excluded. Keep this outline separate
 from the confirmed floor. Absence of a proposal means unknown.
+The [cross-place comparison](results/14-surface.md) retained the original settings.
+A second offline trial recovered more marked gym floor and lost the rainy street
+patch. Always report results per place and split, including views with no proposal.
 
 For a physical trial, print the sheet at actual size on A4. Measure the horizontal
 160 mm and vertical 180 mm lines between the centres of their end ticks. A difference

@@ -5,6 +5,7 @@ from xml.etree import ElementTree
 import cv2
 import numpy as np
 
+from medical_layer import config
 from medical_layer.dataset.floor import FloorPlan
 from medical_layer.dataset.guided import confirm, distance, observe
 from medical_layer.dataset.site import GRID, VERSION
@@ -111,6 +112,15 @@ class Surface(unittest.TestCase):
         self.assertFalse(m[:195].any())
         with self.assertRaises(ValueError):
             proposal(a, blocked[::2])
+
+    def test_shaded_floor_and_different_colour(self):
+        image = np.full((180, 320, 3), 20, np.uint8)
+        image[88:] = 120
+        image[88:, :, :] -= np.linspace(0, 48, 320, dtype=np.uint8)[None, :, None]
+        image[112:161, 120:200] = [112, 96, 90]
+        mask = proposal(image, limits=config.SURFACE_TRIAL)
+        self.assertTrue(mask[130, 30] and mask[130, 290])
+        self.assertFalse(mask[112:161, 120:200].any())
 
     def test_no_hole_filling(self):
         mask = np.full((180, 320), 255, np.uint8)
