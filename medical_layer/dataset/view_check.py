@@ -10,12 +10,18 @@ from .scene_change import check_image
 
 def corresponding_points(left, right):
     """Mutual distinctive features in reference coordinates. No identity inference."""
-    detector = cv2.SIFT_create(contrastThreshold=config.PAIR_CONTRAST)
-    for image in (left, right):
-        check_image(image)
-        require(image.shape[:2] == (720, 1280), "expected a 1280 by 720 view")
-    a, x = detector.detectAndCompute(left, None)
-    b, y = detector.detectAndCompute(right, None)
+    return match_features(features(left), features(right))
+
+
+def features(image):
+    check_image(image)
+    require(image.shape[:2] == (720, 1280), "expected a 1280 by 720 view")
+    return cv2.SIFT_create(contrastThreshold=config.PAIR_CONTRAST).detectAndCompute(image, None)
+
+
+def match_features(left, right):
+    a, x = left
+    b, y = right
     if min(len(a), len(b)) < 2:
         return np.empty((0, 2, 2), np.float32)
 
@@ -40,11 +46,8 @@ def fit_plane(points):
     return matrix
 
 
-def assess_plane(matrix, points):
-    """Symmetric error and spatial coverage. A match is a candidate for review only."""
-    result = dict(state="unverified", matches=len(points), supporting=0, areas=None)
-    if matrix is None or not len(points):
-        return result
+def supported_points(matrix, points):
+    """Require agreement in both directions at the reference resolution."""
     left, right = points[:, 0], points[:, 1]
 
     def error(x, y, transform):
@@ -52,11 +55,24 @@ def assess_plane(matrix, points):
         return np.linalg.norm(predicted-y, axis=1)
 
     residual = np.maximum(error(left, right, matrix), error(right, left, np.linalg.inv(matrix)))
-    support = residual <= config.PAIR_ERROR_PX
-    result["supporting"] = int(support.sum())
-    if result["supporting"] < config.PAIR_SUPPORT:
+    return points[residual <= config.PAIR_ERROR_PX]
+
+
+def relative_area(points):
+    hull = cv2.convexHull(np.ascontiguousarray(points, dtype=np.float32))
+    return cv2.contourArea(hull) / (1280*720)
+
+
+def assess_plane(matrix, points):
+    """Symmetric error and spatial coverage. A match is a candidate for review only."""
+    result = dict(state="unverified", matches=len(points), supporting=0, areas=None)
+    if matrix is None or not len(points):
         return result
-    areas = [cv2.contourArea(cv2.convexHull(p[support])) / (1280*720) for p in (left, right)]
+    support = supported_points(matrix, points)
+    result["supporting"] = len(support)
+    if len(support) < config.PAIR_SUPPORT:
+        return result
+    areas = [relative_area(support[:, i]) for i in (0, 1)]
     result["areas"] = areas
     if min(areas) >= config.PAIR_AREA:
         result["state"] = "candidate"

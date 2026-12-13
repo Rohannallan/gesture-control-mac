@@ -55,6 +55,11 @@ alongside total site load. Match clocks across devices before comparing times. V
 geometry and associations before linking people or combining incident evidence across views.
 See the [first two-camera check](results/09-multicamera.md).
 
+**Installation (owner, 13 December 2026).** Try automatic setup first. Only request a short
+guided check when needed. A missing floor measurement in one view should leave the other
+cameras running. See [installation behaviour](ENVIRONMENT_LEVEL_1.md#installation-and-camera-changes)
+and the [first installation tests](results/12-setup.md).
+
 ## How we work: the milestone loop
 
 Every milestone goes through the same five steps. Nothing is built on a milestone that has not passed.

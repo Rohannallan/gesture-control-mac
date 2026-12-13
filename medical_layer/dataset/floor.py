@@ -85,6 +85,16 @@ class FloorPlan:
                             grid=[cols, rows], cell_m=step, version=VERSION)
         centres = (np.indices((rows, cols))[::-1].reshape(2, -1).T + 0.5)*step
         self.history = SiteHistory(replay["streams"])
+        self.membership = {}
+        membership = plan.get("membership", {})
+        require(set(membership) <= set(replay["streams"]), "unknown installation camera")
+        for camera in replay["streams"]:
+            # A reinstalled or replaced camera receives a fresh key.
+            joined, removed = membership.get(camera, (0, None))
+            require(type(joined) is int and joined >= 0 and
+                    (removed is None or (type(removed) is int and removed > joined)),
+                    "invalid camera membership")
+            self.membership[camera] = (joined, removed)
         self.views = {}
         self.count = len(centres)
         for view in plan["views"]:
@@ -95,8 +105,15 @@ class FloorPlan:
                     and type(start) is int and start >= 0 and key not in self.views,
                     "invalid or duplicate reference")
             require(view["size"] == replay["sizes"][camera], "wrong image size")
+            joined, removed = self.membership[camera]
+            since = view.get("valid_from_ns", start)
+            until = view.get("valid_until_ns")
+            require(type(since) is int and joined <= start <= since and
+                    (removed is None or since < removed) and
+                    (until is None or (type(until) is int and since < until)),
+                    "invalid calibration interval")
             lookup, errors = tile_lookup(view, view["size"], centres)
-            self.views[key] = (lookup, view.get("complete") is True, errors)
+            self.views[key] = (lookup, view.get("complete") is True, errors, since, until)
 
     def snapshot(self, time_ns):
         rows = self.history.snapshot(time_ns)["cameras"]
@@ -105,6 +122,9 @@ class FloorPlan:
         sources = {}
         complete = True
         for name, row in rows.items():
+            joined, removed = self.membership[name]
+            if time_ns < joined or (removed is not None and time_ns >= removed):
+                continue
             source = {k: row.get(k) for k in ("time_ns", "frame", "epoch", "baseline_ns")}
             sources[name] = source
             view = self.views.get((name, row.get("epoch"), row.get("baseline_ns")))
@@ -113,7 +133,11 @@ class FloorPlan:
                     "shifted" if row["state"] == "aligned" else "unverified")
                 complete = False
                 continue
-            lookup, full, errors = view
+            lookup, full, errors, since, until = view
+            if row["time_ns"] < since or (until is not None and time_ns >= until):
+                source["status"] = "unverified"
+                complete = False
+                continue
             complete &= full
             tiles = row["tiles"]
             excluded = set(tiles["recheck"]) | set(tiles["uncovered"]) | set(tiles["returning"])
@@ -125,7 +149,7 @@ class FloorPlan:
                           tiles=lookup[mask].tolist(),
                           footprint=np.flatnonzero(mask).tolist(), stable=np.flatnonzero(ready).tolist())
         # A missing camera or incomplete survey cannot establish an installation blind spot.
-        labels = np.where(potential == 0, "blind" if complete else "unknown",
+        labels = np.where(potential == 0, "blind" if complete and sources else "unknown",
                           np.where(stable == 0, "recheck", np.where(stable == 1, "single", "overlap")))
         return dict(self.context, grid=list(self.context["grid"]), time_ns=time_ns, sources=sources,
                     states=labels.tolist(), potential=potential.tolist(), stable=stable.tolist())

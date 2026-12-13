@@ -207,3 +207,39 @@ Stable appearance cannot prove floor visibility, a clear path or incident covera
 A missing view cannot establish a blind spot. Calibrate again for a replacement
 reference, including the current five-second lab refresh. Continuous deployment will
 need independent validation of fixed floor landmarks across routine refreshes.
+
+## Installation and camera changes
+
+**Owner decision, 13 December 2026.** The system tries automatic setup first. A customer
+should only need a short guided check when automatic checks cannot settle a question.
+
+1. **Find a suitable view.** Associate each feed with its installation ID. Wait through
+   movement, reconnects and obstructions. Select a quiet interval independently per camera.
+   Prefer simultaneous observations when available. A busy camera cannot block its neighbours.
+2. **Check what is already known.** Reuse a confirmed survey only for the same installation,
+   source, resolution and valid reference. At a routine refresh, check the original floor
+   landmarks and the wider view. Never treat two similar pictures as a measurement of scale.
+3. **Ask only for the missing fact.** For a new room with unknown scale, the proposed
+   check asks the installer to identify the shared area and, if needed, show a known-size reference
+   lying flat there in both views. The system should find and check points itself. The seven
+   points used by the lab are internal tests. Customers should not have to label them.
+   A common reference only supports its verified patch. Separate spaces need their own
+   spatial evidence. If the check fails, keep the per-camera observations and mark distances
+   unknown. Avoid repeatedly prompting when a view is busy or offline.
+4. **Preserve earlier evidence.** Give a newly added device its own key and join time.
+   A disconnected device stays on the installation list. Removal has an explicit effective
+   time. A replacement gets a new key. Revoke an unreliable placement independently and
+   never backdate a later confirmation. Treat movement of a laptop lid as a possible view
+   change even if its device ID remains unchanged.
+
+The [first offline prototype](results/12-setup.md) selects setup frames, checks candidate
+points inside a supplied boundary, tests renewal of an existing survey, and reports the
+next action. Automatic floor segmentation, measuring an unknown room from a reference,
+cross-computer clock alignment, live discovery and the guided customer interface are open.
+The prototype does not infer object identity, incident cause or alert status.
+
+The plan can contain membership intervals in nanoseconds from the recording origin, keyed
+by camera. Each pair contains an inclusive join time and an exclusive removal time, or null
+for an active camera. A view can carry valid_from_ns and valid_until_ns. A fresh observation
+must follow confirmation. The [controlled plan](../../runs/medical_layer/phase0/setup/install.json)
+and [timed replay](../../runs/medical_layer/phase0/setup/replay.json) illustrate this.

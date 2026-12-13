@@ -62,3 +62,18 @@ LIGHT_RESIDUAL = 6              # max deviation per BGR channel from a uniform s
 LIGHT_TEXTURE = 12.0            # minimum grayscale standard deviation in both patches
 # Lower contrast structural change on MOT17. Keep the coherent area test.
 FAINT_CHANNEL = 10
+
+# Offline setup shortlist on the paired living-room replay. See results/12-setup.md.
+SETUP_WINDOW_NS = 1_000_000_000
+SETUP_MIN_STABLE = 0.50          # fraction of unchanged tiles across the entire window
+# Compare well-spread matches to the ORIGINAL setup, never to the previous frame.
+SETUP_SUPPORT = 20
+SETUP_FIXED_FRACTION = 0.70
+# Sparse fixed floor patch verification at the original resolution, MOT17
+# and controlled camera renewals. No metric scale is inferred from these values.
+SETUP_RADIUS = 10
+SETUP_SEARCH = 8
+SETUP_MIN_CORRELATION = 0.90
+SETUP_PEAK_MARGIN = 0.08
+SETUP_PATCH_SHIFT = 1.5
+SETUP_TEXTURE = 12.0          # minimum patch contrast, see real pavement failures
