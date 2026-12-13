@@ -25,10 +25,25 @@ MAX_REALIGN_PX = 4.0            # in the 320 x 180 reference image
 ALIGNMENT_SUPPORT = 0.75       # fraction of the 48 tiles agreeing after translation
 MAX_TILE_DIFFERENCE = 0.20     # fraction changed per tile for global alignment support
 # Sparse alignment fallback after low phase response on the paired home recording.
-ANCHORS = 120
-ANCHOR_QUALITY = 0.01
-ANCHOR_SPACING = 8
+ANCHORS = 300
+ANCHOR_QUALITY = 0.002
+ANCHOR_SPACING = 5
 ANCHOR_ERROR = 12.0
 ANCHOR_TOLERANCE = 0.55
 ANCHOR_COUNT = 20
 ANCHOR_QUADRANTS = 3
+
+# See results/10-reliability.md. Paired living-room take and injected shifts,
+# rotations and zooms. Confirm geometry even when phase reports no translation.
+VERIFY_VIEW_FRACTION = 0.02
+FLOW_WINDOW = 11
+ANCHOR_TRIM = 2
+ANCHOR_SPAN = 0.35            # fraction of each axis covered by stationary points
+
+# Offline overlap screening on 1280x720 image pairs from 09 Dec and warped MOT17.
+# See results/10-reliability.md. Never use this screen to project map labels.
+PAIR_CONTRAST = 0.015
+PAIR_RATIO = 0.80
+PAIR_ERROR_PX = 4.0
+PAIR_SUPPORT = 8
+PAIR_AREA = 0.03                # minimum convex hull fraction in BOTH images

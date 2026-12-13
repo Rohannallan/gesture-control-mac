@@ -11,7 +11,7 @@ from .. import config
 from .labels import identifier, require
 from .scene_change import check_image
 
-VERSION = "site-appearance-05"
+VERSION = "site-appearance-06"
 GRID = (6, 8)
 CORE = np.ones((config.CHANGE_CORE_PX, config.CHANGE_CORE_PX), np.uint8)
 
@@ -52,14 +52,14 @@ def local_changes(reference, current, offset, border):
                 fractions=frac.round(6).ravel().tolist())
 
 
-def stationary_support(reference, current):
+def stationary_support(reference, current, corners):
     """Check the fixed-view hypothesis across spatially distributed features."""
-    src, dst = reference.astype(np.uint8), current.astype(np.uint8)
-    corners = cv2.goodFeaturesToTrack(src, config.ANCHORS, config.ANCHOR_QUALITY,
-                                      config.ANCHOR_SPACING)
+    src, dst = reference, current.astype(np.uint8)
     if corners is None or len(corners) < config.ANCHOR_COUNT:
         return None
-    points, status, error = cv2.calcOpticalFlowPyrLK(src, dst, corners, None, maxLevel=2)
+    # A local search reduces influence from motion elsewhere in the image.
+    points, status, error = cv2.calcOpticalFlowPyrLK(
+        src, dst, corners, None, winSize=(config.FLOW_WINDOW,)*2, maxLevel=0)
     valid = (status.ravel() == 1) & (error.ravel() < config.ANCHOR_ERROR)
     if int(valid.sum()) < config.ANCHOR_COUNT:
         return None
@@ -68,10 +68,16 @@ def stationary_support(reference, current):
     # is allowed. A translation still needs both phase and independent pixel support.
     matches = valid & (np.linalg.norm(flow, axis=1) <= config.ANCHOR_TOLERANCE)
     count = int(matches.sum())
+    if count < config.ANCHOR_COUNT:
+        return None
     xy = corners[matches, 0]
     quadrants = (xy[:, 0] >= src.shape[1]/2).astype(int) + 2*(xy[:, 1] >= src.shape[0]/2)
-    if (count < config.ANCHOR_COUNT
-            or len(np.unique(quadrants)) < config.ANCHOR_QUADRANTS):
+    # Ignore isolated corner matches at either extreme of each axis.
+    ordered = np.sort(xy, axis=0)
+    trim = config.ANCHOR_TRIM
+    span = ordered[-1-trim] - ordered[trim]
+    if (len(np.unique(quadrants)) < config.ANCHOR_QUADRANTS
+            or np.any(span < np.array(src.shape[::-1])*config.ANCHOR_SPAN)):
         return None
     return count
 
@@ -106,7 +112,11 @@ class CameraMap:
         def restart(reason):
             self.anchor, self.start, self.shape = now, time_ns, image.shape
             self.color = color
+            self.gray = now.astype(np.uint8)
+            self.corners = cv2.goodFeaturesToTrack(
+                self.gray, config.ANCHORS, config.ANCHOR_QUALITY, config.ANCHOR_SPACING)
             self.agreement = 0
+            self.runs = {}
             self.epoch += 1
             return dict(row, epoch=self.epoch, baseline_ns=time_ns, state="checking", reason=reason)
 
@@ -123,18 +133,20 @@ class CameraMap:
         shift = math.hypot(dx, dy)
         row["metrics"] = dict(dx=dx, dy=dy, response=response)
         offset, frac, border = alignment(self.anchor, now)
-        if response < config.MIN_ALIGNMENT or shift >= config.MAX_SHIFT:
-            if (frac <= config.MAX_TILE_DIFFERENCE).mean() >= config.ALIGNMENT_SUPPORT:
-                count = stationary_support(self.anchor, now)
-                if count is not None:
-                    row["metrics"]["anchors"] = count
-                    shift = 0
-            if response < config.MIN_ALIGNMENT and "anchors" not in row["metrics"]:
+        before = float(frac.mean())
+        # A zoom or rotation may have near-zero average displacement. Check
+        # stationary landmarks even for a convincing phase peak in this case.
+        if (response < config.MIN_ALIGNMENT or shift >= config.MAX_SHIFT
+                or before >= config.VERIFY_VIEW_FRACTION):
+            count = stationary_support(self.gray, now, self.corners)
+            if count is not None:
+                row["metrics"]["anchors"] = count
+                shift = 0
+            elif response < config.MIN_ALIGNMENT or shift < config.MAX_SHIFT:
                 return restart("unreliable_alignment")
         if shift > config.MAX_REALIGN_PX:
             return restart("new_view")
 
-        before = float(frac.mean())
         translated = shift >= config.MAX_SHIFT
         if translated:
             offset, frac, border = alignment(self.anchor, now, dx, dy)
@@ -144,6 +156,13 @@ class CameraMap:
             return restart("exposure")
         if translated and (support < config.ALIGNMENT_SUPPORT or frac.mean() >= before):
             return restart("translation_rejected")
+        if translated:
+            # A shift which merely reduces the error could also be a rotation or zoom.
+            corrected = registered(now, dx, dy).clip(0, 255)
+            support_count = stationary_support(self.gray, corrected, self.corners)
+            if support_count is None:
+                return restart("translation_unverified")
+            row["metrics"]["aligned_anchors"] = support_count
         if frac.mean() >= config.VIEW_CHANGED:
             return restart("widespread_change")
 
@@ -152,8 +171,36 @@ class CameraMap:
         if self.agreement < config.MATCH_FRAMES:
             return dict(row, state="checking", reason="settling")
         aligned = registered(color, dx, dy) if translated else color
-        return dict(row, state="aligned" if translated else "observing",
-                    tiles=local_changes(self.color, aligned, offset, border))
+        tiles = local_changes(self.color, aligned, offset, border)
+        self._history(tiles)
+        return dict(row, state="aligned" if translated else "observing", tiles=tiles)
+
+    def _history(self, tiles):
+        """Count consecutive differences (+) and subsequent baseline matches (-).
+
+        Report differences immediately. A return is only a visual observation.
+        Never bridge an exposed border or a new baseline.
+        """
+        unavailable = set(tiles["uncovered"])
+        changed = set(tiles["recheck"]) - unavailable
+        returned, repeated, pending = [], [], []
+        for index in sorted(self.runs.keys() | changed):
+            if index in unavailable:
+                self.runs.pop(index)
+                continue
+            previous = self.runs.get(index, 0)
+            if index in changed:
+                self.runs[index] = max(previous, 0) + 1
+                if self.runs[index] >= config.MATCH_FRAMES:
+                    repeated.append(index)
+            else:
+                self.runs[index] = min(previous, 0) - 1
+                if -self.runs[index] >= config.MATCH_FRAMES:
+                    returned.append(index)
+                    del self.runs[index]
+                else:
+                    pending.append(index)
+        tiles.update(repeated=repeated, returning=pending, returned=returned)
 
 
 class SiteHistory:

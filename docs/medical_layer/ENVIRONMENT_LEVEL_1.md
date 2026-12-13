@@ -165,3 +165,15 @@ of a mat or chair moving, a trolley hidden and revealed, a crowd crossing a stre
 change and a quiet scene with lighting variation. An unchanged object behind a passer-by is the
 control for a real move. Use the same test with an object removed. Discuss category boundaries,
 misses and costs with the owner before expanding. No clock rates or accuracy thresholds are set yet.
+
+## Evidence from the second paired replay
+
+The [reliability check](results/10-reliability.md) separates three observations. A region
+can differ from its reference now, differ repeatedly, or return to a similar appearance.
+An exposed edge starts without history. A return makes no claim about what happened while
+the view was covered. A persistent reflection can still mimic a moved object.
+
+A proposed relationship between camera views needs its own checks over time. Retire it
+when either view changes or supporting landmarks disappear. Keep independent maps available
+where possible. Confirm common floor landmarks before using shared coordinates. The current
+offline comparison only tests a possible visual match and cannot transfer any labels.
