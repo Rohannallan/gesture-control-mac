@@ -111,7 +111,9 @@ def replay(folder, hz=15, seconds=None):
     elapsed = time.perf_counter()-started
     require(any(streams.values()), "no decodable camera streams")
     history = SiteHistory(streams)
-    return dict(version=VERSION, clock="shared_recorder_monotonic", duration_ns=end, hz=hz,
+    return dict(version=VERSION, take=folder.resolve().name,
+                sizes={c["label"]: c.get("size") for c in cameras},
+                clock="shared_recorder_monotonic", duration_ns=end, hz=hz,
                 grid=GRID, errors=errors, elapsed_s=elapsed, streams=streams,
                 final=history.snapshot(end))
 

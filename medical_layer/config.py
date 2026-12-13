@@ -47,3 +47,18 @@ PAIR_RATIO = 0.80
 PAIR_ERROR_PX = 4.0
 PAIR_SUPPORT = 8
 PAIR_AREA = 0.03                # minimum convex hull fraction in BOTH images
+
+# Offline controlled floor grid, 6 x 4 m, 640 x 360 views. See results/11-floor.md.
+# The acceptance bounds are provisional and do not establish deployment accuracy.
+FLOOR_CHECKS = 3
+FLOOR_CHECK_SPREAD = 0.05       # check triangle area relative to fitted footprint
+FLOOR_ERROR_M = 0.05
+FLOOR_ERROR_PX = 4.0
+
+# MOT17-controlled local brightness offsets in results/11-floor.md. These
+# describe pixel patterns only and never clear a region awaiting review.
+LIGHT_TILE_SUPPORT = 0.90
+LIGHT_RESIDUAL = 6              # max deviation per BGR channel from a uniform step
+LIGHT_TEXTURE = 12.0            # minimum grayscale standard deviation in both patches
+# Lower contrast structural change on MOT17. Keep the coherent area test.
+FAINT_CHANNEL = 10

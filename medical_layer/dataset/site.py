@@ -11,7 +11,7 @@ from .. import config
 from .labels import identifier, require
 from .scene_change import check_image
 
-VERSION = "site-appearance-06"
+VERSION = "site-appearance-07"
 GRID = (6, 8)
 CORE = np.ones((config.CHANGE_CORE_PX, config.CHANGE_CORE_PX), np.uint8)
 
@@ -40,6 +40,26 @@ def alignment(reference, current, dx=0.0, dy=0.0):
     return offset, tile_values(changed).mean(axis=(1, 3)), tile_values(~valid).any(axis=(1, 3))
 
 
+def uniform_offsets(expected, current, fraction, border):
+    """Measure near-uniform brightness shifts on textured tiles, without assigning cause."""
+    result = []
+    for y, x in np.argwhere((fraction >= config.LIGHT_TILE_SUPPORT) & ~border):
+        height, width = expected.shape[0]//GRID[0], expected.shape[1]//GRID[1]
+        region = np.s_[y*height:(y+1)*height, x*width:(x+1)*width]
+        a, b = expected[region], current[region]
+        if any(cv2.meanStdDev(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY))[1][0, 0]
+               < config.LIGHT_TEXTURE for im in (a, b)):
+            continue
+        step = int(np.median(b.astype(np.int16) - a))
+        if abs(step) <= config.CHANGE_CHANNEL:
+            continue
+        predicted = cv2.add(a, (step, step, step, 0))
+        matched = cv2.inRange(cv2.absdiff(predicted, b), (0,)*3, (config.LIGHT_RESIDUAL,)*3)
+        if cv2.countNonZero(matched) / matched.size >= config.LIGHT_TILE_SUPPORT:
+            result.append(dict(tile=int(y*GRID[1]+x), offset=step))
+    return result
+
+
 def local_changes(reference, current, offset, border):
     # Equal luminance can hide different colours. Saturate predicted global exposure at 8 bits.
     expected = cv2.add(reference, (offset, offset, offset, 0)) if offset else reference
@@ -48,8 +68,17 @@ def local_changes(reference, current, offset, border):
     core = cv2.erode(changed, CORE, borderType=cv2.BORDER_CONSTANT, borderValue=0)
     frac = tile_values(changed).mean(axis=(1, 3)) / 255
     check = (frac >= config.REGION_CHANGED) | border | tile_values(core).any(axis=(1, 3))
-    return dict(recheck=np.flatnonzero(check).tolist(), uncovered=np.flatnonzero(border).tolist(),
-                fractions=frac.round(6).ravel().tolist())
+    # Low-amplitude colour differences often come from chroma compression.
+    luminance = cv2.absdiff(cv2.cvtColor(current, cv2.COLOR_BGR2GRAY),
+                            cv2.cvtColor(expected, cv2.COLOR_BGR2GRAY))
+    faint_mask = cv2.compare(luminance, config.FAINT_CHANNEL, cv2.CMP_GT)
+    faint_core = cv2.erode(faint_mask, CORE, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    extent = tile_values(faint_mask).mean(axis=(1, 3)) / 255
+    faint = (extent >= config.REGION_CHANGED) & tile_values(faint_core).any(axis=(1, 3)) & ~check
+    return dict(faint=np.flatnonzero(faint).tolist(),
+                recheck=np.flatnonzero(check | faint).tolist(), uncovered=np.flatnonzero(border).tolist(),
+                fractions=frac.round(6).ravel().tolist(),
+                uniform_offsets=uniform_offsets(expected, current, frac, border))
 
 
 def stationary_support(reference, current, corners):

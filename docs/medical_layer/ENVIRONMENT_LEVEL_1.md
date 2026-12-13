@@ -177,3 +177,33 @@ A proposed relationship between camera views needs its own checks over time. Ret
 when either view changes or supporting landmarks disappear. Keep independent maps available
 where possible. Confirm common floor landmarks before using shared coordinates. The current
 offline comparison only tests a possible visual match and cannot transfer any labels.
+
+## Shared floor coverage in the offline lab
+
+The [floor experiment](results/11-floor.md) samples a single level surface in metres.
+Give a room one origin and two fixed axes. Register each current view against the same
+axes, including views with little or no overlap. Separate rooms and different heights
+need separate plans. Never infer a person's floor position from their head or torso.
+
+The local example [plan](../../runs/medical_layer/phase0/floor/plan.json) has the source
+take directory name, floor ID, grid width and height in cells, cell size in metres and a
+list of views. Each view specifies camera, source image size, epoch, baseline time and
+review state. Each fit or check row contains floor x and y in metres followed by image
+u and v in pixels on the reference frame. Use at least four well-spread floor landmarks
+for fitting and three independent ones inside their boundary for testing. These counts
+are provisional for the experiment. Check view and floor errors in both directions.
+
+Use only a reviewed convex patch. Its boundary is the convex hull of the fit points.
+Set complete to true only when that boundary really covers the whole camera footprint
+on the floor under study. Use partial coverage for irregular boundaries, steps,
+obstructions or an incomplete survey. Leave unsupported areas unknown. The measured
+grid represents sample centres, so a narrow blind spot between samples can be missed.
+
+The output lists each camera's source frame, time, reference and contributing sample
+indices. Floor indices are row-major from zero. The matching tiles list gives each
+sample's reference-image tile in the same order. Single and overlap count stable
+appearance checks. A changed tile needs review even if its brightness shift is uniform.
+Stable appearance cannot prove floor visibility, a clear path or incident coverage.
+A missing view cannot establish a blind spot. Calibrate again for a replacement
+reference, including the current five-second lab refresh. Continuous deployment will
+need independent validation of fixed floor landmarks across routine refreshes.
