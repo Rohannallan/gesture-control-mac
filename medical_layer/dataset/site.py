@@ -1,0 +1,190 @@
+"""Independent, timestamped change maps. These maps contain no semantic or identity claims."""
+
+from bisect import bisect_right
+from copy import deepcopy
+import math
+
+import cv2
+import numpy as np
+
+from .. import config
+from .labels import identifier, require
+from .scene_change import check_image
+
+VERSION = "site-appearance-05"
+GRID = (6, 8)
+CORE = np.ones((config.CHANGE_CORE_PX, config.CHANGE_CORE_PX), np.uint8)
+
+
+def registered(image, dx, dy):
+    h, w = image.shape[:2]
+    if not (dx or dy):
+        return image
+    transform = np.float32([[1, 0, -dx], [0, 1, -dy]])
+    return cv2.warpAffine(image, transform, (w, h), borderValue=-1000)
+
+
+def tile_values(mask):
+    h, w = mask.shape
+    rows, cols = GRID
+    return mask.reshape(rows, h//rows, cols, w//cols)
+
+
+def alignment(reference, current, dx=0.0, dy=0.0):
+    # Test geometry on luminance. Exclude newly exposed borders from baseline reuse.
+    image = registered(current, dx, dy)
+    valid = image >= 0
+    delta = image - reference
+    offset = int(np.median(delta[valid]))
+    changed = (np.abs(delta - offset) > config.CHANGE_CHANNEL) | ~valid
+    return offset, tile_values(changed).mean(axis=(1, 3)), tile_values(~valid).any(axis=(1, 3))
+
+
+def local_changes(reference, current, offset, border):
+    # Equal luminance can hide different colours. Saturate predicted global exposure at 8 bits.
+    expected = cv2.add(reference, (offset, offset, offset, 0)) if offset else reference
+    delta = cv2.absdiff(current, expected)
+    changed = cv2.bitwise_not(cv2.inRange(delta, (0,)*3, (config.CHANGE_CHANNEL,)*3))
+    core = cv2.erode(changed, CORE, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    frac = tile_values(changed).mean(axis=(1, 3)) / 255
+    check = (frac >= config.REGION_CHANGED) | border | tile_values(core).any(axis=(1, 3))
+    return dict(recheck=np.flatnonzero(check).tolist(), uncovered=np.flatnonzero(border).tolist(),
+                fractions=frac.round(6).ravel().tolist())
+
+
+def stationary_support(reference, current):
+    """Check the fixed-view hypothesis across spatially distributed features."""
+    src, dst = reference.astype(np.uint8), current.astype(np.uint8)
+    corners = cv2.goodFeaturesToTrack(src, config.ANCHORS, config.ANCHOR_QUALITY,
+                                      config.ANCHOR_SPACING)
+    if corners is None or len(corners) < config.ANCHOR_COUNT:
+        return None
+    points, status, error = cv2.calcOpticalFlowPyrLK(src, dst, corners, None, maxLevel=2)
+    valid = (status.ravel() == 1) & (error.ravel() < config.ANCHOR_ERROR)
+    if int(valid.sum()) < config.ANCHOR_COUNT:
+        return None
+    flow = (points - corners).reshape(-1, 2)
+    # Test a fixed-view hypothesis using distributed stationary features. Motion elsewhere
+    # is allowed. A translation still needs both phase and independent pixel support.
+    matches = valid & (np.linalg.norm(flow, axis=1) <= config.ANCHOR_TOLERANCE)
+    count = int(matches.sum())
+    xy = corners[matches, 0]
+    quadrants = (xy[:, 0] >= src.shape[1]/2).astype(int) + 2*(xy[:, 1] >= src.shape[0]/2)
+    if (count < config.ANCHOR_COUNT
+            or len(np.unique(quadrants)) < config.ANCHOR_QUADRANTS):
+        return None
+    return count
+
+
+class CameraMap:
+    """Validate a single view. A replacement appearance baseline never restores old labels."""
+
+    def __init__(self, camera):
+        require(identifier(camera), "missing camera")
+        self.camera = camera
+        self.last = None
+        self.anchor = None
+        self.epoch = 0
+        self.agreement = 0
+
+    def update(self, time_ns, image):
+        require(type(time_ns) is int and time_ns >= 0 and (self.last is None or time_ns > self.last),
+                "stale or unordered timestamp")
+        if image is not None:
+            check_image(image)
+        gap = self.last is not None and time_ns-self.last > config.MAX_GAP_US * 1000
+        self.last = time_ns
+        row = dict(camera=self.camera, time_ns=time_ns, version=VERSION, epoch=self.epoch,
+                   baseline_ns=None, state="unavailable", reason=None, metrics=None, tiles=None)
+        if image is None:
+            self.anchor = None
+            return dict(row, reason="feed_gap")
+
+        color = cv2.resize(image, (320, 180), interpolation=cv2.INTER_AREA)
+        now = cv2.cvtColor(color,cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+        def restart(reason):
+            self.anchor, self.start, self.shape = now, time_ns, image.shape
+            self.color = color
+            self.agreement = 0
+            self.epoch += 1
+            return dict(row, epoch=self.epoch, baseline_ns=time_ns, state="checking", reason=reason)
+
+        if self.anchor is None or gap:
+            return restart("start" if not self.epoch else "reconnect")
+        if self.shape != image.shape:
+            return restart("resolution")
+        if time_ns - self.start >= config.MAX_REFERENCE_US * 1000:
+            return restart("reference_expired")
+
+        (dx, dy), response = cv2.phaseCorrelate(self.anchor, now)
+        if not all(math.isfinite(v) for v in (dx, dy, response)):
+            return restart("unreliable_alignment")
+        shift = math.hypot(dx, dy)
+        row["metrics"] = dict(dx=dx, dy=dy, response=response)
+        offset, frac, border = alignment(self.anchor, now)
+        if response < config.MIN_ALIGNMENT or shift >= config.MAX_SHIFT:
+            if (frac <= config.MAX_TILE_DIFFERENCE).mean() >= config.ALIGNMENT_SUPPORT:
+                count = stationary_support(self.anchor, now)
+                if count is not None:
+                    row["metrics"]["anchors"] = count
+                    shift = 0
+            if response < config.MIN_ALIGNMENT and "anchors" not in row["metrics"]:
+                return restart("unreliable_alignment")
+        if shift > config.MAX_REALIGN_PX:
+            return restart("new_view")
+
+        before = float(frac.mean())
+        translated = shift >= config.MAX_SHIFT
+        if translated:
+            offset, frac, border = alignment(self.anchor, now, dx, dy)
+        support = float((frac <= config.MAX_TILE_DIFFERENCE).mean())
+        row["metrics"].update(brightness=offset, before=before, after=float(frac.mean()), support=support)
+        if abs(offset) > config.MAX_BRIGHTNESS_OFFSET:
+            return restart("exposure")
+        if translated and (support < config.ALIGNMENT_SUPPORT or frac.mean() >= before):
+            return restart("translation_rejected")
+        if frac.mean() >= config.VIEW_CHANGED:
+            return restart("widespread_change")
+
+        self.agreement += 1
+        row["baseline_ns"] = self.start
+        if self.agreement < config.MATCH_FRAMES:
+            return dict(row, state="checking", reason="settling")
+        aligned = registered(color, dx, dy) if translated else color
+        return dict(row, state="aligned" if translated else "observing",
+                    tiles=local_changes(self.color, aligned, offset, border))
+
+
+class SiteHistory:
+    """Read per-camera evidence as of a shared monotonic time, without looking ahead."""
+
+    def __init__(self, streams):
+        require(isinstance(streams, dict) and streams, "missing streams")
+        self._streams = {}
+        for camera, records in streams.items():
+            require(identifier(camera) and isinstance(records, list), "invalid camera stream")
+            times = []
+            last = -1
+            for row in records:
+                require(row["camera"] == camera, "camera mismatch")
+                t = row["time_ns"]
+                tick = row.get("tick_ns", t)
+                require(type(t) is int and last < t and type(tick) is int and tick >= t and
+                        (not times or times[-1] < tick), "unordered stream")
+                last = t
+                times.append(tick)
+            self._streams[camera] = times, deepcopy(records)
+
+    def snapshot(self, time_ns):
+        require(type(time_ns) is int and time_ns >= 0, "invalid incident time")
+        views = {}
+        for camera, (times, rows) in self._streams.items():
+            i = bisect_right(times, time_ns) - 1
+            if i < 0:
+                views[camera] = dict(camera=camera, state="unavailable", reason="no_sample", time_ns=None)
+            elif time_ns-rows[i]["time_ns"] > config.MAX_GAP_US*1000:
+                views[camera] = dict(camera=camera, state="unavailable", reason="stale", time_ns=rows[i]["time_ns"])
+            else:
+                views[camera] = deepcopy(rows[i])
+        return dict(time_ns=time_ns, cameras=views)

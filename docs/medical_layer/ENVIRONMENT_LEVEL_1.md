@@ -87,6 +87,22 @@ In the [first visibility review](results/07-visibility.md), a pedestrian and bag
 region of a cone. The test separates the camera's ability to see the area from whether a person
 could walk through it. There is no path assessment in that footage.
 
+## One site with simultaneous cameras
+
+Keep a separate map per camera. Each view has its own reference image, exposure, coordinates,
+region IDs and update history. At each check, use the latest available frame for that camera.
+A disconnected or shifted camera must re-establish its reference independently. Never project
+its old labels into the new view. A healthy camera in another room cannot fill a gap here.
+
+For an incident, preserve what each camera could show at the requested time, including the
+source timestamp, view version and any missing or stale observations. Later updates must leave
+that snapshot intact. Share a timeline only where the clock relationship is known. The first
+[paired replay](results/09-multicamera.md) uses one recorder's clock.
+
+Later, calibrate overlapping views to the same floor and verify that observations refer to
+the same subject before combining evidence or deduplicating incidents. Retain each source.
+A changed region alone establishes neither involvement nor cause and cannot trigger an alert.
+
 ## Updating the live map
 
 Keep three questions separate. What is visible now? What was last verified here, and when?

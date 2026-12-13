@@ -42,6 +42,19 @@ source and makes the system better.
 - A clip of a few seconds around an incident may go to our cloud for checking, only where the
   customer agrees; otherwise skeletons only.
 
+### Multiple cameras at every site (owner, 13 December 2026)
+
+Design for simultaneous cameras from Phase 0. Start with the MacBook and Kreo webcam.
+The number of cameras is configurable. Some may show the same space from different angles,
+others may cover separate rooms. The system must keep working with the remaining cameras
+when one fails. Report the loss of that view even when other cameras are healthy.
+
+Benchmark all feeds together, including different frame rates, temporary gaps, movement,
+reconnection, and additional devices. Report per-camera delay, missing data and throughput
+alongside total site load. Match clocks across devices before comparing times. Validate
+geometry and associations before linking people or combining incident evidence across views.
+See the [first two-camera check](results/09-multicamera.md).
+
 ## How we work: the milestone loop
 
 Every milestone goes through the same five steps. Nothing is built on a milestone that has not passed.

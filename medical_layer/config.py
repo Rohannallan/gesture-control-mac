@@ -18,3 +18,17 @@ MAX_REFERENCE_US = 5_000_000      # force a fresh review even on a quiet scene
 # A 6 x 14 simulated change on MOT17-04 was missed at 6.25% of the region.
 # A solid 5 x 5 core survives the smoothing step, unlike isolated pixel noise.
 CHANGE_CORE_PX = 5
+
+# Multi-camera offline trial, 09 Dec paired take and injected shifts / gaps.
+# See results/09-multicamera.md. Corrections are diagnostic, not spatial calibration.
+MAX_REALIGN_PX = 4.0            # in the 320 x 180 reference image
+ALIGNMENT_SUPPORT = 0.75       # fraction of the 48 tiles agreeing after translation
+MAX_TILE_DIFFERENCE = 0.20     # fraction changed per tile for global alignment support
+# Sparse alignment fallback after low phase response on the paired home recording.
+ANCHORS = 120
+ANCHOR_QUALITY = 0.01
+ANCHOR_SPACING = 8
+ANCHOR_ERROR = 12.0
+ANCHOR_TOLERANCE = 0.55
+ANCHOR_COUNT = 20
+ANCHOR_QUADRANTS = 3
