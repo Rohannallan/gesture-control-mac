@@ -1,0 +1,151 @@
+# Level 1 · Mapping a changing place
+
+13 December 2026 · Design for owner review · [Build plan](BUILD_PLAN.md#phase-5-the-place-about-3-weeks)
+
+**Agreed direction.** Map visible surroundings as they change, including in a busy hospital,
+street, gym or office. Keep the first version efficient and accurate at category level.
+Individual object identity, parts and physical relationships belong to later levels.
+
+**Proposed first decision.** Use the same category meanings across places. Where a distinction
+matters to the incident report, teach the category directly. A trolley can be distinguished from
+a wheelchair without knowing which trolley it is. Keep the site name, room, corridor, lane and
+rest zones in a separate, human-confirmed location map. A bed can move while the ward name stays
+the same. A mat can move outside a designated exercise area.
+
+## Proposed category library
+
+Each row groups related labels for discussion. Only the first test set below goes into the first
+annotation trial. A category describes what is visible. Whether a passage is blocked or a person
+tripped is a separate question.
+
+| Family | Candidate categories | Distinction to preserve |
+|---|---|---|
+| Surfaces and level changes | Indoor floor, pavement, road, grass, mat, steps, ramp, kerb | A mat has its own visible edge. Leave the surface beneath it unobserved. |
+| Structure and access | Wall, door, window, column, railing, barrier, partition | A door opening can reveal a new area. An opening has no door pixels where the view is clear. |
+| Furniture and support | Chair, bench, sofa, bed, table or desk, cabinet or shelf | A bench stays a bench in a park, gym or corridor. |
+| Care and mobility | Wheelchair, walker, stretcher, trolley, IV stand | A seated person and a wheelchair can be visible together. Label their visible parts separately. |
+| Equipment and loose items | Exercise equipment, other equipment, bag, box, cable | A weight rack is exercise equipment. Individual plates and handles need no separate IDs. |
+| Vehicles and street features | Motor vehicle, motorcycle, bicycle, pole, street light, tree, sign | Road and pavement remain distinct even when vehicles temporarily cover them. |
+| Potential false detections | Mirror, screen, poster or billboard, mannequin | Mark only verified reflective or display surfaces. A real person can stand in front of them. |
+
+**First test set for discussion.** Start with floor, mat, exercise equipment, chair, bed, trolley,
+mirror and screen. Include a separate person mask and an unknown value. Start outdoors with
+pavement, road, kerb and motor vehicle when suitable labels are available. The unreviewed library
+is a list of candidates. Add a class to evaluation only after reviewing examples and common
+confusions with the owner. Keep the [original gym labels](results/06-categories.md) under their
+original names and version.
+
+### How to label a pixel
+
+1. Label the frontmost visible surface. Mark a real person in front of a mirror as a person.
+   Where the reflection is established, mark the mirror. Leave ambiguous regions unknown.
+2. Distinguish an unreviewed training pixel from a reviewed region the camera cannot resolve.
+   Exclude unreviewed pixels from accuracy scores. Measure how often the system abstains on
+   reviewed, recognisable regions and how often it makes claims about unresolved ones.
+3. Record the camera, view version, source time, category version and source of each update.
+   A category can recur in many regions. Level 1 makes no claim that two regions are the same
+   object. Keep boundaries, observed changes and uncertainty available for later analysis.
+
+## Environmental conditions
+
+**Owner decision, 13 December 2026.** Level 1 records changing conditions separately from
+the category underneath. A floor can have a visible patch, scattered items and glare at once.
+When a patch disappears behind people, the floor category can remain in the historical map.
+Current knowledge of that patch expires until the relevant area is visible and checked again.
+
+**Proposed observation rules.** A condition belongs to a region of one camera view over time.
+Keep the supporting frame and time, extent, evidence source and version, last verified time
+and the reason for uncertainty. Multiple conditions can overlap. Each can change independently.
+Connect a condition to an incident only with its source time and location. A condition alone
+never establishes why someone fell or triggers an external alert.
+
+| Condition to investigate | Evidence to label | Common mistake to test |
+|---|---|---|
+| Reduced visibility | View blocked, glare, darkness or blur, with the affected region | Treating an obscured camera view as an obstructed walkway |
+| Visible surface change | A patch or liquid-like appearance on a surface | Calling glare a spill, or inferring slipperiness from appearance |
+| Scattered items or possible obstruction | Items visible in a confirmed walking or access zone | Concluding a route is impassable from image overlap |
+| Open door or exposed edge | Visible door position, opening or boundary of a level change | Assuming what lies outside the view |
+| Possible surface damage | Visible crack, gap or broken surface | Confusing a seam, shadow or painted line with damage |
+| Smoke-like or flame-like appearance | Affected region and the visible change over time | Treating steam, glare or screen imagery as a confirmed fire |
+
+These are separate evaluation candidates. Only camera visibility has an initial draft example.
+Each candidate needs representative positives and lookalikes. Measure false indications,
+misses, time to first observation and time to correct or withdraw a stale claim per condition.
+No other condition has been validated.
+
+**What happens during a gap?**
+
+1. When visible evidence supports a condition, record it as observed with its timestamp.
+2. If visibility becomes insufficient, make the current assessment unavailable immediately.
+   Keep the prior observation dated. Never infer that the condition persisted or cleared.
+3. When the region is visible again, check the condition independently. If it is no longer
+   visible, record the first verified absence. The actual change time inside the gap is unknown.
+4. If the person went down during the gap, preserve that gap in the incident report. A later
+   observation cannot supply the missing evidence.
+
+In the [first visibility review](results/07-visibility.md), a pedestrian and bag obscure a small
+region of a cone. The test separates the camera's ability to see the area from whether a person
+could walk through it. There is no path assessment in that footage.
+
+## Updating the live map
+
+Keep three questions separate. What is visible now? What was last verified here, and when?
+What could the camera see at the time of the incident?
+
+| Change | Immediate action | When to trust the region again |
+|---|---|---|
+| People pass in front of the scene | Keep people visible in the people layer. Mark the surface behind them hidden. | Recheck the newly exposed area even if the previous surface was usually fixed. |
+| A trolley, chair or mat moves | Invalidate both the newly covered area and the area it vacated. Include edges and nearby context. | Confirm current categories at both locations. Two visible trolley positions alone cannot establish identity. |
+| Something changes behind a crowd | Keep its last confirmed location as historical evidence. Mark current contents unknown. | Use a new observation when the view clears. Never carry a previous claim of clear floor across the gap. |
+| A camera shifts, zooms, cuts or reconnects | Stop using the old pixel alignment. Begin a new view version. | Refresh the whole view and verify location alignment before reusing zones. |
+| Shadows, glare or exposure change | Check whether boundaries or visibility changed. Avoid reporting an object move from brightness alone. | Recheck uncertain areas, widening to the full view when alignment or visibility is unreliable. |
+| The scene appears quiet | Reuse recently verified regions while checking for subtle or missed changes. | Revisit regions on a bounded schedule, including changes too slow for motion checks. |
+| The camera freezes or compute falls behind | Expire stale claims and process the newest available frame. Preserve people, incident and alert processing. | Verify a fresh view. Never present a frozen map as live. |
+
+**Efficiency proposal.** On each newest available frame, check camera alignment, visibility and
+local change cheaply. Refresh affected regions first, including exposed background. Use overlapping
+context so a boundary crossing a region edge stays coherent. When changes cover much of the view,
+compare the measured cost of many small updates with one full pass. Bound the time any region can
+go unchecked. Prioritise the area around an active incident without starving other regions.
+If a refresh finishes late, reject updates from an obsolete view or an older observation of the
+same region. Measure the refresh budget on the reference device before choosing intervals.
+
+A refreshed region can be visible and verified, hidden, uncertain or stale. Only verified
+current observations support a present-tense location claim. Reusing history in an isolated
+view requires its original time and source. The live map can change while an incident snapshot
+stays tied to its original evidence. Keep continuous video under the existing rolling-buffer policy.
+
+## Worked example · Hospital corridor
+
+Illustrative sequence for review, with no measured performance claim.
+
+| Time | Visible evidence | Appropriate update |
+|---|---|---|
+| 12:00:00 | Trolley beside the lift, open floor by the doorway | Record each visible region against the confirmed corridor map. |
+| 12:00:02 | Passing staff block the lift and doorway | Both regions become hidden. Keep the earlier observations dated. |
+| 12:00:04 | A person starts going down near the doorway while the view is blocked | Preserve the visible portion of the event and the gap in evidence. Continue incident handling. |
+| 12:00:06 | The crowd clears. A trolley is visible beside the doorway and floor is visible by the lift. | Update both regions. Keep the earlier incident state unchanged. |
+
+**Example report.** A person went down near the corridor doorway. Staff blocked the view of the
+doorway during the descent. A trolley was visible there two seconds later. The footage does not
+establish when it arrived, whether it was the trolley seen by the lift or whether contact occurred.
+
+## What would establish that Level 1 works?
+
+Compare region updates against full-frame processing on the same recordings and hardware. Use
+human-reviewed labels for accuracy. Report by place and separately on held-out cameras.
+
+| Check | What to measure |
+|---|---|
+| Recognition | Per-category intersection over union, boundary errors, missed labels and confusion between people, floor and equipment |
+| Change response | Time from a visible change to invalidating the old claim and to the first correct replacement, including median and 95th percentile |
+| Reappearance | Time from the first visible frame after obstruction to the correct update. Report the hidden interval separately. |
+| Stability | False changes on unchanged regions, missed slow moves, incorrect reuse after a camera shift and stale claims during outages |
+| Live cost | End-to-end latency, memory per camera, full refresh frequency, longest unchecked interval and impact on people tracking and alerts |
+| Evidence | Whether a later update changes an earlier report, and whether every reported observation can be traced to its camera and time |
+
+**First experiments.** Replay the two gym views as a stale-map control. Add continuous examples
+of a mat or chair moving, a trolley hidden and revealed, a crowd crossing a street, a camera
+change and a quiet scene with lighting variation. An unchanged object behind a passer-by is the
+control for a real move. Use the same test with an object removed. Discuss category boundaries,
+misses and costs with the owner before expanding. No clock rates or accuracy thresholds are set yet.

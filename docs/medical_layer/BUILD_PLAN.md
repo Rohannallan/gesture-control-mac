@@ -118,7 +118,9 @@ terms, place type, camera height, number of people, lighting.
 *Target:* 30+ real incidents, 100+ real falls, 20+ hours of normal footage. Held-out part chosen now
 and never used for tuning.
 
-**0.2 Our labelling tool.** A local web page (127.0.0.1 only) to label clips fast: event labels
+**0.2 Our labelling tool.** Before defining the floor, zone and object labels, review the
+[environment examples and open questions](#phase-5-the-place-about-3-weeks) with the owner.
+A local web page (127.0.0.1 only) to label clips fast: event labels
 ("person goes down 0:09, lies to 0:14"), people boxes, body points, posture, floor and zones. Built by
 us; it is used in every phase.
 
@@ -212,6 +214,60 @@ jitter within the agreed bar on every place type (MOT17 as the public check).
 
 ## Phase 5. The place (about 3 weeks)
 
+**Owner direction, 12 December 2026.** Design the environment layer together starting in
+Phase 0. In a crowded hospital corridor or street, an investigator should be able to locate
+an incident precisely, follow what changed and assess whether the surroundings contributed.
+The same observations should help filter mistaken detections and enrich the incident report.
+
+**13 December 2026 · Continuous mapping.** The owner requires the map to follow changes as
+they happen, including during sustained movement in hospitals, gyms, streets and offices.
+The [Level 1 category and update design](ENVIRONMENT_LEVEL_1.md) proposes a first test set,
+rules for obstructed views and a hospital example for owner review.
+
+**13 December 2026 · Environmental conditions.** Record time-varying conditions separately
+from visible categories. A condition can be unverified while the place remains known. Use the
+[observation rules](ENVIRONMENT_LEVEL_1.md#environmental-conditions) to review evidence and
+lookalikes for each condition before using it in reports.
+
+**Current scope, agreed with the owner.** Implement Level 1 first. Prioritise category accuracy,
+stable boundaries and efficient operation. Level 2 is optional and remains undecided. Design for
+all four levels. Only the first is active.
+
+| Level | Question | Scope |
+|---|---|---|
+| 1 · Categories | Which visible regions are floor, equipment, wall or other categories? | Current. Use a compact category map and explicit unknown regions. |
+| 2 · Individual objects | Which rack is this, and is it the same rack over time? | Optional later step. Keep object identities separate from category codes. |
+| 3 · Components | Which visible parts belong to the rack? | Later. Link parts to individual objects. |
+| 4 · Physical relationships | What supports, moves, blocks or contacts what? | Later. Link time-specific evidence, including uncertainty. |
+
+Preserve the camera, source frame, timestamp, coordinate system, category list and version so
+future object and relationship records can refer back to a map. Level 1 should carry no tracking,
+component or relationship processing cost. A category alone cannot establish contact or fault.
+
+**Proposed Level 1 checks for owner review.** Measure overlap per category and the confusion
+between people and background, with extra attention to boundaries around people on the floor.
+Check stability on continuous video, camera shifts, lighting changes and moved equipment.
+Reuse a map only when alignment and scene validity are verified. Keep current people separate.
+Measure memory, median and 95th percentile processing time, refresh delay and impact on other
+work on the reference device. Set numerical targets together after representative measurements.
+
+The longer-term environment vision combines three capabilities.
+
+- Separate people from their surroundings in real time. Examine the scene without the crowd
+  and bring back the people relevant to the incident.
+- Isolate one object or surface. Follow its position, movement and relationship to the person
+  and other objects before, during and after the event.
+- Maintain a spatial representation of the place and its changes to support later reconstruction.
+  Keep the scene as it was at the time of the incident distinct from its current layout. The
+  3D simulation and the Phase 10 UI and HUD discussion remain separate later work.
+
+**First [Level 1 sample](results/06-categories.md).** Compare the [gym at 2.50 s](../../runs/medical_layer/phase0/frames/0.png)
+and [8.40 s](../../runs/medical_layer/phase0/frames/3.png). The person ends up beside the weight
+rack. The rack blocks part of the view. Neither proximity nor image overlap establishes impact.
+Removing a person from a view cannot reveal what was hidden at that instant. Mark any region
+taken from another time, another camera or a reconstruction with its source. Leave unresolved
+areas unknown. Review labels, evidence rules and pass criteria with the owner on real cases.
+
 - **5.1 Camera geometry from one picture.** Our own logic: lines in the room and the sizes of people
   give the camera's height, tilt and lens, so the floor is known on day one, not after people walk.
 - **5.2 Scene labels.** Our own segmentation network: floor, wall, door, window, bed, sofa, chair,
@@ -219,7 +275,9 @@ jitter within the agreed bar on every place type (MOT17 as the public check).
   screen, mirror. Trained on public scenes whose terms allow it, and our own labelled setup pictures.
 - **5.3 Zones from labels.** Where lying is normal (bed, sofa, mat, bench) and where it is not (floor,
   road, stairs), from the labels and the floor, with a one-picture setup a person confirms.
-- **5.4 Changes.** The place re-checked when furniture moves or light changes.
+- **5.4 Changes.** Refresh changed and newly visible areas as the scene evolves. Verify the
+  camera view before reusing earlier regions. Keep stale or hidden areas distinct from the
+  current scene. Preserve incident-time evidence when later observations change the map.
 
 *Pass:* floor and zones correct on every benchmark camera; labels scored on labelled frames; no false
 person from a screen, mirror or poster on the benchmark.
@@ -265,6 +323,12 @@ children playing, sleeping on a bench, tying shoes, lifting).
 - **8.4 The flywheel**: a human confirms or rejects each incident; that becomes a label and goes back
   into training.
 - **8.5 Retention and deletion** per site and per person.
+- **8.6 Environment in the incident report.** Give the most precise supported location, including
+  the zone and nearby landmarks. Distinguish where the incident began from where the person
+  ended up. Link the relevant objects, changes and interactions to their camera and time.
+  Separate observed facts, possible contributing factors and unresolved questions. A nearby
+  object can be a landmark, obstruct the view or be involved in the event. Document the
+  evidence for each role independently. Leave responsibility for human review.
 
 *Pass:* any incident traced to its evidence; one confirmed incident becomes a training label without
 hand work.
