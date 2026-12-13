@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .. import config
-from .floor import FloorPlan
+from .floor import FloorPlan, excluded_tiles
 from .labels import identifier, require
 from .site import GRID, VERSION
 
@@ -32,7 +32,7 @@ def candidates(camera, rows):
             window.clear()
             continue
         tiles = row["tiles"]
-        excluded = set(tiles["recheck"]) | set(tiles["uncovered"]) | set(tiles["returning"])
+        excluded = excluded_tiles(tiles)
         require(all(type(k) is int and 0 <= k < length for k in excluded), "invalid tile")
         window.append((row, excluded))
         begin = tick - config.SETUP_WINDOW_NS

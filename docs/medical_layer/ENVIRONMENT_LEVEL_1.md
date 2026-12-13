@@ -243,3 +243,31 @@ by camera. Each pair contains an inclusive join time and an exclusive removal ti
 for an active camera. A view can carry valid_from_ns and valid_until_ns. A fresh observation
 must follow confirmation. The [controlled plan](../../runs/medical_layer/phase0/setup/install.json)
 and [timed replay](../../runs/medical_layer/phase0/setup/replay.json) illustrate this.
+
+## Guided fallback and floor distances
+
+The [offline guided check](results/13-guided.md) uses one optional
+[A4 sheet](../../runs/medical_layer/phase0/guided/floor-a4.svg) when the automatic checks
+cannot establish scale. A draft surface comes from the lower, connected, relatively
+smooth part of the image. Changing regions can be excluded. Keep this outline separate
+from the confirmed floor. Absence of a proposal means unknown.
+
+For a physical trial, print the sheet at actual size on A4. Measure the horizontal
+160 mm and vertical 180 mm lines between the centres of their end ticks. A difference
+over 1 mm on either axis currently rejects scale. Keep the sheet flat and stationary
+on a known level patch in view of both cameras. All seven marks must be clear. The
+operator confirms flatness, the two measured lengths and a unique placement. A different
+placement needs a different ID. No new recording is required for the simulation.
+
+Four outer marks define the local plane. Three inner marks must agree. The sheet gives
+a local measurement only within the rectangle of mark centres on the observed frame.
+A marking on a screen or a tilted page could have internally consistent geometry.
+The detector cannot verify physical placement. Removing the sheet cannot silently
+turn the temporary plane into a room survey.
+
+Use a separately confirmed survey for larger distances. The floor command accepts two
+reviewed, stationary points on one plane, including endpoints in separate calibrated
+views. A camera must have an active registration at the requested time. Changed,
+unavailable, out-of-bounds and unverified endpoints cannot support a measurement.
+This gives straight-line separation only. It cannot establish path length, height,
+contact, identity or cause.

@@ -29,6 +29,11 @@ def project(matrix, xy):
 def calibrate(view, size):
     """Rows contain x and y in metres followed by u and v in source pixels."""
     require(view["review"] == "confirmed", "unreviewed floor")
+    return check_geometry(view, size)
+
+
+def check_geometry(view, size):
+    """Check a proposed geometry. Passing does not confirm a floor or its scale."""
     require(len(size) == 2 and all(type(n) is int and n > 0 for n in size), "invalid image size")
     fit, check = (np.asarray(view[k], dtype=np.float64) for k in ("fit", "check"))
     require(fit.ndim == check.ndim == 2 and fit.shape[1] == check.shape[1] == 4
@@ -56,8 +61,8 @@ def calibrate(view, size):
     return matrix, footprint, dict(max_px=float(px.max()), max_m=float(metres.max()))
 
 
-def tile_lookup(view, size, centres):
-    matrix, footprint, errors = calibrate(view, size)
+def tile_lookup(view, size, centres, *, geometry=None):
+    matrix, footprint, errors = geometry if geometry is not None else calibrate(view, size)
     inside = [i for i, p in enumerate(centres)
               if cv2.pointPolygonTest(footprint, tuple(p), False) >= 0]
     xy = project(matrix, centres[inside])
@@ -67,6 +72,10 @@ def tile_lookup(view, size, centres):
     lookup = np.full(len(centres), -1, dtype=int)
     lookup[inside] = y*x_count + x
     return lookup, errors
+
+
+def excluded_tiles(tiles):
+    return set(tiles["recheck"]) | set(tiles["uncovered"]) | set(tiles["returning"])
 
 
 class FloorPlan:
@@ -96,8 +105,10 @@ class FloorPlan:
                     "invalid camera membership")
             self.membership[camera] = (joined, removed)
         self.views = {}
+        self.projections = {}
         self.count = len(centres)
         for view in plan["views"]:
+            require("target" not in view, "temporary sheet cannot define installed coverage")
             camera = view["camera"]
             epoch, start = view["epoch"], view["baseline_ns"]
             key = camera, epoch, start
@@ -112,7 +123,10 @@ class FloorPlan:
                     (removed is None or since < removed) and
                     (until is None or (type(until) is int and since < until)),
                     "invalid calibration interval")
-            lookup, errors = tile_lookup(view, view["size"], centres)
+            geometry = calibrate(view, view["size"])
+            matrix, footprint, _ = geometry
+            lookup, errors = tile_lookup(view, view["size"], centres, geometry=geometry)
+            self.projections[key] = (np.linalg.inv(matrix), footprint, tuple(view["size"]))
             self.views[key] = (lookup, view.get("complete") is True, errors, since, until)
 
     def snapshot(self, time_ns):
@@ -140,7 +154,7 @@ class FloorPlan:
                 continue
             complete &= full
             tiles = row["tiles"]
-            excluded = set(tiles["recheck"]) | set(tiles["uncovered"]) | set(tiles["returning"])
+            excluded = excluded_tiles(tiles)
             mask = lookup >= 0
             ready = mask & ~np.isin(lookup, list(excluded))
             potential += mask
@@ -154,16 +168,51 @@ class FloorPlan:
         return dict(self.context, grid=list(self.context["grid"]), time_ns=time_ns, sources=sources,
                     states=labels.tolist(), potential=potential.tolist(), stable=stable.tolist())
 
+    def measure(self, time_ns, endpoints):
+        """Straight-line distance between two reviewed, stationary points on one surveyed plane."""
+        require(len(endpoints) == 2, "two floor points required")
+        sources = self.snapshot(time_ns)["sources"]
+        rows = self.history.snapshot(time_ns)["cameras"]
+        samples = []
+        for name, u, v in endpoints:
+            source = sources.get(name)
+            require(source is not None and source["status"] == "sampled", "unverified floor view")
+            key = name, source["epoch"], source["baseline_ns"]
+            inverse, footprint, size = self.projections[key]
+            uv = np.float64([[u, v]])
+            require(np.isfinite(uv).all() and (uv >= 0).all() and (uv < size).all(), "invalid pixel")
+            x, y = np.floor(uv[0] / size * GRID[::-1]).astype(int)
+            tile = int(y*GRID[1]+x)
+            tiles = rows[name]["tiles"]
+            require(tile not in excluded_tiles(tiles), "point needs review")
+            point = project(inverse, uv)[0]
+            limit = np.asarray(self.context["grid"])*self.context["cell_m"]
+            require((point >= 0).all() and (point <= limit).all() and
+                    cv2.pointPolygonTest(footprint, tuple(point), False) >= 0,
+                    "outside surveyed floor")
+            samples.append(dict(camera=name, source_frame=source["frame"], time_ns=source["time_ns"],
+                                epoch=source["epoch"], baseline_ns=source["baseline_ns"],
+                                pixel=uv[0].tolist(), tile=tile, xy_m=point.tolist()))
+        delta = np.subtract(samples[0]["xy_m"], samples[1]["xy_m"])
+        return dict(take=self.context["take"], floor=self.context["floor"], time_ns=time_ns,
+                    format=FORMAT, endpoints=samples, metres=float(np.linalg.norm(delta)))
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("replay", type=Path)
     parser.add_argument("plan", type=Path)
     parser.add_argument("time_ns", type=int)
+    parser.add_argument("--point", action="append", nargs=3, metavar=("CAMERA", "U", "V"),
+                        help="Supply twice for two checked stationary floor points")
     args = parser.parse_args()
     try:
         floor = FloorPlan(json.loads(args.replay.read_text()), json.loads(args.plan.read_text()))
-        print(json.dumps(floor.snapshot(args.time_ns), allow_nan=False))
+        if args.point:
+            result = floor.measure(args.time_ns, [(c, float(u), float(v)) for c, u, v in args.point])
+        else:
+            result = floor.snapshot(args.time_ns)
+        print(json.dumps(result, allow_nan=False))
     except (ValueError, OSError, KeyError, TypeError, cv2.error) as exc:
         parser.error(str(exc))
 

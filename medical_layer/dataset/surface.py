@@ -1,0 +1,64 @@
+"""Conservative draft of a ground-like patch. No geometry, floor label or occupancy claim."""
+
+import cv2
+import numpy as np
+
+from .. import config
+from .labels import require
+from .scene_change import check_image
+
+SIZE = (320, 180)
+
+
+def proposal(image, exclude=None):
+    """Find a smooth, similar-colour region connected to the lower part of the image."""
+    check_image(image)
+    h, w = image.shape[:2]
+    width, height = SIZE
+    small = cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(cv2.GaussianBlur(small, (5, 5), 0), cv2.COLOR_BGR2LAB)
+    kernel = np.ones((config.SURFACE_STEP,)*2, np.uint8)
+    contrast = cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, kernel)
+    allowed = (contrast.max(axis=2) <= config.SURFACE_EDGE).astype(np.uint8)
+    allowed[:int(height*config.SURFACE_START)] = 0
+    if exclude is not None:
+        require(exclude.shape == (h, w) and exclude.dtype == np.uint8, "wrong exclusion mask")
+        blocked = cv2.resize((exclude != 0).astype(np.float32), SIZE, interpolation=cv2.INTER_AREA)
+        allowed[cv2.dilate(blocked, kernel) > 0] = 0
+    seed = int(height*config.SURFACE_SEED)
+    band = lab[seed:][allowed[seed:] != 0]
+    empty = np.zeros((h, w), np.uint8)
+    if not len(band):
+        return empty
+    centre = np.median(band, axis=0)
+    limit = np.array([config.SURFACE_SHADE, config.SURFACE_CHROMA, config.SURFACE_CHROMA])
+    similar = cv2.inRange(lab, centre-limit, centre+limit)
+    eligible = cv2.morphologyEx(allowed & similar, cv2.MORPH_OPEN, kernel)
+    interior = cv2.erode(eligible, kernel)
+    _, labels, stats, centres = cv2.connectedComponentsWithStats(interior, connectivity=4)
+    keep = np.zeros(len(stats), dtype=np.uint8)
+    side = int(width*config.SURFACE_SIDE)
+    for k in np.unique(labels[seed:, side:width-side]):
+        if (k and side <= centres[k, 0] < width-side and
+                stats[k, cv2.CC_STAT_AREA] >= width*height*config.SURFACE_AREA):
+            keep[k] = 255
+    mask = keep[labels]
+    if np.count_nonzero(mask) >= width*height*config.SURFACE_MAX_AREA:
+        return empty
+    result = cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
+    if exclude is not None:
+        result[exclude != 0] = 0
+    return result
+
+
+def interior(mask):
+    """Return a draft square entirely inside the proposal, never a hull spanning a hole."""
+    require(mask.ndim == 2 and mask.dtype == np.uint8 and mask.size, "expected a byte mask")
+    bordered = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+    distances = cv2.distanceTransform(bordered, cv2.DIST_C, 3)
+    _, radius, _, (x, y) = cv2.minMaxLoc(distances)
+    r = int(radius)-1
+    if r <= 0 or 4*r*r < config.PAIR_AREA*mask.size:
+        return None
+    x, y = x-1, y-1
+    return [[x-r, y-r], [x+r, y-r], [x+r, y+r], [x-r, y+r]]

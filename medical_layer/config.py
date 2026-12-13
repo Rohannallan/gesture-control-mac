@@ -77,3 +77,22 @@ SETUP_MIN_CORRELATION = 0.90
 SETUP_PEAK_MARGIN = 0.08
 SETUP_PATCH_SHIFT = 1.5
 SETUP_TEXTURE = 12.0          # minimum patch contrast, see real pavement failures
+
+# A4 setup target, projective tests on MOT17 backgrounds. See results/13-guided.md.
+TAG_MIN_EDGE = 18               # source pixels across a seven-module square
+TAG_APPROX = 0.025              # quadrilateral simplification relative to perimeter
+TAG_CONTRAST = 55               # min intensity range of sampled cells
+TAG_STEP = 0.5                  # threshold between dark and light cells
+TARGET_PRINT_ERROR_MM = 1.0     # verify both axes after printing
+
+# Bottom-connected appearance proposals at 320 x 180. Provisional on MOT17-02,
+# MOT17-10 and the two gym drafts. See results/13-guided.md.
+SURFACE_START = 0.35
+SURFACE_SEED = 0.78
+SURFACE_STEP = 5
+SURFACE_EDGE = 18
+SURFACE_CHROMA = 15
+SURFACE_SHADE = 24
+SURFACE_AREA = 0.025
+SURFACE_MAX_AREA = 0.60
+SURFACE_SIDE = 0.20             # withhold isolated side strips on letterboxed footage
