@@ -23,7 +23,11 @@ class ViewWatch:
     def compare(self, current):
         if self.size != current.shape:
             return dict(state="resolution_changed")
-        points = match_features(self.features, features(reference_size(current)))
+        return self.compare_features(features(reference_size(current)))
+
+    def compare_features(self, current_features, *, measure=False):
+        """Reuse a 1280 x 720 feature extraction for same-size offline pairs."""
+        points = match_features(self.features, current_features)
         matrix = fit_plane(points)
         support = supported_points(matrix, points) if matrix is not None else []
         result = dict(matches=len(points), supporting=len(support), state="uncertain")
@@ -35,6 +39,13 @@ class ViewWatch:
             area = relative_area(locations)
             if len(np.unique(quadrants)) < config.ANCHOR_QUADRANTS or area < config.PAIR_AREA:
                 return result
+        if measure:
+            similarity, _ = cv2.estimateAffinePartial2D(
+                xy.copy(), other.copy(), ransacReprojThreshold=config.PAIR_ERROR_PX)
+            if similarity is not None and np.isfinite(similarity).all():
+                predicted = cv2.transform(xy[None], similarity)[0]
+                result.update(image_ratio=float(np.linalg.norm(similarity[:, 0])),
+                              residual_px=float(np.median(np.linalg.norm(predicted-other, axis=1))))
         distances = np.linalg.norm(xy-other, axis=1)
         fixed = float((distances <= config.PAIR_ERROR_PX).mean())
         result.update(median_px=float(np.median(distances)), fixed_fraction=fixed)

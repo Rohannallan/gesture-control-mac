@@ -112,3 +112,11 @@ SURFACE_REPEATED = SurfaceLimits(seed=SURFACE_DEFAULT.seed, edge=15, chroma=8,
                                  shade=32, step=3, area=0.01)
 SURFACE_LUMA_CHANGE = 6       # veto coherent grayscale differences above this value
 SURFACE_MARGIN = 2            # extra cells around a coherent change at 320 x 180
+
+# Phase 0 collection targets from BUILD_PLAN.md sections 0.1 and 0.3.
+# Counts alone never establish unique incidents, complete labels or deployment readiness.
+FOUNDATION_TARGETS = {"events": 30, "falls": 100, "normal_ms": 20*60*60*1000, "people_frames": 2000}
+
+# Offline two-view review, 14 Dec home development take. See results/18-room-scan.md.
+ROOM_HZ = 10                 # compare appearance over roughly one review interval
+ROOM_REFERENCE_TICK = 36     # same 3.6 s setup picture as result 17, not known empty

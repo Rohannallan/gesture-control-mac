@@ -52,3 +52,13 @@ The directory name does not grant training permission. Reserve evaluation source
 Its linked Dropbox endpoint returned a content length of 102,967,273,958 bytes for
 `Anomaly-Detection-Dataset.zip` (about 103 GB). Research candidate only. Confirm terms and obtain
 the owner's approval before acquiring footage. No UCF archive downloaded.
+
+## Local surroundings intake · 14 December 2026
+
+`datasets/medical_layer/surroundings/inbox/` is the local arrival folder for authorised
+original MOV and MP4 files. Keep original recordings and review catalogues on the owner's
+machines. No content is approved for cloud transfer or training by being listed here.
+The first catalogue entry references the existing paired home take in place under the
+development alias `home-a`. Its consent and retention terms above still apply.
+The [collection guide](SURROUNDINGS_COLLECTION.md) describes permission and review.
+Public sources require their own register entries and approval before acquisition.

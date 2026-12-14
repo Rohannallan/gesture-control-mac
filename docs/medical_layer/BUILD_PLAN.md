@@ -129,6 +129,10 @@ Times are working estimates for planning; each milestone's real time is reported
 
 What everything else is measured with and built on.
 
+**14 December 2026 · F1 and F2.** See the [foundation checks](FOUNDATION_CHECKS.md),
+[first surroundings recording guide](SURROUNDINGS_COLLECTION.md) and
+[benchmark audit](results/16-foundations.md). Intake creates pending review records only.
+
 **0.1 Benchmark clips.** Real incidents (collapses, falls that do not get up, people hurt after a fight),
 gathered by the owner and Claude; real falls from OmniFall OOPS-Fall; hours of normal footage (homes,
 gyms, streets, wards, offices, CCTV) for false alarms; the owner's own recordings. Each clip: source,

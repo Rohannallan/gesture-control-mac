@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Room study · Private review</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:4vh 3vw;max-width:1640px;background:#10141b;color:#edf2fa;font:16px/1.45 system-ui}
+header,nav,section,figcaption{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,figcaption{justify-content:space-between}h1{font-size:clamp(22px,2.4vw,36px);font-weight:550;letter-spacing:-.035em;margin:0}
+small,p,output{color:#abbacc}small{letter-spacing:.12em;text-transform:uppercase}
+figure{margin:0;flex:1;min-width:min(100%,400px)}figcaption,output{font-variant-numeric:tabular-nums}
+canvas{width:100%;background:#04070a;display:block;margin-top:8px}
+button,select{border-radius:6px;border:1px solid #384655;background:#1c2633;color:inherit;font:inherit;padding:7px 13px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--c);box-shadow:inset 0 -3px var(--c)}
+button:hover{background:#334456}button:focus-visible{outline:2px solid white}
+nav,section{margin:22px 0}input{flex:1;min-width:140px;accent-color:#84ded2}
+#play{width:96px;background:#a0ead9;color:#101a1e;font-weight:600}
+#time{font-variant-numeric:tabular-nums}p{max-width:89ch;font-size:15px}hr{border:0;border-top:1px solid #334050}
+</style>
+<header><h1>Surroundings study</h1><small>Local review &nbsp; / &nbsp; independent views</small></header>
+<nav id="layers" aria-label="Appearance layers">
+<select id="mode" aria-label="Display mode"><option>Overlay</option><option>Isolate</option><option>Map</option><option>Original</option></select>
+</nav>
+<section><figure><figcaption><b></b><output></output></figcaption><canvas width="768" height="432"></canvas></figure>
+<figure><figcaption><b></b><output></output></figcaption><canvas width="768" height="432"></canvas></figure></section>
+<nav><button id="play">Play</button><button id="prev" aria-label="Previous sample">&#9664;</button>
+<button id="next" aria-label="Next sample">&#9654;</button>
+<input id="seek" aria-label="Time" type="range" min="0" step="1" value="0"><span id="time"></span>
+<select id="rate" aria-label="Playback speed"><option>0.25x</option><option>0.5x</option><option selected>1x</option><option>2x</option></select></nav>
+<nav id="marks" aria-label="Review moments"><small>Jump to</small></nav>
+<hr>
+<p>Select a layer to toggle it. Choose <strong>Isolate</strong> to see the original pixels in selected areas.
+The arrow keys step through samples. Source frame numbers and receipt times are shown above each view.</p>
+<p>Amber marks recent image changes. Violet marks a steady difference from the reference.
+Blue marks a quiet match. Mint is a tentative ground patch. Dark areas lack enough evidence.
+Lighting, shadows and people can all change the picture. No object identity or shared floor is assumed.</p>
+<video hidden muted playsinline preload="auto" src="./review.mp4"></video>
+<script>
+const data=/*DATA*/;
+const get=id=>document.getElementById(id), video=document.querySelector('video'), seek=get('seek');
+const views=[...document.querySelectorAll('figure')], active=new Set([2,3,4]);
+const last=data.samples.length-1, hz=data.hz;
+seek.max=last;
+let generation=0, displayed=-1;
+data.labels.forEach((name,i)=>{
+ const button=document.createElement('button');
+ button.textContent=name;
+ button.style.setProperty('--c','rgb('+data.colors[i]+')');
+ button.setAttribute('aria-pressed',active.has(i));
+ button.onclick=()=>{
+   if(active.has(i))active.delete(i);else active.add(i);
+   button.setAttribute('aria-pressed',active.has(i)); draw(displayed);
+ };
+ get('layers').append(button);
+});
+function draw(n){
+ if(n<0 || video.readyState<2 || video.seeking)return;
+ const token=++generation, mode=get('mode').value;
+ displayed=n; seek.value=n;
+ get('time').textContent=(n/hz).toFixed(1)+' / '+(last/hz).toFixed(1)+' s';
+ views.forEach((figure,i)=>{
+   const sample=data.samples[n][i], ctx=figure.querySelector('canvas').getContext('2d');
+   figure.querySelector('b').textContent=data.cameras[i];
+   const info=figure.querySelector('output');
+   if(!sample){ctx.clearRect(0,0,768,432);info.textContent='Unavailable';return}
+   const raw=document.createElement('canvas');raw.width=768;raw.height=432;
+   raw.getContext('2d').drawImage(video,data.offsets[i],72,768,432,0,0,768,432);
+   const img=new Image();
+   img.onload=()=>{
+     if(token!==generation)return;
+     const layer=document.createElement('canvas');layer.width=320;layer.height=180;
+     const m=layer.getContext('2d');m.drawImage(img,0,0);
+     const pixels=m.getImageData(0,0,320,180), rgba=pixels.data;
+     for(let p=0;p<rgba.length;p+=4){
+       const id=rgba[p], color=data.colors[id];
+       rgba[p]=color[0];rgba[p+1]=color[1];rgba[p+2]=color[2];
+       rgba[p+3]=active.has(id)?(mode==='Overlay'?145:255):0;
+     }
+     m.putImageData(pixels,0,0);
+     ctx.clearRect(0,0,768,432);
+     if(mode!=='Map')ctx.drawImage(raw,0,0);
+     if(mode==='Isolate')ctx.globalCompositeOperation='destination-in';
+     if(mode!=='Original'){ctx.imageSmoothingEnabled=false;ctx.drawImage(layer,0,0,768,432)}
+     ctx.globalCompositeOperation='source-over';
+     info.textContent='Frame '+sample[0]+'  /  '+(sample[1]/1e9).toFixed(3)+' s';
+   };
+   img.src='data:image/png;base64,'+sample[2];
+ });
+}
+function jump(n){
+ video.pause();generation++;
+ video.currentTime=(Math.max(0,Math.min(n,last))+.25)/hz;
+}
+for(const [name,tick] of data.marks){
+ const b=document.createElement('button');
+ b.textContent=name+'  '+(tick/hz).toFixed(1)+' s';
+ b.onclick=()=>jump(tick);
+ get('marks').append(b);
+}
+function refresh(){
+ const n=Math.min(last,Math.floor(video.currentTime*hz+1e-5));
+ if(n!==displayed)draw(n);
+ if(!video.paused)requestAnimationFrame(refresh);
+}
+video.onloadeddata=()=>draw(0);
+if(video.requestVideoFrameCallback){
+ const presented=(_,frame)=>{
+   if(!video.paused)draw(Math.min(last,Math.round(frame.mediaTime*hz)));
+   video.requestVideoFrameCallback(presented);
+ };
+ video.requestVideoFrameCallback(presented);
+}
+video.onseeked=()=>draw(Math.min(last,Math.floor(video.currentTime*hz+1e-5)));
+video.onplay=()=>{get('play').textContent='Pause';if(!video.requestVideoFrameCallback)refresh()};
+video.onpause=()=>{get('play').textContent='Play';refresh()};
+video.onerror=()=>get('time').textContent='Keep review.mp4 beside this page';
+get('play').onclick=()=>video.paused?video.play():video.pause();
+get('prev').onclick=()=>jump(+seek.value-1);
+get('next').onclick=()=>jump(+seek.value+1);
+get('rate').onchange=e=>video.playbackRate=parseFloat(e.target.value);
+get('mode').onchange=()=>draw(displayed);
+seek.oninput=()=>jump(+seek.value);
+document.onkeydown=e=>{
+ if(e.target.matches('select,input'))return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();jump(+seek.value+(e.key==='ArrowLeft'?-1:1))}
+};
+if(video.readyState>=2)draw(0);
+</script>
+</html>
