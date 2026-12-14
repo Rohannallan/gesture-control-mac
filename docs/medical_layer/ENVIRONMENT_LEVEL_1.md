@@ -255,6 +255,13 @@ The [cross-place comparison](results/14-surface.md) retained the original settin
 A second offline trial recovered more marked gym floor and lost the rainy street
 patch. Always report results per place and split, including views with no proposal.
 
+The optional [temporal check](results/15-temporal.md) requires three consecutive
+visible proposals after the view settles. It discards prior evidence on translations,
+loss of alignment, view changes, expiry and gaps. A current exclusion mask vetoes
+covered pixels immediately. A missing result means the check was unavailable.
+An empty mask means the check ran and found no supported patch. Neither establishes
+that the camera saw no floor. Each view keeps its own evidence and source times.
+
 For a physical trial, print the sheet at actual size on A4. Measure the horizontal
 160 mm and vertical 180 mm lines between the centres of their end ticks. A difference
 over 1 mm on either axis currently rejects scale. Keep the sheet flat and stationary

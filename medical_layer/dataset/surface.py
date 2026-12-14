@@ -17,7 +17,7 @@ def proposal(image, exclude=None, *, limits=config.SURFACE_DEFAULT):
     width, height = SIZE
     small = cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA)
     lab = cv2.cvtColor(cv2.GaussianBlur(small, (5, 5), 0), cv2.COLOR_BGR2LAB)
-    kernel = np.ones((config.SURFACE_STEP,)*2, np.uint8)
+    kernel = np.ones((limits.step,)*2, np.uint8)
     contrast = cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, kernel)
     allowed = (contrast.max(axis=2) <= limits.edge).astype(np.uint8)
     allowed[:int(height*config.SURFACE_START)] = 0
@@ -40,7 +40,7 @@ def proposal(image, exclude=None, *, limits=config.SURFACE_DEFAULT):
     side = int(width*config.SURFACE_SIDE)
     for k in np.unique(labels[seed:, side:width-side]):
         if (k and side <= centres[k, 0] < width-side and
-                stats[k, cv2.CC_STAT_AREA] >= width*height*config.SURFACE_AREA):
+                stats[k, cv2.CC_STAT_AREA] >= width*height*limits.area):
             keep[k] = 255
     mask = keep[labels]
     if np.count_nonzero(mask) >= width*height*config.SURFACE_MAX_AREA:

@@ -93,6 +93,8 @@ class SurfaceLimits(NamedTuple):
     edge: int
     chroma: int
     shade: int
+    step: int = 5
+    area: float = 0.025
 
 
 # Bottom-connected appearance proposals at 320 x 180. Provisional on MOT17-02,
@@ -101,7 +103,12 @@ SURFACE_DEFAULT = SurfaceLimits(seed=0.78, edge=18, chroma=15, shade=24)
 # Offline comparison only. Better on the original gym, failed in rain (results/14-surface.md).
 SURFACE_TRIAL = SurfaceLimits(seed=0.70, edge=15, chroma=4, shade=32)
 SURFACE_START = 0.35
-SURFACE_STEP = 5
-SURFACE_AREA = 0.025
 SURFACE_MAX_AREA = 0.60
 SURFACE_SIDE = 0.20             # withhold isolated side strips on letterboxed footage
+
+# Repeated patches only. The overhead gym and rainy CCTV samples need smaller
+# components. MOT17 controlled changes, including 7-level steps, in results/15-temporal.md.
+SURFACE_REPEATED = SurfaceLimits(seed=SURFACE_DEFAULT.seed, edge=15, chroma=8,
+                                 shade=32, step=3, area=0.01)
+SURFACE_LUMA_CHANGE = 6       # veto coherent grayscale differences above this value
+SURFACE_MARGIN = 2            # extra cells around a coherent change at 320 x 180

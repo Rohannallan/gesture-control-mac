@@ -12,6 +12,7 @@ import numpy as np
 
 from .labels import identifier, require
 from .site import CameraMap, SiteHistory, GRID, VERSION
+from .temporal_surface import GroundWatch
 
 SECOND = 1_000_000_000
 
@@ -54,9 +55,10 @@ def schedule(times, origin, hz, until):
             tick = max(tick, ((times[previous+1]-origin)*hz + SECOND-1)//SECOND)
 
 
-def replay_camera(folder, camera, times, origin, hz, until):
+def replay_camera(folder, camera, times, origin, hz, until, ground=False):
     name = camera["label"]
-    probe = CameraMap(name)
+    probe = GroundWatch(name) if ground else CameraMap(name)
+    view = folder.resolve().name
     video = cv2.VideoCapture(str(local_file(folder, camera["video"])))
     rows = []
     last = -1
@@ -69,7 +71,12 @@ def replay_camera(folder, camera, times, origin, hz, until):
             ok, im = video.retrieve()
             require(ok and list(im.shape[1::-1]) == camera["size"], "decode or size failure")
             start = time.perf_counter_ns()
-            row = probe.update(times[index]-origin, im)
+            if ground:
+                evidence, _ = probe.update(name, view, times[index]-origin, im)
+                row = evidence.pop("alignment")
+                row["ground"] = evidence
+            else:
+                row = probe.update(times[index]-origin, im)
             row.update(process_ms=(time.perf_counter_ns()-start)/1e6, frame=index, tick_ns=tick-origin)
             rows.append(row)
             last = index
@@ -78,7 +85,7 @@ def replay_camera(folder, camera, times, origin, hz, until):
     return rows
 
 
-def replay(folder, hz=15, seconds=None):
+def replay(folder, hz=15, seconds=None, *, ground=False):
     """Use a single recorder clock. Independent devices need an established clock mapping."""
     manifest = json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
     cameras = manifest["cameras"]
@@ -101,7 +108,7 @@ def replay(folder, hz=15, seconds=None):
     streams = {name: [] for name in names}
     started = time.perf_counter()
     with ThreadPoolExecutor(max_workers=len(timing)) as pool:
-        jobs = {c["label"]:pool.submit(replay_camera,folder,c,timing[c["label"]],origin,hz,until)
+        jobs = {c["label"]:pool.submit(replay_camera,folder,c,timing[c["label"]],origin,hz,until,ground)
                 for c in cameras if c["label"] in timing}
         for name, job in jobs.items():
             try:
@@ -127,6 +134,9 @@ def summary(report):
                              epochs=rows[-1]["epoch"] if rows else None,
                              median_ms=float(np.median(ms)) if ms else None,
                              p95_ms=float(np.percentile(ms,95)) if ms else None)
+        if rows and "ground" in rows[0]:
+            cameras[name].update(with_ground_draft=sum(r["ground"]["state"] == "draft" for r in rows),
+                                 ground_checked=sum(r["ground"]["pixels"] is not None for r in rows))
     return dict(cameras=cameras, errors=report["errors"], elapsed_s=report["elapsed_s"])
 
 
@@ -136,9 +146,10 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--hz", type=int, default=15)
     parser.add_argument("--seconds", type=float)
+    parser.add_argument("--ground", action="store_true", help="include visible ground draft counts")
     args = parser.parse_args()
     try:
-        report = replay(args.take, args.hz, args.seconds)
+        report = replay(args.take, args.hz, args.seconds, ground=args.ground)
         with args.output.open("x", encoding="utf-8") as out:
             json.dump(report, out, allow_nan=False)
         print(json.dumps(summary(report),indent=2))
