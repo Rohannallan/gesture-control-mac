@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Visible ground · Local check</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1180px;padding:2vh 3vw 4vh;background:#10141b;color:#f2f5f8;font:16px/1.4 system-ui}
+header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,footer{justify-content:space-between}
+h1{font-size:clamp(20px,3vw,29px);font-weight:560;letter-spacing:-.025em;margin:0}
+p,output,small{color:#b2becd}p{margin:10px 0 14px}output{font-variant-numeric:tabular-nums}
+figure{position:relative;margin:0 auto;width:min(100%,104vh);background:black}
+img{display:block;width:100%;aspect-ratio:16/9}
+#target{position:absolute;width:32px;height:32px;transform:translate(-50%,-50%);border:3px solid #ffdf68;border-radius:50%;box-shadow:0 0 0 2px black,inset 0 0 0 1px #141414;pointer-events:none}
+#target:after{content:"";position:absolute;background:#ffdf68;box-shadow:0 0 0 1px black;left:50%;top:50%;height:3px;width:3px;transform:translate(-50%,-50%);border-radius:100%}
+nav{margin:18px auto;justify-content:center}button{border-radius:7px;padding:9px 15px;background:#1b2532;color:inherit;font:inherit;border:1px solid #39475a;cursor:pointer}
+button:disabled{opacity:.4}button:hover:enabled,button[aria-pressed=true]{background:#30495c;border-color:#88cbd9}
+button:focus-visible{outline:2px solid #ffdf68}#save{background:#94e3d2;color:#0f1916;font-weight:600}
+footer{border-top:1px solid #32404f;padding-top:14px}small{display:block;margin-top:10px}
+</style>
+<header><h1>What’s visible at the centre of the ring?</h1><output id="count"></output></header>
+<p>Choose the frontmost surface. A chair, mat or reflection counts as Other. Choose Unclear if you can’t tell. Hold the picture to hide the marker.</p>
+<figure><img alt="Recorded view for local review" draggable="false"><span id="target"></span></figure>
+<nav id="options" aria-label="Visible surface"></nav>
+<footer><div><button id="back">Previous</button> <button id="next">Next</button></div>
+<output id="source"></output><button id="save">Save answers</button></footer>
+<small id="status" aria-live="polite">Answers stay in this tab until saved. The downloaded JSON contains labels and references only.</small>
+<script>
+const {points,...meta}=/*DATA*/;
+const byId=id=>document.getElementById(id),pic=document.querySelector('img'),target=byId('target');
+const answers=points.map(({jpg,...point})=>({point,choice:null}));
+let index=0;
+const choices=meta.choices.map((name,i)=>{
+ const b=document.createElement('button');
+ b.textContent=(i+1)+'  '+name;
+ b.onclick=()=>choose(name);
+ byId('options').appendChild(b);
+ return b;
+});
+function show(i){
+ index=Math.min(points.length-1,Math.max(0,i));
+ const p=points[index];
+ pic.src='data:image/jpeg;base64,'+p.jpg;
+ target.style.left=100*(p.cell[0]+.5)/p.grid[0]+'%';
+ target.style.top=100*(p.cell[1]+.5)/p.grid[1]+'%';
+ byId('source').textContent=p.device+'  /  '+(p.time_ns/1e9).toFixed(3)+' s  /  frame '+p.frame;
+ byId('count').textContent=(index+1)+' of '+points.length+'   ·   '+answers.filter(a=>a.choice).length+' answered';
+ byId('back').disabled=index===0;
+ byId('next').disabled=index===points.length-1;
+ choices.forEach((b,k)=>b.setAttribute('aria-pressed',answers[index].choice===meta.choices[k]));
+}
+function choose(value){
+ answers[index].choice=value;
+ byId('status').textContent=answers.every(a=>a.choice)?'All answered. Save before closing the tab.':'Unsaved changes. Use Previous to correct an answer.';
+ show(index+1);
+}
+pic.onpointerdown=e=>{pic.setPointerCapture(e.pointerId);target.hidden=true};
+pic.onlostpointercapture=()=>target.hidden=false;
+byId('back').onclick=()=>show(index-1);
+byId('next').onclick=()=>show(index+1);
+byId('save').onclick=()=>{
+ const file=new Blob([JSON.stringify({...meta,answers},null,2)],{type:'application/json'});
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(file);
+ link.download='ground-review-'+meta.take+'.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+ byId('status').textContent='Download requested. Keep the JSON on this computer.';
+};
+document.onkeydown=e=>{
+ if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='ArrowLeft')show(index-1);
+ if(e.key==='ArrowRight')show(index+1);
+ if(/^[1-4]$/.test(e.key))choose(meta.choices[Number(e.key)-1]);
+};
+show(0);
+</script>
+</html>

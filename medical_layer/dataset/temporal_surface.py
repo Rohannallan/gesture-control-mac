@@ -18,7 +18,8 @@ MARGIN = np.ones((config.SURFACE_REPEATED.step,)*2, np.uint8)
 class GroundWatch:
     """Keep only small, recent observations and the camera's fixed appearance reference."""
 
-    def __init__(self, camera):
+    def __init__(self, camera, *, complementary=False):
+        self.complementary = complementary
         self.mapping = CameraMap(camera)
         self.view = None
         self.history = deque(maxlen=config.MATCH_FRAMES)
@@ -40,7 +41,8 @@ class GroundWatch:
             self.mapping = CameraMap(camera)
         self.view = view
         row = self.mapping.update(time_ns, image)
-        info = dict(camera=camera, view=view, time_ns=time_ns, version=VERSION,
+        info = dict(camera=camera, view=view, time_ns=time_ns,
+                    version="dual-surface-01" if self.complementary else VERSION,
                     alignment=row, evidence_ns=[], pixels=None)
         if row["state"] != "observing":
             # Even a verified translation changes the pixel coordinates of the draft.
@@ -53,15 +55,21 @@ class GroundWatch:
             blocked = cv2.resize((exclude != 0).astype(np.float32), SIZE, interpolation=cv2.INTER_AREA)
             veto = (blocked > 0).astype(np.uint8)
         patch = proposal(small, veto, limits=config.SURFACE_REPEATED)
+        extra = None
+        if self.complementary:
+            extra = proposal(small, veto, limits=config.SURFACE_COMPLEMENT, local=True)
         # Also veto coherent, low-contrast steps which are easy to miss in compression noise.
         delta = cv2.absdiff(small, self.mapping.color)
         gray = cv2.absdiff(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), self.mapping.gray)
         faint = cv2.bitwise_not(cv2.inRange(delta, (0,)*3, (config.FAINT_CHANNEL,)*3))
         faint |= cv2.compare(gray, config.SURFACE_LUMA_CHANGE, cv2.CMP_GT)
         coherent = cv2.morphologyEx(faint, cv2.MORPH_OPEN, MARGIN)
-        patch[cv2.dilate(coherent, MARGIN, iterations=config.SURFACE_MARGIN) != 0] = 0
-        self.history.append((time_ns, small, patch))
-        info["evidence_ns"] = [t for t, _, _ in self.history]
+        changed = cv2.dilate(coherent, MARGIN, iterations=config.SURFACE_MARGIN) != 0
+        patch[changed] = 0
+        if extra is not None:
+            extra[changed] = 0
+        self.history.append((time_ns, small, patch, extra))
+        info["evidence_ns"] = [t for t, _, _, _ in self.history]
         if len(self.history) < config.MATCH_FRAMES:
             return dict(info, state="checking", reason="settling"), None
 
@@ -69,10 +77,16 @@ class GroundWatch:
         # Test the whole colour range against the original view as well as recent looks.
         low = high = self.mapping.color
         visible = patch.copy()
-        for _, color, mask in self.history:
+        alternate = extra.copy() if extra is not None else None
+        for _, color, mask, second in self.history:
             low = cv2.min(low, color)
             high = cv2.max(high, color)
             cv2.bitwise_and(visible, mask, dst=visible)
+            if alternate is not None:
+                cv2.bitwise_and(alternate, second, dst=alternate)
+        # Each profile must survive the full history on its own.
+        if alternate is not None:
+            visible |= alternate
         stable = cv2.inRange(cv2.subtract(high, low), (0,)*3, (config.CHANGE_CHANNEL,)*3)
         visible &= cv2.erode(stable, MARGIN)
         h, w = image.shape[:2]

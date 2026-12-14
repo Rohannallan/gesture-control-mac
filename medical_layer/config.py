@@ -120,3 +120,7 @@ FOUNDATION_TARGETS = {"events": 30, "falls": 100, "normal_ms": 20*60*60*1000, "p
 # Offline two-view review, 14 Dec home development take. See results/18-room-scan.md.
 ROOM_HZ = 10                 # compare appearance over roughly one review interval
 ROOM_REFERENCE_TICK = 36     # same 3.6 s setup picture as result 17, not known empty
+
+# Offline complementary patch test on development video only, see result 19.
+# Keep default colour tolerances but use the smaller repeated-patch footprint.
+SURFACE_COMPLEMENT = SURFACE_DEFAULT._replace(step=SURFACE_REPEATED.step, area=SURFACE_REPEATED.area)

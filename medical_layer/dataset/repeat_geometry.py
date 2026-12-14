@@ -34,13 +34,18 @@ def repeated(samples):
     return np.asarray(result, np.float32).reshape(-1, 2, 2)
 
 
-def assess_windows(pairs, middle_ns):
+def split_points(pairs, middle_ns):
     early = repeated(p for t, p in pairs if t < middle_ns)
     late = repeated(p for t, p in pairs if t >= middle_ns)
-    matrix = fit_plane(early)
     novel = [p for p in late if all(np.min(np.linalg.norm(p-q, axis=1)) >
                                     config.PAIR_ERROR_PX for q in early)]
     fresh = np.asarray(novel, np.float32).reshape(-1, 2, 2)
+    return early, late, fresh
+
+
+def assess_windows(pairs, middle_ns):
+    early, late, fresh = split_points(pairs, middle_ns)
+    matrix = fit_plane(early)
     return dict(split_ns=middle_ns, fit=assess_plane(matrix, early),
                 later=assess_plane(matrix, late), new_locations=assess_plane(matrix, fresh),
                 repeated_early=early.tolist(), repeated_late=late.tolist(),
