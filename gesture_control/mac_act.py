@@ -60,6 +60,8 @@ _KIND = {"whatsapp": "send-whatsapp", "email": "send-mail", "imessage": "send-me
 _CONFIRM = {
     "send-whatsapp": ("send the message", "yes send the message", "send message"),
     "send-whatsapp-group": ("send the message", "yes send the message", "send message"),
+    "whatsapp-draft": ("send the message", "yes send the message", "send message"),
+    "whatsapp-session": ("start replying", "start the conversation"),
     "send-message": ("send the message", "yes send the message", "send message"),
     "send-mail": ("send the email", "yes send the email", "send email"),
     "destroy": ("delete it", "yes delete it"),
@@ -128,6 +130,9 @@ class Action:
         if self.kind == "send-whatsapp-group":
             name, _search, body = self.data
             return f"{say} TO SEND THIS WHATSAPP\nTo: {name}\n{body}\nIt will leave this Mac."
+        if self.kind == "whatsapp-draft":
+            chat, body, _ = self.data
+            return f"{say} TO SEND THIS WHATSAPP\nTo: {chat.name}\n{body}\nIt will leave this Mac."
         if self.kind == "send-message":
             name, address, body = self.data
             return f"{say} TO SEND THIS IMESSAGE\nTo: {name} ({address})\n{body}\nIt will leave this Mac."

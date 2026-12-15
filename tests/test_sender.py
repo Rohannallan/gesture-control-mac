@@ -229,6 +229,11 @@ class Routes(unittest.TestCase):
         self.assertIn("did not open", detail)
         self.assertEqual(len(calls), 1)
         self.assertIn("/usr/bin/open", calls[0])
+        self.assertIn("phone=9198000", calls[0][-1])
+        self.assertNotIn("text=", calls[0][-1])
+        self.assertNotIn("hello", calls[0][-1])
+        self.assertIn('keystroke "a" using command down', _PERSON_SCRIPT)
+        self.assertNotIn("set value of messageBox", _PERSON_SCRIPT)
 
     def test_the_group_script_compiles(self):
         with tempfile.TemporaryDirectory() as folder:

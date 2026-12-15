@@ -25,7 +25,6 @@ import subprocess
 import tempfile
 import threading
 import time
-import urllib.parse
 from dataclasses import dataclass
 from email.message import EmailMessage
 from pathlib import Path
@@ -440,7 +439,9 @@ def send_whatsapp(route, message, wait=True):
 
 
 def _send_whatsapp(route, message):
-    url = f"whatsapp://send?phone={route.address}&text={urllib.parse.quote(message)}"
+    # The phone link opens the chat only. Putting the note in the link as well filled the box,
+    # and the script then wrote it again, so one send carried the note twice.
+    url = f"whatsapp://send?phone={route.address}"
     try:
         opened = subprocess.run(["/usr/bin/open", "-a", "WhatsApp", url], check=False, timeout=15)
     except (OSError, subprocess.TimeoutExpired):
@@ -460,8 +461,8 @@ def _send_whatsapp(route, message):
     return "sent", "WhatsApp accepted the send."
 
 
-# Paste the note into the open chat, then send it. The phone link does not refresh
-# the draft when that chat is already on screen, which dropped the follow-up note.
+# Replace the draft, then send. Selecting all before the paste keeps one copy: a draft
+# already in the box is overwritten, and setting the box's value had been appending.
 _PERSON_SCRIPT = """
 on run argv
     set noteText to item 1 of argv
@@ -475,19 +476,16 @@ on run argv
     tell application "System Events"
         tell process "WhatsApp"
             set frontmost to true
-            set wrote to false
             repeat with messageBox in text areas of window 1
                 try
                     set focused of messageBox to true
-                    set value of messageBox to noteText
-                    set wrote to true
                     exit repeat
                 end try
             end repeat
-            if wrote is false then
-                keystroke "v" using command down
-                delay 0.3
-            end if
+            keystroke "a" using command down
+            delay 0.15
+            keystroke "v" using command down
+            delay 0.3
             key code 36
         end tell
     end tell

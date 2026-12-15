@@ -102,7 +102,11 @@ def _clean(data):
                 return None
             nicknames.append(title)
         facts = [" ".join(str(fact).split()) for fact in person.get("facts") or [] if str(fact).strip()]
-        people.append({"name": name, "to_rohan": role, "nicknames": nicknames, "facts": facts})
+        entry = {"name": name, "to_rohan": role, "nicknames": nicknames, "facts": facts}
+        chat_title = person.get("whatsapp_chat")
+        if isinstance(chat_title, str) and chat_title.strip():
+            entry["whatsapp_chat"] = chat_title.strip()
+        people.append(entry)
     known = {person["name"].casefold(): person["name"] for person in people}
     links = []
     for link in data.get("links") or []:
