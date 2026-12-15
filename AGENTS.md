@@ -146,6 +146,8 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   emergency alerts, the wake word and exact commands never wait for OpenAI, and keep working
   without a connection.
 
+- Named WhatsApp chats may be opened and read directly when the owner asks (7 December 2026). A spoken read stays on the Mac and out of model history. A requested summary or draft sends the relevant text only after Ruby says so. A draft still requires the exact spoken send confirmation. The owner may also authorize a WhatsApp reply session by confirming its named chat, topic, time limit and message cap with “Ruby, start replying.” That grant is for one chat and one session. Ruby identifies herself in the first message, uses only that chat for reply context, and stops on request, on a manual outgoing reply, or when it cannot verify the send. This grant cannot authorize any other Mac action.
+
 - Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's
   forecast from Open-Meteo (`gesture_control/weather.py`). Only the chosen city's coordinates, rounded
   to 0.1°, are sent, never the Mac's position; no key, no account. Heat is judged by IMD's published
@@ -191,20 +193,27 @@ Drop or decimate lower-priority work before adding pointer latency.
 - No dead code and no commented-out code.
 - If unsure whether to add an abstraction: do not add it yet.
 
-## Two cameras
+## Cameras and hardware
 
-Owner, 6 December 2026 (`docs/cameras/PLAN.md`). This replaces "multi-camera" in the V2 out-of-scope list.
+Owner, 6 December 2026 (`docs/cameras/PLAN.md`), widened 13 December 2026: the one-view rule was
+written before there was a multi-camera setup. He has two cameras now, expects two or three more,
+and plans hardware of his own. These rules change as the setup grows. This replaces "multi-camera" in the V2 out-of-scope list.
 
-- The Mac's camera and a USB webcam are found by name, never by number. A camera that is
+- Cameras are found by name, never by number, and there may be any number of them. A camera that is
   missing is said, never silently replaced.
-- One camera moves the cursor at a time, at 640x480, the size the cursor was tuned at.
-  Gesture control goes to the camera the owner chooses.
+- The everyday cursor is still moved by one camera at a time, at 640x480, the size it was tuned
+  at, and goes to the camera the owner chooses. Several cameras may share it once recordings
+  show that beats one.
 - A switch lets go of anything held. The hand on the new camera must come into view and settle
   before it can click.
 - Each camera's measurements keep their own source and timestamps.
-- The two views are not fused into one picture or into 3D. The exception is a depth experiment
-  the owner asked for, which has its own recordings and is read by nothing until it is shown to
-  work.
+- Gesture control may combine several cameras' hand points into 3D (owner, 13 December 2026).
+  Live control reads a combined measurement only after recordings show it beats one camera;
+  `experiments/hand_depth.py` is the first. Losing a camera loses what it added, never the
+  cursor. The medical layer's rule on combining views is unchanged: each camera keeps its own
+  evidence.
+- The owner's own hardware may become an input too. Each device is its own source, with its own
+  timestamps, and its absence is said. Write it into `docs/cameras/PLAN.md` before building for it.
 - Every connected camera opens for every vertical, and each checks faces in its own pictures, unless
   he says "use one camera" (owner, 8 December 2026: "use all the tools at once").
 - Identity is checked per camera. A body one camera sees is named from the other camera's confirmed

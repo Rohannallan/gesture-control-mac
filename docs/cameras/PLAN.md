@@ -41,8 +41,10 @@ C1, C2 and C3 are built (see "Order of work"). The owner found the Kreo at 60 fr
 | **More detail where it matters** | 1080p at 60 for watching only: a face or body far from the desk, and the surroundings | 1080p is never used for the cursor: the hand model shrinks every picture anyway, and a 16:9 picture changes how far the hand travels to cross the screen |
 | **Finer movement measures** | At 60 a second the medical layer can see shaking up to 30 times a second, not 15 | Lab scenarios re-run at 60 |
 
-Not planned now: combining both pictures into 3D (calibration, synchronised frames). Each camera
-stays a separate view.
+Combining views into 3D was not planned here until 13 December 2026, when the owner asked for it for
+gesture control (3D models held and turned with both hands) and said two or three more cameras and
+his own hardware are likely. The first step is C8 below. The medical layer still keeps each camera
+separate.
 
 ## Modes (job 3)
 
@@ -253,3 +255,16 @@ Each phase gets its own commit and tests.
    - 60-frame cursor recordings to decide on `GESTURE_FRAMES`;
    - side-view recordings for the medical layer;
    - your face enrolled through the Kreo.
+9. **C8 Hand depth from two cameras (owner, 13 December 2026). First take done, both cameras kept for the 3D workshop:**
+   [results](../experiments/2026-12-13-hand-depth.md).
+   `experiments/hand_depth.py PLACE`, about four minutes, with the Kreo on his right first. It
+   compares the distance of a hand from the screen as found by the Mac's camera alone (two ways)
+   and by both cameras, at distances none was calibrated at, and while sliding and tilting. It also
+   counts how often each camera keeps two crossed hands. Nothing live reads it.
+   - Tilting a hand in place: 1.4 cm of false movement with both, 9 to 10 with the Mac's alone.
+   - The Mac's pictures arrive about 40 ms after the Kreo's: pair them with that allowed for.
+   - Built on it: `gesture_control/workshop.py`, a first 3D model turned and moved by both hands. It
+     finds the Kreo's place from ten seconds of a moving hand, with no tape (0.03 s to work out on the
+     take's push, and 2 cm of false movement on its tilt). Tried live on 13 and 14 December (docs/workshop/PLAN.md).
+   - Not settled: distance in true centimetres, and the Kreo at other places ("diagonal", "above").
+   - Before a third camera: `cameras.other()` and combined mode assume exactly two.

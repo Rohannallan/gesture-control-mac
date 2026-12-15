@@ -13,7 +13,7 @@ from gesture_control import (analysis, body, capture, derive, diagnostics, dicta
                              room, held_check, things, vision, languages, heat, mac_read, mac_act, aevron, obsidian, family,
                              voice_id, body_scan, identity_ask, body_measure, body_check, scale, intent, interaction, lab,
                              lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking,
-                             views, watch_camera)
+                             views, watch_camera, hand_rig, manipulate, workshop, calibrate, lens)
 
 TUNING = sorted(name for name in vars(config) if name.isupper())
 
@@ -21,7 +21,7 @@ TUNING = sorted(name for name in vars(config) if name.isupper())
 class SingleSource(unittest.TestCase):
     def test_every_module_uses_the_config_values_themselves(self):
         modules = [g, analysis, body, capture, derive, diagnostics, dictation, dual_pinch, edits, face_id, gestures, head, hotkey, identity, intent, observations, assist, hand_signs, drop, posture_report, body_profile, skeleton, posture, continuity, face_signs, surroundings, breathing, activity, proof_report, health_profile, risk, held, room, held_check, things, vision, rooms, languages, heat, mac_read, mac_act, aevron, obsidian, family, voice_id, body_scan, identity_ask, body_measure, body_check, scale,
-                   interaction, lab, lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking, views, watch_camera]
+                   interaction, lab, lab_view, mapping, output, perception, pipeline, recording, replay, signals, theme, tracking, views, watch_camera, hand_rig, manipulate, workshop, calibrate, lens]
         used = set()
         for module in modules:
             for name in TUNING:

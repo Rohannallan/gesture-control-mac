@@ -591,3 +591,117 @@ SCAN_TURN_S = 3.0
 # his tape: a circumference within TAPE_ROUND_CM. Outside, it is doubtful.
 TAPE_ROUND_CM = 2.0
 
+
+# --- The 3D workshop (workshop.py): a model held and turned with both hands ------------------
+# Evidence: docs/experiments/2026-12-13-hand-depth.md, the take `side`. Distances are in cm.
+# Picture heights a centimetre covers at 1 cm from the Mac's camera, per the hand model's own
+# metre: 71.6 over the nine calibration holds of that take. It sets the scale of everything here,
+# so an error in it makes the space a little larger or smaller, never bent.
+MAC_FOCAL = 0.716
+# The same for the Kreo at 640x480, in picture heights. Found with its place from one hand, it ran anywhere
+# from 0.6 to 2.0 and took the place with it. It is the lens's own, so it is fixed: at 1.1 all five takes
+# fitted as well as at their own best, and halves of one take put the Kreo within 5 cm of each other.
+KREO_FOCAL = 1.1
+# The Mac's pictures reach the program about this long after the Kreo's of the same moment.
+# Moving hands in five takes fitted best at 30 ms four times and 20 ms once.
+KREO_LEAD_S = 0.03
+KREO_FRESH_S = 0.05  # no Kreo picture this near the wanted moment: the Mac's camera alone
+# Calibrating with the printed board (calibrate.py): so many different views for each lens, and of both at
+# once, with more held back to check them. A view counts when the board stood still between two looks, and is
+# new when it is this far from the others. First values, to be set by his own calibrations.
+BOARD_VIEWS = 15
+BOARD_PAIRS = 10
+BOARD_CHECKS = 4
+BOARD_MIN_CORNERS = 8  # of 15
+BOARD_STILL_PX = 1.0
+BOARD_APART_PX = 35.0
+BOARD_LENS_PX = 0.8
+BOARD_OFF_MM = 5.0
+# One hand in both pictures: how far apart the two lines of sight may pass (Kreo picture heights),
+# and how far the pair may be from the Mac's own distance, which tilting moved by up to 10 cm.
+RIG_MISS = 0.12
+RIG_DISAGREE_CM = 18.0
+RIG_REACH_CM = (12.0, 110.0)
+# Setting up the Kreo: this long with one open hand, covering at least this much distance.
+RIG_SETUP_S = 10.0
+RIG_SETUP_RANGE_CM = 12.0
+# A set-up is kept only if it fits. Over 39 stretches of ten seconds in the workshop's takes, the 34 good ones:
+# four pictures in five within 0.010 Kreo picture heights, the palm's length within 12% (its middle half), and
+# the palm facing within 39 degrees of what each camera reads alone. The 5 bad ones each broke one of these.
+RIG_FIT = 0.012
+RIG_PALM_VARIES = 0.2
+RIG_FACING_DEG = 45.0
+# While he works, the last RIG_WATCH pictures of one hand say whether the Kreo still stands where it did: four in
+# five missed by 0.010 picture heights (0.019 at most in nine stretches of ten) with its place right, 0.052 with
+# it 5 cm and 5 degrees out, 0.105 with 10 and 10. Past RIG_SLIPPED it is looked for again.
+# One look in ten misses with nothing moved, so it takes RIG_SLIPPED_LOOKS in a row.
+RIG_WATCH = 60
+RIG_SLIPPED = 0.025
+RIG_SLIPPED_LOOKS = 3
+# A place found from ten seconds was up to 20 cm out, and from a whole take 2 or 3: it is worked out again at
+# twice the samples each time, until there are this many times as many.
+RIG_SETTLED = 8
+# The Kreo sees hands but fewer than RIG_MATCHED of them fit over RIG_CHECK_FRAMES: it has moved.
+RIG_CHECK_FRAMES = 90
+RIG_MATCHED = 0.3
+# Between two pictures a hand's distance from both cameras jumped by up to 12 cm in the takes `first` and
+# `second`, the Kreo's reading having gone wrong. More than this beyond the Mac's own change is faded in.
+RIG_JUMP_CM = 3.0
+# The palm's turn read from both pictures is used while its five points make the hand model's palm to within
+# this (0.67 cm in the middle, 1.02 for nine in ten), and its leaps beyond the Mac's own turn are taken out.
+RIG_PALM_CM = 1.2
+RIG_TURN_JUMP_DEG = 15.0
+DEPTH_BLEND_S = 0.5  # a change between one camera and two is faded in over about this long
+# A lowered hand sat 0.40 to 0.45 picture heights below the middle, raised hands at most 0.21.
+WORKSHOP_LOWERED = 0.33
+# The grip. It closes as a click pinch does (PINCH_ENTER), wherever the middle finger is. It opens when
+# the fingers read plainly apart (PINCH_OPEN) for this many pictures, or slack for this long. With the
+# cursor's rules the holds of `first` and `second` broke 58 times, 9 of them closing again within 0.35 s;
+# with these 48 and 4, and a real release is one picture later (median).
+WORKSHOP_OPEN_FRAMES = 3
+WORKSHOP_SLACK = 0.40
+WORKSHOP_SLACK_S = 0.4
+# One Euro smoothing of a hand's point in cm, and of the way its palm faces in degrees. Chosen on the 43
+# holds of `first` and `second` (docs/workshop/PLAN.md).
+WORKSHOP_MIN_CUTOFF = 0.5
+WORKSHOP_BETA = 0.1
+WORKSHOP_TURN_MIN_CUTOFF = 0.5
+WORKSHOP_TURN_BETA = 0.04
+# The palm's reading made four fifths of the shake of a model held in one hand. It may tremble this far
+# before the model turns, and turns the model no faster than this.
+WORKSHOP_TURN_SLACK_DEG = 2.0
+WORKSHOP_TURN_MAX_DEG_S = 240.0
+# Where a hand is level with the middle of the scene (cm from the Mac's camera: across, down, out),
+# the middle of where the owner held his in the take `first`, and cm in the scene for each cm of hand.
+WORKSHOP_REST_CM = (0.0, 5.0, 46.0)
+WORKSHOP_REACH = 0.8
+WORKSHOP_EYE_CM = 62.0  # how far in front of the middle of the scene the viewer is
+WORKSHOP_TOUCH_CM = 1.5  # a hand this close beside the model, as seen on the screen, is on it
+# and a pinch this close takes it. In the take `second` 9 of 11 pinches beside the model were 2.5 to 8 cm
+# off it, and most of them went on to tilt the hand by 45 to 110 degrees: they were meant to hold it.
+WORKSHOP_NEAR_CM = 8.0
+# One hand moves the model by a point this far from its palm's centre to its wrist, and turns it by its
+# palm. Over the 242 wrist turns of `second`, `third` and `fourth` the fingertips moved 6.1 cm, the palm
+# 4.2 and the wrist 2.9 (medians): the hand turns about its wrist. Further out the point shakes more.
+WORKSHOP_ARM = 0.75
+# Opening the fingers turned the palm's reading by 8 degrees (median of the 18 releases of `first`),
+# over the four pictures before they read open for two. It takes three now, so a model let go is left as it
+# was held this long before.
+WORKSHOP_LET_GO_S = 0.17
+WORKSHOP_SETTLE_S = 0.12
+WORKSHOP_TURN_DEG = 6.0  # a pinch beside the model: degrees of turn for each cm moved
+WORKSHOP_MIN_SPAN_CM = 5.0  # both hands closer than this in the scene do not resize or turn
+WORKSHOP_SCALE = (0.3, 4.0)
+# How far the model's middle may go from the scene's, where the screen shows 30 across and 19 up. A
+# model grown larger may go further across and up by as much, so that any part of it can be looked at.
+# At (18, 11) it was stopped for 15 of the 86 seconds of holding in `first` and `second`.
+WORKSHOP_BOUNDS_CM = (24.0, 15.0, 40.0)
+# A throw: let go while turning faster than this. The spin fades to a third in WORKSHOP_SPIN_S.
+WORKSHOP_THROW_DEG_S = 60.0
+WORKSHOP_SPIN_S = 2.0
+WORKSHOP_MAX_SPIN_DEG_S = 540.0
+# Two quick pinches in place put the model back.
+WORKSHOP_TAP_S = 0.3
+WORKSHOP_TAP_PAIR_S = 0.6
+WORKSHOP_TAP_CM = 1.5
+WORKSHOP_RESET_S = 0.5
