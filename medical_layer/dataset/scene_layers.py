@@ -64,7 +64,8 @@ class FrameChange:
 class Layers:
     """Compare two quiet intervals only while the original view is supported."""
 
-    def __init__(self):
+    def __init__(self, *, reference_tick=config.ROOM_REFERENCE_TICK):
+        self.reference_tick = reference_tick
         self.history = deque(maxlen=config.ROOM_HZ)
         self.visibility = deque(maxlen=config.MATCH_FRAMES)
         self.reference = None
@@ -98,7 +99,7 @@ class Layers:
             lo, hi = cv2.min(lo, im), cv2.max(hi, im)
         steady = cv2.inRange(cv2.subtract(hi, lo), (0,)*3, (config.CHANGE_CHANNEL,)*3)
         stable = (steady != 0) & ~recent
-        if tick == config.ROOM_REFERENCE_TICK:
+        if tick == self.reference_tick:
             self.reference = (small, stable, lo, hi)
             self.full_reference = image.copy()
         if self.reference is None:

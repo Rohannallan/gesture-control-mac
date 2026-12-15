@@ -81,7 +81,7 @@ def local_changes(reference, current, offset, border):
                 uniform_offsets=uniform_offsets(expected, current, frac, border))
 
 
-def stationary_support(reference, current, corners):
+def stationary_support(reference, current, corners, *, reject_drift=False):
     """Check the fixed-view hypothesis across spatially distributed features."""
     src, dst = reference, current.astype(np.uint8)
     if corners is None or len(corners) < config.ANCHOR_COUNT:
@@ -95,7 +95,11 @@ def stationary_support(reference, current, corners):
     flow = (points - corners).reshape(-1, 2)
     # Test a fixed-view hypothesis using distributed stationary features. Motion elsewhere
     # is allowed. A translation still needs both phase and independent pixel support.
-    matches = valid & (np.linalg.norm(flow, axis=1) <= config.ANCHOR_TOLERANCE)
+    displacement = np.linalg.norm(flow, axis=1)
+    # A minority of fixed-looking points can hide coherent subpixel drift.
+    if reject_drift and np.median(displacement[valid]) > config.ANCHOR_TOLERANCE:
+        return None
+    matches = valid & (displacement <= config.ANCHOR_TOLERANCE)
     count = int(matches.sum())
     if count < config.ANCHOR_COUNT:
         return None

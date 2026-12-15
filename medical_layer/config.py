@@ -124,3 +124,12 @@ ROOM_REFERENCE_TICK = 36     # same 3.6 s setup picture as result 17, not known 
 # Offline complementary patch test on development video only, see result 19.
 # Keep default colour tolerances but use the smaller repeated-patch footprint.
 SURFACE_COMPLEMENT = SURFACE_DEFAULT._replace(step=SURFACE_REPEATED.step, area=SURFACE_REPEATED.area)
+
+# Offline auto-setup, 14 Dec paired home take and JPEG 93-95 repeats.
+# See result 20. Tiny frame differences can also occur in a genuinely still scene.
+REPEAT_GRID = (40, 24)
+REPEAT_MEAN = 0.24
+REPEAT_PEAK = 2
+# JPEG repeats averaged at most 0.54 levels on the 320 x 180 samples.
+# Check at both sizes so genuine low-amplitude texture changes survive.
+REPEAT_DETAIL_MEAN = 0.75
