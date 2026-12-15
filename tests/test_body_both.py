@@ -68,7 +68,8 @@ class _Bodies(_Both):
         def model(landmarker, interval=BODY_INTERVAL_S, name="body"):
             return _Body(name) if isinstance(landmarker, _Pose) else real(landmarker, interval, name)
 
-        for name, value in (("PoseLandmarker", _Pose), ("LatestModel", model),
+        # POSE_MODEL_PATH is only checked for existence: the model itself is _Pose.
+        for name, value in (("POSE_MODEL_PATH", Path(__file__)), ("PoseLandmarker", _Pose), ("LatestModel", model),
                             ("camera_places", lambda: {"mac": "front", "kreo": "right"})):
             patcher = mock.patch.object(app, name, value)
             patcher.start()
