@@ -92,6 +92,9 @@ the right people with evidence. The lab is its sandbox; one engine runs in both.
   Video for the dataset is recorded only with the consent of everyone in it.
 - Video stays at the site in the box and customer-hardware deployments, except a few seconds around an
   incident sent to our cloud where the customer agrees; otherwise skeletons only.
+- Body camera (owner, 14 December 2026; `SCOPE.md` §12): once an alert opens, picture, sound and location leave
+  the device at once, because it may be taken or smashed. The wearer agrees to this at setup. A lab alert still
+  never leaves the machine.
 - The owner's own recordings never leave the owner's machines.
 
 ## Safety of this machine
