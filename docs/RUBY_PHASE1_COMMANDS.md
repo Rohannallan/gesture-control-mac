@@ -3,7 +3,7 @@
 Run the shell commands below in Terminal on the Mac with the GestureLayer checkout.
 
 ```sh
-cd '/Users/rohanparthasarathy/Desktop/Gesture-control'
+cd path/to/gesture-control-mac
 ruby_training="$HOME/Library/Application Support/GestureLayer/ruby-intent/phase-1"
 ```
 

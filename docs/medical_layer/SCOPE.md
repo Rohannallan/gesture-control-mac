@@ -5,7 +5,7 @@
 
 > **Status, 15 December 2026.** This document is the intent. The code in `medical_layer/` is Phase 0:
 > cameras, the floor and visibility are being measured. It does not yet recognise a fall or send an
-> alert. The desk watcher that runs with Ruby today is separate, and the repository README describes it.
+> alert. The desk watcher that runs with Ruby today is separate, and the [user guide](../GUIDE.md#the-desk-watcher) describes it.
 
 Agreed by the owner, 9 December 2026 (§10).
 

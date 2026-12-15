@@ -258,7 +258,8 @@ matches what Ruby sees better than phone photos.
   that should catch it. Voice scenarios are tested in tests/, not replayed.
 - `emergency/medical.py`: the medical engine for one frame, now shared by the live app and
   the runner, so the lab tests exactly what production runs.
-- `emergency/lab_runner.py` replays every recording whose `--label` is a catalogue ID, in
+- `emergency/lab_runner.py` (removed 12 December 2026, kept at the tag
+  `product-baseline-2026-12-12`) replays every recording whose `--label` is a catalogue ID, in
   the lab scene with a sender that cannot reach the network, and writes
   `recordings/medical-lab-report.md`: each run against its expectation, then per rule the
   emergencies caught, hours of ordinary life, false check-ins and their rate per hour (§30).

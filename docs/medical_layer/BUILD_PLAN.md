@@ -7,7 +7,7 @@ building it are in `medical_layer/AGENTS.md`.
 **Status, 15 December 2026.** Phase 0 (foundations) is in progress. The notes in `results/` are
 measurements from that phase. Phases 1 and later are the plan, and they are not built. This package
 does not yet recognise a fall or send an alert. The desk watcher that runs with Ruby is a separate
-part, described in the repository README.
+part, described in the [user guide](../GUIDE.md#the-desk-watcher).
 
 **Why a rebuild.** The product as of 12 December 2026 is not usable on real footage: people are missed
 (especially lying down), boxes and points flicker, identities swap, surroundings are not understood,

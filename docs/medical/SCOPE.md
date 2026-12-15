@@ -1,6 +1,6 @@
 <!-- Status, 15 December 2026. This file is the specification, kept as agreed on 4 December 2026.
      It includes capabilities that need more hardware or clinical review. What runs today is
-     in the repository README and in docs/medical/PLAN.md. Section numbers (§) in PLAN.md,
+     in docs/GUIDE.md and in docs/medical/PLAN.md. Section numbers (§) in PLAN.md,
      SCENARIOS.md and AGENTS.md refer to this file. -->
 
 # GestureLair V4 — Medical Intelligence Master Scope

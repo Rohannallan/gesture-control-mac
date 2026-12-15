@@ -3,7 +3,7 @@
 **Status, 15 December 2026.** The title is the question that opened this note. Level 1 is what
 runs: Ruby can read the things below when asked, and a confirmed action can change a file, send
 a message, or run a command she has printed and read aloud. Passwords, the keychain and payments
-are refused. The repository README is the account of those limits. Levels 2 and 3 are not built.
+are refused. The [user guide](../GUIDE.md#ruby) is the account of those limits. Levels 2 and 3 are not built.
 
 Owner, 6 December 2026: "I want Ruby to have complete access over my Mac... it can read
 everything on my Mac and if it can also write access, what's the extent of it?" Then: "write

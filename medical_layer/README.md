@@ -23,7 +23,7 @@ rebuild has to pass.
 ## What runs today
 
 The desk watcher that can run beside Ruby is a different part of the repository. It lives in
-`emergency/` and in parts of `gesture_control/`. The [repository README](../README.md)
+`emergency/` and in parts of `gesture_control/`. The [user guide](../docs/GUIDE.md#the-desk-watcher)
 describes it: the lab stays on the Mac, a spoken request for help can message contacts, and
 a pose starts a check-in only after that rule has passed the lab.
 

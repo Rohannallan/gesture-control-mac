@@ -1,6 +1,6 @@
 # Ruby conversations on macOS
 
-The repository README is the account of who Ruby is and what she will and will not do.
+The [user guide](GUIDE.md#ruby) is the account of who Ruby is and what she will and will not do.
 This note is how one conversation turn runs.
 
 Launch Ruby with `.venv/bin/python -m gesture_control --ruby`. With GestureLayer active, say

@@ -1,7 +1,7 @@
 # Gesture Control Mac — V1.1 Implementation Handoff
 
 **Status:** Approved for implementation after successful V0 feasibility testing  
-**Repository:** `https://github.com/Rohannallan/gesture-control-mac` (private)  
+**Repository:** `https://github.com/Rohannallan/gesture-control-mac`  
 **Primary rule:** Preserve proven V0 behavior. Productionize it; do not rewrite it from theory.
 
 ## 1. Decision

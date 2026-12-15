@@ -1,6 +1,7 @@
 # Documents
 
-Start with the [repository README](../README.md). It is the account of what runs today.
+Start with the [repository README](../README.md) for what this is, and the [user guide](GUIDE.md) for
+how to run it.
 The files in this folder are the design, the measurements, and the rules the code was
 built under. A date on a note is the day that measurement was made.
 
@@ -67,7 +68,7 @@ an alert is sent. Phases after 0 are written in the plan and are not built.
 | [Build plan](medical_layer/BUILD_PLAN.md) | The phases, and the status of Phase 0 |
 | [Lessons](medical_layer/LESSONS.md) | Failures of the first product, kept as checks |
 | [Data](medical_layer/DATA.md) | Datasets, source and terms. The files themselves are not in git |
-| [Results](medical_layer/results/) | One note per measurement |
+| [Results](medical_layer/results/README.md) | One note per measurement |
 | [Use cases](medical_layer/USE_CASES.md) | The situations the product is being designed for |
 | [Places](medical_layer/USE_CASE_PLACES.md) | How a place type changes what is normal |
 
@@ -76,7 +77,7 @@ The package README is [medical_layer/README.md](../medical_layer/README.md).
 ## Workshop
 
 [Workshop plan](workshop/PLAN.md). The live program is `gesture_control/workshop.py`,
-described in the repository README. Hand depth, the first combined-camera measurement,
+described in the [user guide](GUIDE.md#the-workshop). Hand depth, the first combined-camera measurement,
 is in [experiments/2026-12-13-hand-depth.md](experiments/2026-12-13-hand-depth.md).
 The cursor still follows one camera. A combined 3D point is used for live control only
 after recordings show it beats that.
