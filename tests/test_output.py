@@ -124,15 +124,21 @@ class Boundary(unittest.TestCase):
         files = [Path(ROOT) / "gesture_v0.py", *sorted((Path(ROOT) / "gesture_control").glob("*.py"))]
         return {f.name: f.read_text().replace("QuartzMouseOutput", "") for f in files}
 
-    def test_only_the_output_module_and_the_shortcut_listener_use_quartz(self):
+    def test_only_the_listed_modules_use_quartz(self):
         # capture.py reads camera pixels through CoreVideo, which PyObjC ships inside Quartz.
+        # mac_read.py lists the windows on screen, to find the one Ruby was asked to read.
         self.assertEqual([name for name, text in self.sources().items() if "Quartz" in text],
-                         ["capture.py", "hotkey.py", "output.py"])
+                         ["capture.py", "hotkey.py", "mac_read.py", "output.py"])
 
     def test_capture_uses_quartz_for_pixel_buffers_only(self):
         used = set(re.findall(r"Quartz\.(\w+)", self.sources()["capture.py"]))
         self.assertTrue(used)
         self.assertEqual({name for name in used if not name.startswith(("CVPixelBuffer", "kCV"))}, set())
+
+    def test_reading_the_mac_uses_quartz_for_the_window_list_only(self):
+        used = set(re.findall(r"Quartz\.(\w+)", self.sources()["mac_read.py"]))
+        self.assertTrue(used)
+        self.assertEqual({name for name in used if not name.startswith(("CGWindowList", "kCGWindowList", "kCGNullWindowID"))}, set())
 
     def test_only_the_output_module_creates_or_posts_events(self):
         for name, text in self.sources().items():
