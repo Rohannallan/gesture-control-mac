@@ -54,7 +54,7 @@ flowchart LR
     R -.-> T[Replay and<br/>regression tests]
 ```
 
-Every rule came from a recording. Some of the problems, and what fixed them:
+The rules are tuned on recordings. Some of the problems, and what fixed them:
 
 | Problem | Cause found | Result |
 |---|---|---|
