@@ -3,6 +3,10 @@
 > Kept from the Gesture-control repository (12 December 2026): what the product is. Where it differs
 > from `BUILD_PLAN.md` (how it is built, in what order), the plan wins.
 
+> **Status, 15 December 2026.** This document is the intent. The code in `medical_layer/` is Phase 0:
+> cameras, the floor and visibility are being measured. It does not yet recognise a fall or send an
+> alert. The desk watcher that runs with Ruby today is separate, and the repository README describes it.
+
 Agreed by the owner, 9 December 2026 (§10).
 
 The owner, 9 December 2026: "Think of it like a real time surveillance system which keeps track of
@@ -59,6 +63,7 @@ who answers first, and who confirms before emergency services.
 | Classroom / college | Students, teachers | Heads on desks, sleeping, play, sport | Desks, benches | Teacher / staff | Teacher or campus security |
 | Office | Staff, visitors | Sitting on the floor, napping in a break room | Sofas, break rooms | Floor warden / reception | Warden or security |
 | Street / public area | Passers-by | Sitting on kerbs, sleeping on benches, crowds at events | Benches | Site security / control room | Control-room operator |
+| A person wearing a body camera (§12) | The wearer, and whoever comes near | Running for a bus, hugs, crowded trains, sport, dropping the phone | None | Her chosen contacts and the control room, together | Control-room operator |
 
 Rest zones are proposed by the system from the picture and confirmed by a person once (research:
 open-vocabulary detectors find furniture but mislabel it in clutter). What counts as normal in each
@@ -146,11 +151,14 @@ someone acknowledged.
   incident for the responder, and recordings taken with consent for the dataset.
 - Medical profiles stay per person, encrypted, and only enrolled people have one.
 - Faces are blurred in anything that leaves the site.
+- **Body camera exception (§12):** once an alert opens, picture, sound and location leave the device at once.
 
 ## 9. Not in this scope now
 
-Diagnosis of any kind; automatic calls to 112/108; violence detection; drowning; vehicles and road
-accidents as such (a person down in a street is in scope); wearables and medical devices (later,
+Diagnosis of any kind; automatic calls to 112/108; violence detection, except fights as a cause of injury
+(`BUILD_PLAN.md`) and force against a body-camera wearer (§12); drowning; vehicles and road
+accidents as such (a person down in a street is in scope); wearables other than the body camera (§12) and
+medical devices (later,
 `Devices records and medical AI` report); reading medical documents (later, a local model).
 
 ## 10. The owner's decisions (9 December 2026: "i agree with all the points")
@@ -176,3 +184,48 @@ accidents as such (a person down in a street is in scope); wearables and medical
 4. **Public videos**: no consent needed for videos already public; licence risk accepted for now,
    to measure and to train the prototype.
 
+## 12. Body camera for personal safety (owner, 14 December 2026)
+
+In scope, built on this same engine and not as a separate product. A person, first of all a woman walking alone at
+night, wears a small camera that watches as they walk. If they are hit, grabbed, forced or cannot respond, the system
+raises an alert with their live location and evidence. How each build phase is reused is in `BODY_CAMERA.md`.
+
+- **What it recognises**: force, distress, a call for help, no answer while someone is close, and the camera covered,
+  torn off or lost during a threat. A person approaching or staying near raises attention only. It never labels a
+  stranger as dangerous and never names a crime.
+- **Sexual assault, including rape, is in scope** (owner). The system raises the alert on what leads to it and surrounds
+  it: being followed, blocked, grabbed, held, moved by force, calling out, or not answering with someone close. It must
+  not depend on a scream or a struggle, because many people freeze. The alert says what was observed, not the crime.
+- **This evidence is the most private the system holds.** The wearer decides who sees it. Chosen contacts get the alert
+  and location; pictures and sound go to them only if the wearer agreed to that at setup. Every viewing is logged.
+- **Inputs**: picture, sound, movement and location. The wearer is not in the picture, so their own state comes
+  from movement and sound.
+- **Evidence must leave the device** (owner). Once an alert opens, picture, sound and location are sent off the phone
+  at once and continuously, because it may be taken or smashed. Before an alert, only a short loop is kept on
+  the device and overwritten. The wearer agrees to this when setting it up.
+- **If the device goes silent during a threat, the server raises the alert.** Losing signal at any other time is
+  "unavailable", not an attack.
+- **Who is told**: the wearer's chosen contacts and the control room together, then onwards until a person accepts.
+- **The wearer is in control**: only they choose who sees their location, and they can stop at any time. No one can
+  switch it on secretly. A duress code appears to cancel while sending the alert.
+- **Unchanged**: no face recognition of strangers; a person agrees before 112; nothing claims help is coming until
+  someone accepted; lab alerts never leave the machine; its results are scored apart from fixed cameras.
+- **Still open**: where evidence is stored and for how long; who may see unblurred faces; who runs the control room.
+
+## 13. Casualty care (owner, 14 December 2026: "try and build it properly")
+
+The long-term goal of this engine, not a separate product. After an accident or attack, several people are hurt and a few
+are helping. The system shows who is down, who is helping, what care it saw each person receive, and when each was last
+seen. Steps are in the casualty track of `BUILD_PLAN.md`.
+
+- **Every entry links to its evidence** and is marked seen, estimated or unknown. Someone out of view is "last seen" with a
+  time, never "stable".
+- **It records care; it does not judge it.** "Strap placed on left leg, 14:32" is an observation. Whether a tourniquet is
+  tight enough, how serious an injury is and who is treated first stay with the person giving care, who can correct
+  any entry.
+- **Identity mix-ups are the worst error.** When two people could be confused, the record says so and keeps them apart.
+- **First actions to recognise**: tourniquet, bandage, chest compressions. Others only after these pass.
+- **Voice and numbered wristbands are helpers**: they label training footage, check the cameras and keep the record going
+  when a camera loses someone. They do not replace seeing.
+- **Not in this section**: weapons, targeting, advice on treatment, internal injury, deciding who has died.
+- **Unchanged**: one incident per person, a person agrees before 112, lab alerts never leave the machine.

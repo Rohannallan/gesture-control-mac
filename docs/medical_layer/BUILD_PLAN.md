@@ -4,6 +4,11 @@ Owner, 12 December 2026. The plan for the medical layer, a vertical of its own i
 repository. `SCOPE.md` says what the product is; where the two differ, this plan wins. The rules for
 building it are in `medical_layer/AGENTS.md`.
 
+**Status, 15 December 2026.** Phase 0 (foundations) is in progress. The notes in `results/` are
+measurements from that phase. Phases 1 and later are the plan, and they are not built. This package
+does not yet recognise a fall or send an alert. The desk watcher that runs with Ruby is a separate
+part, described in the repository README.
+
 **Why a rebuild.** The product as of 12 December 2026 is not usable on real footage: people are missed
 (especially lying down), boxes and points flicker, identities swap, surroundings are not understood,
 and incidents are not raised. It was built on small ready-made models and never measured on real clips
@@ -403,6 +408,35 @@ Real sites, with consent. *Pass:* the benchmark numbers hold on site, or the gap
 - More events: breathing difficulty, seizures, crowd crush, sound (a thud, a scream, a call for help),
   as each is shown to work.
 - Ruby and gesture control joined to the product for the owner's own use.
+
+## Body camera track (owner, 14 December 2026)
+
+Personal safety for someone walking alone, on this same engine ([scope §12](SCOPE.md), [detail](BODY_CAMERA.md)).
+Scored apart from fixed cameras. It never holds up a fixed-camera phase.
+
+- **B1. Record**, beside phase 0: a phone on the chest records picture, sound and movement on one clock.
+  Normal life first, then staged scenes with trained adults.
+- **B2. Force from movement and sound**: impact, struggle, call for help, camera covered or lost.
+- **B3. Alert in the lab**, with phases 8 and 9. Evidence is sent off the device the moment an alert opens, tested
+  against a stand-in server on the same machine.
+- **B4. Who is around**, after phases 2 to 4: approach, blocking, staying near, with walking motion corrected (F29, F48).
+- **B5. Phone version**, with phase 11, then a small supervised trial.
+
+*Pass:* proposed marks are in [BODY_CAMERA.md](BODY_CAMERA.md), for the owner to confirm.
+
+## Casualty track (owner, 14 December 2026)
+
+The long-term goal of the same engine ([scope §13](SCOPE.md)). Scored apart. It never holds up a phase above, and each
+step passes before the next one starts.
+
+- **C1. Record first aid**, inside the staged scenes of B1, so the footage exists when it is needed. Rules for
+  staging are in [BODY_CAMERA.md](BODY_CAMERA.md#first-aid-scenes).
+- **C2. Who is down and who is helping**, fixed cameras, after phase 7.
+- **C3. The same from a moving camera**, after B4.
+- **C4. Three actions**: tourniquet, bandage, chest compressions, each with its start, end and evidence.
+- **C5. Several casualties and several cameras**: one number per casualty across all of them.
+
+*Pass:* set from the first recordings, before C2 starts. Casualties mixed up is always reported first and on its own.
 
 ---
 

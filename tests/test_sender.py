@@ -26,7 +26,7 @@ def _people():
 
 
 def _groups():
-    return [{"name": "DEVLOK🕉️🧿", "search": "DEVLOK"}]
+    return [{"name": "House circle", "search": "house"}]
 
 
 class Jobs(unittest.TestCase):
@@ -41,7 +41,7 @@ class Jobs(unittest.TestCase):
                     ("email", "amma@example.com", ""),
                     ("sms", "919800022222", ""),
                 ]),
-                ("DEVLOK🕉️🧿", [("whatsapp_group", "DEVLOK🕉️🧿", "DEVLOK")]),
+                ("House circle", [("whatsapp_group", "House circle", "house")]),
             ],
         )
         channels = [route.channel for person in job.recipients for route in person.routes]
@@ -56,7 +56,7 @@ class Jobs(unittest.TestCase):
             [(action.recipient, action.skill, action.perform) for action in plan],
             [
                 ("Amma", "whatsapp", True), ("Amma", "email", True), ("Amma", "sms", True),
-                ("DEVLOK🕉️🧿", "whatsapp_group", True),
+                ("House circle", "whatsapp_group", True),
             ],
         )
 
@@ -155,9 +155,9 @@ class LabAlerts(unittest.TestCase):
         self.assertEqual(lab.submit(job), "duplicate")
         report = lab.take_report("lab-manual-1")
         self.assertEqual([(item.name, item.channel, item.status) for item in report.attempts],
-                         [("Amma", "whatsapp", "simulated"), ("DEVLOK🕉️🧿", "whatsapp_group", "simulated")])
+                         [("Amma", "whatsapp", "simulated"), ("House circle", "whatsapp_group", "simulated")])
         self.assertTrue(all(not action.perform for action in report.plan))
-        self.assertEqual(report.spoken(), "Lab alert: it would have gone to Amma and DEVLOK🕉️🧿. Nothing was sent.")
+        self.assertEqual(report.spoken(), "Lab alert: it would have gone to Amma and House circle. Nothing was sent.")
 
 
 class Queue(unittest.TestCase):

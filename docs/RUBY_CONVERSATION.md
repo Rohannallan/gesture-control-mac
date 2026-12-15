@@ -1,5 +1,8 @@
 # Ruby conversations on macOS
 
+The repository README is the account of who Ruby is and what she will and will not do.
+This note is how one conversation turn runs.
+
 Launch Ruby with `.venv/bin/python -m gesture_control --ruby`. With GestureLayer active, say
 “Ruby, would one hand be easier?” When Bella offers to switch, say “Yes, do that.”
 After a normal reply, “make it shorter” works in the same conversation window. Press Return

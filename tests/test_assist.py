@@ -364,22 +364,27 @@ class Recipients(unittest.TestCase):
         job = job_from_contacts(
             "lab-1", note,
             [{"name": "Amma", "whatsapp": "919800011111", "email": ""}],
-            [{"name": "DEVLOK🕉️🧿", "search": "DEVLOK"}],
+            [{"name": "House circle", "search": "house"}],
         )
         self.assertEqual(job.message, note)
         self.assertEqual(
             [(person.name, person.routes[0].channel, person.routes[0].address, person.routes[0].search)
              for person in job.recipients],
-            [("Amma", "whatsapp", "919800011111", ""), ("DEVLOK🕉️🧿", "whatsapp_group", "DEVLOK🕉️🧿", "DEVLOK")],
+            [("Amma", "whatsapp", "919800011111", ""), ("House circle", "whatsapp_group", "House circle", "house")],
         )
 
-    def test_the_saved_list_includes_devlok(self):
-        path = Path(__file__).resolve().parents[1] / "gesture_control" / "assist_contacts.json"
-        if not path.is_file():
-            self.skipTest("local contact list is not in the repo")
-        _name, people, groups, _others = load_contacts(path)
-        self.assertEqual([person["name"] for person in people], ["Nana", "Amma"])
-        self.assertEqual([group["name"] for group in groups], ["DEVLOK🕉️🧿"])
+    def test_a_contacts_file_keeps_people_and_a_group(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "contacts.json"
+            path.write_text(json.dumps({
+                "name": "Alex",
+                "contacts": [{"name": "Sam", "whatsapp": "919800011111", "email": ""}],
+                "groups": [{"name": "House circle", "search": "house"}],
+            }), encoding="utf-8")
+            name, people, groups, _others = load_contacts(path)
+        self.assertEqual(name, "Alex")
+        self.assertEqual([person["name"] for person in people], ["Sam"])
+        self.assertEqual([group["name"] for group in groups], ["House circle"])
 
     def test_a_contact_can_carry_a_text_number(self):
         with tempfile.TemporaryDirectory() as folder:

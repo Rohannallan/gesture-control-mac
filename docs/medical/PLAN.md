@@ -1,8 +1,15 @@
 # Medical layer: plan
 
 The owner's scope is `docs/medical/SCOPE.md` ("GestureLair V4 — Medical Intelligence Master
-Scope", 4 December 2026). It is implemented in full. This file records the order, the owner's
-decisions about it, and what each phase delivers. Section numbers (§) refer to the scope.
+Scope", 4 December 2026). That document is the specification, including capabilities that still
+need hardware or clinical review. This file records the order, the owner's decisions, and what
+each phase delivers. Section numbers (§) refer to the scope.
+
+**Status, 15 December 2026.** The desk watcher described here runs with Ruby. The lab and the
+production sender are separate, and a lab alert stays on the Mac. A pose rule reaches production
+only after the lab passes it and it is listed in `PROMOTED_RULES`. A spoken request for help
+can message contacts. Ruby does not call 112 on her own. The rebuilt product for many people
+and many places is `medical_layer/`, still in Phase 0, and it is a different body of code.
 
 ## Decisions (owner, 4 December 2026)
 
