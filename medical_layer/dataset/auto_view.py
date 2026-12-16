@@ -9,7 +9,7 @@ from .. import config
 from .appearance_history import AppearanceHistory
 from .labels import identifier, require
 from .scene_change import check_image
-from .scene_layers import GROUND, INTERVAL, MAX_GAP, QUIET, Layers, residual
+from .scene_layers import DIFFERENT, GROUND, INTERVAL, MAX_GAP, QUIET, Layers, residual
 from .site import stationary_support, tile_values
 from .surface import SIZE
 from .temporal_surface import GroundWatch
@@ -17,7 +17,9 @@ from .temporal_surface import GroundWatch
 VERSION = "auto-view-02"
 
 
-def version(check_support, refine):
+def version(check_support, refine, regional=False):
+    if regional:
+        return VERSION+"-regional-fallback"
     if refine:
         return VERSION+"-boundary"
     return VERSION+"-supported" if check_support else VERSION
@@ -46,7 +48,12 @@ def corners(gray):
 class AutoView:
     """Select a quiet appearance reference from past frames. Never adopt a shifted view."""
 
-    def __init__(self, camera, view, *, check_support=False, refine=False):
+    def __init__(self, camera, view, *, check_support=False, refine=False, regional=False):
+        require(not regional or refine, "regional setup requires boundary checks")
+        self.regional = regional
+        self.first_ns = None
+        self.partial = False
+        self.setup_mask = None
         self.refine = refine
         self.check_support = check_support or refine
         require(identifier(camera) and identifier(view), "invalid camera or view")
@@ -64,6 +71,9 @@ class AutoView:
         self.previous = self.signature = None
         self.ground = GroundWatch(self.camera, complementary=True, check_support=self.check_support,
                                   refine=self.refine)
+        if self.gray is None:
+            self.first_ns = self.setup_mask = None
+            self.partial = False
         self.layers.history.clear()
         self.layers.visibility.clear()
         self.layers.raw_ground = None
@@ -74,14 +84,13 @@ class AutoView:
     def ready(self, epoch, gray, recent):
         if self.window and self.window[-1][0] != epoch:
             self.window.clear()
-        if recent is None or recent.mean() >= config.VERIFY_VIEW_FRACTION:
+        if recent is None or (not self.partial and recent.mean() >= config.VERIFY_VIEW_FRACTION):
             self.window.clear()
         self.window.append((epoch, gray))
         if len(self.window) < self.window.maxlen:
             return None
         first = self.window[0][1]
-        count = stationary_support(first, gray, corners(first))
-        if count is None:
+        if not self.partial and stationary_support(first, gray, corners(first)) is None:
             return None
         low = high = first
         for _, image in self.window:
@@ -89,7 +98,22 @@ class AutoView:
             high = cv2.max(high, image)
         changed = tile_values(cv2.subtract(high, low) > config.CHANGE_CHANNEL)
         stable = changed.mean(axis=(1, 3)) <= config.MAX_TILE_DIFFERENCE
-        return int(stable.sum()) if stable.mean() >= config.SETUP_MIN_STABLE else None
+        if stable.mean() < config.SETUP_MIN_STABLE:
+            return None
+        if self.partial:
+            self.setup_mask = cv2.resize(stable.astype(np.uint8), gray.shape[::-1],
+                                         interpolation=cv2.INTER_NEAREST) != 0
+            points = self.setup_points(first)
+            if stationary_support(first, gray, points, reject_drift=True) is None:
+                return None
+        return int(stable.sum())
+
+    def setup_points(self, gray):
+        pts = corners(gray)
+        if not self.partial or pts is None:
+            return pts
+        xy = pts[:, 0].astype(np.int32)
+        return pts[self.setup_mask[xy[:, 1], xy[:, 0]]]
 
     def update(self, camera, tick, time_ns, image):
         """One scheduled tick. Missing frames must have neither image nor timestamp."""
@@ -103,7 +127,7 @@ class AutoView:
         missed = self.tick is not None and tick != self.tick+1
         self.tick = tick
         row = dict(camera=camera, view=self.view, tick=tick, time_ns=time_ns,
-                   version=version(self.check_support, self.refine),
+                   version=version(self.check_support, self.refine, self.regional),
                    reference_ns=self.reference_ns, anchors=None,
                    stable_tiles=None, alignment=None, evidence_ns=[], ground_cells=None)
 
@@ -156,13 +180,18 @@ class AutoView:
         alignment = evidence["alignment"]
         row.update(alignment=alignment["state"], epoch=alignment["epoch"], reason=alignment["reason"])
         if self.gray is None:
+            if self.first_ns is None:
+                self.first_ns = time_ns
+            if self.regional and not self.partial and time_ns-self.first_ns >= config.REGIONAL_WAIT_NS:
+                self.window.clear()
+                self.partial = True
             if alignment["state"] == "observing":
                 row["stable_tiles"] = self.ready(alignment["epoch"], gray, recent)
             else:
                 self.window.clear()
             if row["stable_tiles"] is not None:
-                points = corners(gray)
-                count = stationary_support(gray, self.window[0][1], points)
+                points = self.setup_points(gray)
+                count = stationary_support(gray, self.window[0][1], points, reject_drift=self.partial)
                 if count is not None:
                     self.gray, self.points, self.size = gray, points, image.shape
                     self.texture = detail(gray)
@@ -172,17 +201,23 @@ class AutoView:
                     self.window.clear()
         check = dict(state="consistent") if self.gray is not None else None
         layer = self.layers.update(tick, small, recent, alignment, draft, check, image,
-                                   passage=self.ground.passage)
+                                   passage=self.ground.passage, reference_area=self.setup_mask)
         events = self.history.update(tick, layer, alignment, check)
         row.update(generation=self.generation, evidence_ns=evidence["evidence_ns"])
+        if self.regional:
+            row["regional_setup"] = self.partial
         if self.layers.reference is None:
             return dict(row, state="setup"), None, None
         if (recent is None or alignment["state"] != "observing"
                 or len(self.layers.history) < self.layers.history.maxlen):
             return dict(row, state="settling"), None, None
-        row.update(state="observed", ground_cells=int((layer == GROUND).sum()))
+        ground_count = int(np.count_nonzero(layer == GROUND))
+        quiet_count = int(np.count_nonzero(layer == QUIET))
+        if not (ground_count or quiet_count or np.any(layer == DIFFERENT)):
+            return dict(row, state="no_comparison"), None, None
+        row.update(state="observed", ground_cells=ground_count)
         if self.refine:
-            row["quiet_cells"] = int(np.count_nonzero(layer == QUIET))
+            row["quiet_cells"] = quiet_count
             raw = self.layers.raw_ground
             row["raw_cells"] = 0 if raw is None else int(raw.sum())
             row["floor_evidence"] = "patch" if row["ground_cells"] else (

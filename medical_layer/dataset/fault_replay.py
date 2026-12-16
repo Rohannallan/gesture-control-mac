@@ -50,9 +50,9 @@ def perturb(image, kind, previous, tick):
     return image
 
 
-def run_camera(folder, camera, times, origin, end, faults, *, check_support=False, refine=False):
+def run_camera(folder, camera, times, origin, end, faults, *, check_support=False, refine=False, regional=False):
     name = camera["label"]
-    view = AutoView(name, folder.name, check_support=check_support, refine=refine)
+    view = AutoView(name, folder.name, check_support=check_support, refine=refine or regional, regional=regional)
     samples = {(at-origin)//INTERVAL: i for i, at in schedule(times, origin, config.ROOM_HZ, end)}
     rows, last, previous, prior_index = [], -1, None, None
     cap = cv2.VideoCapture(str(local_file(folder, camera["video"])))
@@ -129,7 +129,7 @@ def audit(base, trial, faults):
     return checks
 
 
-def replay(folder, mapping, out, seconds=None, *, check_support=False, refine=False):
+def replay(folder, mapping, out, seconds=None, *, check_support=False, refine=False, regional=False):
     cameras, times = confirmed(folder, mapping)
     origin = min(ts[0] for ts in times)
     end = max(ts[-1] for ts in times)
@@ -146,7 +146,7 @@ def replay(folder, mapping, out, seconds=None, *, check_support=False, refine=Fa
             start = perf_counter_ns()
             jobs = {c["label"]: pool.submit(run_camera, folder, c, ts, origin, end,
                                             trials if c["label"] in affected else [],
-                                            check_support=check_support, refine=refine)
+                                            check_support=check_support, refine=refine or regional, regional=regional)
                     for c, ts in zip(cameras, times)}
             streams = {name:job.result() for name, job in jobs.items()}
             elapsed = perf_counter_ns()-start
@@ -160,7 +160,7 @@ def replay(folder, mapping, out, seconds=None, *, check_support=False, refine=Fa
             results[case] = dict(affected=affected, checks=checks, streams=streams, elapsed_ns=elapsed)
             print(case, {name:sum(bool(r["ground_cells"]) for r in rows)
                          for name, rows in streams.items()}, flush=True)
-    report = dict(version=version(check_support, refine), take=folder.name, mapping_sha256=file_hash(mapping),
+    report = dict(version=version(check_support, refine, regional), take=folder.name, mapping_sha256=file_hash(mapping),
                   origin_ns=origin, duration_ns=end-origin, hz=config.ROOM_HZ,
                   cameras=names, trials=trials, cases=results)
     (out/"report.json").write_text(json.dumps(report, allow_nan=False))
@@ -173,5 +173,6 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float)
     parser.add_argument("--check-support", action="store_true")
     parser.add_argument("--refine", action="store_true", help="include support and boundary checks")
+    parser.add_argument("--regional", action="store_true", help="require distributed stable reference tiles")
     cv2.setNumThreads(2)
     replay(**vars(parser.parse_args()))

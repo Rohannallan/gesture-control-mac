@@ -54,7 +54,8 @@ def build(folder, mapping, replay, camera, output):
     cameras, times = confirmed(folder, mapping)
     data = json.loads((replay/"report.json").read_text())
     origin = min(t[0] for t in times)
-    require(data["version"] == version(True, True) and data["take"] == folder.name
+    require(data["version"] in (version(True, True), version(True, True, True))
+            and data["take"] == folder.name
             and data["mapping_sha256"] == file_hash(mapping) and data["origin_ns"] == origin
             and data["duration_ns"] == max(t[-1] for t in times)-origin
             and data["hz"] == config.ROOM_HZ, "requires a full boundary replay")

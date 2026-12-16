@@ -147,3 +147,15 @@ SURFACE_CONTACT_CELLS = 5      # several contacts rather than a single pixel
 # A full 3x3 patch anchors a short path over smooth, repeatedly clear cells.
 BOUNDARY_STEPS = 5
 BOUNDARY_CONTRAST = 6
+
+# Local surface drafts from reviewed points, 14 Dec lower view, frame 2207.
+# See result 23. Limits in 320 x 180 cells and 8-bit Lab units.
+LOCAL_RADIUS = 16
+LOCAL_SHADE = 10
+LOCAL_CHROMA = 6
+LOCAL_EDGE = 15
+# Result 23. The 14 Dec cameras normally initialise in 3.8 to 4.3 seconds.
+# Try regional setup only after one full reference interval without an anchor.
+REGIONAL_WAIT_NS = MAX_REFERENCE_US * 1000
+# Gym equipment crossed a marked floor edge at 10. Development-only comparison in result 23.
+EQUIPMENT_SHADE = 6

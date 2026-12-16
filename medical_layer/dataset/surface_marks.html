@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Surface check · Local</title>
+<style>
+*{box-sizing:border-box}body{max-width:min(1160px,111vh);margin:2vh auto;padding:0 14px;background:#10151c;color:#f0f5fa;font:16px/1.45 system-ui}
+h1{margin:0;font-size:26px}p,output{margin:6px 0;color:#bfcbdb}figure{margin:12px 0;position:relative}
+img{display:block;width:100%;cursor:crosshair}i{position:absolute;width:22px;height:22px;border:3px solid;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #141414,inset 0 0 0 1px #141414;border-radius:50%;pointer-events:none}
+#floor{color:#82efd0}#wall{color:#ffcf63}#furniture{color:#91baff}
+nav,footer{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+button{background:#1c2634;color:inherit;border:1px solid #435168;padding:9px 14px;border-radius:8px;font:inherit;cursor:pointer}
+[aria-pressed=true]{background:#314960;border-color:#adceef}#save{margin-left:auto;background:#8ee7d2;color:#07151c;font-weight:650}button:disabled{opacity:.45;cursor:default}
+</style>
+<h1>Two surfaces in the same picture</h1>
+<p>The mint ring is your floor point. Click inside a wall, then inside a piece of furniture. Avoid edges. Use the buttons to correct any mark or skip a surface.</p>
+<nav><button id="w">Wall</button><button id="f">Furniture</button><button id="none">Not visible</button><button id="unknown">Unsure</button></nav>
+<figure><img id="pic" draggable="false" alt="Reviewed camera frame" src="data:image/jpeg;base64,/*PHOTO*/"><i id="floor"></i><i id="wall" hidden></i><i id="furniture" hidden></i></figure>
+<footer><output id="status" aria-live="polite"></output><button id="save" disabled>Save answers</button></footer>
+<script>
+const review=/*DATA*/;
+const el=id=>document.getElementById(id),pic=el('pic'),[width,height]=review.size;
+const marks={wall:null,furniture:null}, opts={wall:'w',furniture:'f'};
+let current='wall';
+function place(name,p){
+ const node=el(name);node.hidden=!Array.isArray(p);
+ if(!node.hidden){node.style.left=100*(p[0]+.5)/width+'%';node.style.top=100*(p[1]+.5)/height+'%'}
+}
+function show(name){
+ current=name;
+ for(const [k,id] of Object.entries(opts)){
+  place(k,marks[k]);el(id).setAttribute('aria-pressed',k===name);
+  el(id).textContent=(k==='wall'?'Wall':'Furniture')+' · '+(Array.isArray(marks[k])?'Marked':({unclear:'Unsure',not_visible:'Not visible'}[marks[k]]||'Select'));
+ }
+ el('save').disabled=Object.values(marks).includes(null);
+ el('status').textContent=el('save').disabled?'Select a point for '+name+'.':'Ready to save. Only answers and frame references are downloaded.';
+}
+function choose(p){
+ if(Array.isArray(p)&&[review.hint.pixel,...Object.values(marks)].some(q=>Array.isArray(q)&&q[0]===p[0]&&q[1]===p[1])){
+  el('status').textContent='Choose a different spot for each surface.';return;
+ }
+ marks[current]=p;show(Object.keys(marks).find(k=>!marks[k])||current);
+}
+pic.onclick=e=>{
+ const r=pic.getBoundingClientRect();
+ const x=Math.floor((e.clientX-r.left)*width/r.width),y=Math.floor((e.clientY-r.top)*height/r.height);
+ if(pic.naturalWidth===width&&x>=0&&x<width&&y>=0&&y<height)choose([x,y]);
+};
+el('w').onclick=()=>show('wall');el('f').onclick=()=>show('furniture');
+el('none').onclick=()=>choose('not_visible');el('unknown').onclick=()=>choose('unclear');
+el('save').onclick=()=>{
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({review,marks})],{type:'application/json'}));
+ a.download='surface-marks-'+review.hint.camera+'-'+review.hint.take+'.json';
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ el('status').textContent='Download requested. Keep the file on this computer.';
+};
+place('floor',review.hint.pixel);show('wall');
+</script>
+</html>

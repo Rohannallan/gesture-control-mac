@@ -75,7 +75,7 @@ class Layers:
         self.epoch = None
         self.verified = None
 
-    def update(self, tick, small, recent, row, ground, check, image, *, passage=None):
+    def update(self, tick, small, recent, row, ground, check, image, *, passage=None, reference_area=None):
         self.raw_ground = None
         if self.refine and self.last_tick is not None and tick != self.last_tick + 1:
             self.visibility.clear()
@@ -107,6 +107,10 @@ class Layers:
         steady = cv2.inRange(cv2.subtract(hi, lo), (0,)*3, (config.CHANGE_CHANNEL,)*3)
         stable = (steady != 0) & ~recent
         if tick == self.reference_tick:
+            if reference_area is not None:
+                require(reference_area.dtype == np.bool_ and reference_area.shape == stable.shape,
+                        "wrong reference area")
+                stable &= reference_area
             self.reference = (small, stable, lo, hi)
             self.full_reference = image.copy()
         if self.reference is None:

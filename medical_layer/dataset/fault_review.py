@@ -94,7 +94,7 @@ def frame(report, cameras, clip, tick, images):
 def render(folder, mapping, out):
     cameras, times = confirmed(folder, mapping)
     data = json.loads((out/"report.json").read_text())
-    require(data["version"] in (VERSION, version(True, False), version(True, True))
+    require(data["version"] in (VERSION, version(True, False), version(True, True), version(True, True, True))
             and data["mapping_sha256"] == file_hash(mapping)
             and data["cameras"] == [c["label"] for c in cameras], "wrong recording")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
