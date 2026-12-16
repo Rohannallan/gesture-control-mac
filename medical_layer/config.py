@@ -133,3 +133,12 @@ REPEAT_PEAK = 2
 # JPEG repeats averaged at most 0.54 levels on the 320 x 180 samples.
 # Check at both sizes so genuine low-amplitude texture changes survive.
 REPEAT_DETAIL_MEAN = 0.75
+
+# Diagnostic component screen, result 21. Selected from 14 Dec home drafts,
+# before checking performance on public held-out clips. No physical scale.
+SURFACE_MIN_ASPECT = 0.5       # width over height, discard narrow upright strips
+# One bottom row can be contaminated by resampling (overhead plaza, result 21).
+# Allow for the blur radius, gradient and erosion before testing edge contact.
+SURFACE_BLUR_SIZE = 5
+SURFACE_CONTACT_ROWS = 1 + SURFACE_BLUR_SIZE//2 + 2*(SURFACE_REPEATED.step//2)
+SURFACE_CONTACT_CELLS = 5      # several contacts rather than a single pixel

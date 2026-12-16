@@ -16,7 +16,8 @@ from .scene_layers import QUIET
 from .site_replay import local_file
 from .surroundings import file_hash
 
-CHOICES = ("Floor", "Person", "Other", "Unclear")
+LEGACY = ("Floor", "Person", "Other", "Unclear")
+CHOICES = LEGACY + ("Wall",)
 
 
 def select(samples, masks, before):
@@ -51,7 +52,7 @@ def select(samples, masks, before):
     return selected
 
 
-def build(folder, mapping, original, study):
+def review_data(folder, mapping, original, study):
     cameras, times = confirmed(folder, mapping)
     report = json.loads((study/"report.json").read_text())
     baseline = json.loads((original/"scan.json").read_text())
@@ -96,7 +97,12 @@ def build(folder, mapping, original, study):
                 cap.release()
     require(points and len(hidden) == len(points), "no distinct samples")
     points.sort(key=lambda point: point["id"])
-    header = dict(version="point-review-01", take=folder.name, origin_ns=report["origin_ns"],
+    return points, hidden, report
+
+
+def build(folder, mapping, original, study):
+    points, hidden, report = review_data(folder, mapping, original, study)
+    header = dict(version="point-review-02", take=folder.name, origin_ns=report["origin_ns"],
                   evidence_sha256=file_hash(study/"report.json"), choices=CHOICES)
     template = Path(__file__).with_name("point_review.html").read_text()
     payload = json.dumps(dict(header, points=points)).replace("<", "\\u003c")
@@ -112,15 +118,19 @@ def score(key, response):
     points = key["points"]
     require(all(response.get(k) == key[k] for k in ("version", "take", "origin_ns", "evidence_sha256")),
             "wrong study")
+    choices = LEGACY if key["version"] == "point-review-01" else CHOICES
+    if "choices" in key:
+        require(tuple(key["choices"]) == choices and response.get("choices") == key["choices"],
+                "wrong review choices")
     answers = response["answers"]
     require(len(answers) == len(points), "missing answers")
     result = {}
     for point, answer in zip(points, answers):
         require(answer["point"] == point, "wrong review point")
         value = answer["choice"]
-        require(value is None or value in CHOICES, "invalid answer")
+        require(value is None or value in choices, "invalid answer")
         group = key["groups"][point["id"]]
-        counts = result.setdefault(point["camera"], {}).setdefault(group, dict.fromkeys((*CHOICES, "Pending"), 0))
+        counts = result.setdefault(point["camera"], {}).setdefault(group, dict.fromkeys((*choices, "Pending"), 0))
         counts[value or "Pending"] += 1
     return result
 

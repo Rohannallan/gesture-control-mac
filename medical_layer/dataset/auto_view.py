@@ -40,7 +40,8 @@ def corners(gray):
 class AutoView:
     """Select a quiet appearance reference from past frames. Never adopt a shifted view."""
 
-    def __init__(self, camera, view):
+    def __init__(self, camera, view, *, check_support=False):
+        self.check_support = check_support
         require(identifier(camera) and identifier(view), "invalid camera or view")
         self.camera, self.view = camera, view
         self.last = self.tick = self.previous = self.signature = None
@@ -54,7 +55,7 @@ class AutoView:
         """Retain the fixed anchor solely for comparison. No prior draft may return."""
         self.window.clear()
         self.previous = self.signature = None
-        self.ground = GroundWatch(self.camera, complementary=True)
+        self.ground = GroundWatch(self.camera, complementary=True, check_support=self.check_support)
         self.layers.history.clear()
         self.layers.visibility.clear()
         self.layers.verified = None
@@ -93,7 +94,8 @@ class AutoView:
         missed = self.tick is not None and tick != self.tick+1
         self.tick = tick
         row = dict(camera=camera, view=self.view, tick=tick, time_ns=time_ns,
-                   version=VERSION, reference_ns=self.reference_ns, anchors=None,
+                   version=VERSION+"-supported" if self.check_support else VERSION,
+                   reference_ns=self.reference_ns, anchors=None,
                    stable_tiles=None, alignment=None, evidence_ns=[], ground_cells=None)
 
         def unavailable(reason):

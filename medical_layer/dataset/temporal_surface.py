@@ -9,7 +9,7 @@ from .. import config
 from .labels import identifier, require
 from .scene_change import check_image
 from .site import CameraMap
-from .surface import SIZE, proposal
+from .surface import SIZE, features, proposal, supported
 
 VERSION = "temporal-surface-01"
 MARGIN = np.ones((config.SURFACE_REPEATED.step,)*2, np.uint8)
@@ -18,7 +18,8 @@ MARGIN = np.ones((config.SURFACE_REPEATED.step,)*2, np.uint8)
 class GroundWatch:
     """Keep only small, recent observations and the camera's fixed appearance reference."""
 
-    def __init__(self, camera, *, complementary=False):
+    def __init__(self, camera, *, complementary=False, check_support=False):
+        self.check_support = check_support
         self.complementary = complementary
         self.mapping = CameraMap(camera)
         self.view = None
@@ -41,8 +42,9 @@ class GroundWatch:
             self.mapping = CameraMap(camera)
         self.view = view
         row = self.mapping.update(time_ns, image)
+        version = "dual-surface-01" if self.complementary else VERSION
         info = dict(camera=camera, view=view, time_ns=time_ns,
-                    version="dual-surface-01" if self.complementary else VERSION,
+                    version=version+"-supported" if self.check_support else version,
                     alignment=row, evidence_ns=[], pixels=None)
         if row["state"] != "observing":
             # Even a verified translation changes the pixel coordinates of the draft.
@@ -54,10 +56,16 @@ class GroundWatch:
         if exclude is not None:
             blocked = cv2.resize((exclude != 0).astype(np.float32), SIZE, interpolation=cv2.INTER_AREA)
             veto = (blocked > 0).astype(np.uint8)
-        patch = proposal(small, veto, limits=config.SURFACE_REPEATED)
+        shared = features(small, config.SURFACE_REPEATED.step)
+        patch = proposal(small, veto, limits=config.SURFACE_REPEATED, prepared=shared)
         extra = None
         if self.complementary:
-            extra = proposal(small, veto, limits=config.SURFACE_COMPLEMENT, local=True)
+            extra = proposal(small, veto, limits=config.SURFACE_COMPLEMENT, local=True, prepared=shared)
+        if self.check_support:
+            support = supported(patch if extra is None else patch | extra)
+            patch &= support
+            if extra is not None:
+                extra &= support
         # Also veto coherent, low-contrast steps which are easy to miss in compression noise.
         delta = cv2.absdiff(small, self.mapping.color)
         gray = cv2.absdiff(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), self.mapping.gray)

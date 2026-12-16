@@ -50,9 +50,9 @@ def perturb(image, kind, previous, tick):
     return image
 
 
-def run_camera(folder, camera, times, origin, end, faults):
+def run_camera(folder, camera, times, origin, end, faults, *, check_support=False):
     name = camera["label"]
-    view = AutoView(name, folder.name)
+    view = AutoView(name, folder.name, check_support=check_support)
     samples = {(at-origin)//INTERVAL: i for i, at in schedule(times, origin, config.ROOM_HZ, end)}
     rows, last, previous, prior_index = [], -1, None, None
     cap = cv2.VideoCapture(str(local_file(folder, camera["video"])))
@@ -129,7 +129,7 @@ def audit(base, trial, faults):
     return checks
 
 
-def replay(folder, mapping, out, seconds=None):
+def replay(folder, mapping, out, seconds=None, *, check_support=False):
     cameras, times = confirmed(folder, mapping)
     origin = min(ts[0] for ts in times)
     end = max(ts[-1] for ts in times)
@@ -145,7 +145,7 @@ def replay(folder, mapping, out, seconds=None):
         for case, affected in (("clean", []), ("left", names[:1]), ("right", names[1:]), ("both", names)):
             start = perf_counter_ns()
             jobs = {c["label"]: pool.submit(run_camera, folder, c, ts, origin, end,
-                                            trials if c["label"] in affected else [])
+                                            trials if c["label"] in affected else [], check_support=check_support)
                     for c, ts in zip(cameras, times)}
             streams = {name:job.result() for name, job in jobs.items()}
             elapsed = perf_counter_ns()-start
@@ -159,7 +159,7 @@ def replay(folder, mapping, out, seconds=None):
             results[case] = dict(affected=affected, checks=checks, streams=streams, elapsed_ns=elapsed)
             print(case, {name:sum(bool(r["ground_cells"]) for r in rows)
                          for name, rows in streams.items()}, flush=True)
-    report = dict(version=VERSION, take=folder.name, mapping_sha256=file_hash(mapping),
+    report = dict(version=VERSION+"-supported" if check_support else VERSION, take=folder.name, mapping_sha256=file_hash(mapping),
                   origin_ns=origin, duration_ns=end-origin, hz=config.ROOM_HZ,
                   cameras=names, trials=trials, cases=results)
     (out/"report.json").write_text(json.dumps(report, allow_nan=False))
@@ -170,5 +170,6 @@ if __name__ == "__main__":
     for field in ("folder", "mapping", "out"):
         parser.add_argument(field, type=Path)
     parser.add_argument("--seconds", type=float)
+    parser.add_argument("--check-support", action="store_true")
     cv2.setNumThreads(2)
     replay(**vars(parser.parse_args()))

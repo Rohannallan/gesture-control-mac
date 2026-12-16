@@ -21,10 +21,10 @@ from .surroundings import file_hash
 from .temporal_surface import GroundWatch
 
 
-def evaluate(folder, stream, times, source, origin, end):
+def evaluate(folder, stream, times, source, origin, end, *, comparison=None):
     camera = stream["source"]
     name = camera["label"]
-    candidate = GroundWatch(name, complementary=True)
+    candidate = GroundWatch(name, complementary=True, check_support=comparison is not None)
     layers, history = Layers(), AppearanceHistory(name)
     cap = cv2.VideoCapture(str(local_file(folder, camera["video"])))
     last = -1
@@ -58,15 +58,27 @@ def evaluate(folder, stream, times, source, origin, end):
             events = history.update(tick, current, alignment, obs["check"])
             elapsed = time.perf_counter_ns()-start
             old, new = before == GROUND, current == GROUND
-            require(not (old & ~new).any(), "lost baseline draft")
-            require(np.array_equal(before[~new], current[~new]), "non-ground evidence changed")
-            require(np.all(before[new & ~old] == QUIET), "ineligible new draft")
-            extra = new & ~old
+            if comparison is None:
+                require(not (old & ~new).any(), "lost baseline draft")
+                require(np.array_equal(before[~new], current[~new]), "non-ground evidence changed")
+                require(np.all(before[new & ~old] == QUIET), "ineligible new draft")
+                first, delta = old, new & ~old
+                counts = dict(base=int(old.sum()), added=int(delta.sum()))
+            else:
+                prior = comparison[len(rows)]
+                proposed = (prior & 12) != 0
+                require(np.array_equal(old, (prior & 4) != 0), "baseline draft mismatch")
+                require(np.array_equal(events, prior & 3), "appearance history changed")
+                require(not (new & ~proposed).any(), "support added cells")
+                require(np.array_equal(np.where(old, QUIET, before), np.where(new, QUIET, current)),
+                        "non-ground evidence changed")
+                first, delta = new, proposed & ~new
+                counts = dict(prior=int(proposed.sum()), withdrawn=int(delta.sum()))
             rows.append(dict(tick=tick, frame=idx, time_ns=t, epoch=alignment["epoch"],
-                             base=int(old.sum()), trial=int(new.sum()), added=int(extra.sum()),
+                             trial=int(new.sum()), **counts,
                              persisting=int((events == PERSISTING).sum()),
                              returns=int((events == RETURNED).sum()), process_ns=elapsed))
-            maps.append(events | (old.astype(np.uint8) << 2) | (extra.astype(np.uint8) << 3))
+            maps.append(events | (first.astype(np.uint8) << 2) | (delta.astype(np.uint8) << 3))
     finally:
         cap.release()
     require(len(rows) > 0, "no samples")

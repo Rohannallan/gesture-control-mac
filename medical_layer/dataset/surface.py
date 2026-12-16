@@ -10,16 +10,24 @@ from .scene_change import check_image
 SIZE = (320, 180)
 
 
-def proposal(image, exclude=None, *, limits=config.SURFACE_DEFAULT, local=False):
+def features(small, step):
+    """Both temporal profiles use the same colour and local contrast measurements."""
+    lab = cv2.cvtColor(cv2.GaussianBlur(small, (config.SURFACE_BLUR_SIZE,)*2, 0), cv2.COLOR_BGR2LAB)
+    kernel = np.ones((step,)*2, np.uint8)
+    return lab, cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, kernel), kernel
+
+
+def proposal(image, exclude=None, *, limits=config.SURFACE_DEFAULT, local=False, prepared=None):
     """Find a smooth, similar-colour region connected to the lower part of the image."""
     check_image(image)
     h, w = image.shape[:2]
     width, height = SIZE
-    small = cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA)
-    lab = cv2.cvtColor(cv2.GaussianBlur(small, (5, 5), 0), cv2.COLOR_BGR2LAB)
-    kernel = np.ones((limits.step,)*2, np.uint8)
-    contrast = cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, kernel)
-    allowed = (contrast.max(axis=2) <= limits.edge).astype(np.uint8)
+    if prepared is None:
+        prepared = features(cv2.resize(image, SIZE, interpolation=cv2.INTER_AREA), limits.step)
+    lab, contrast, kernel = prepared
+    require(lab.shape == contrast.shape == (height, width, 3) and kernel.shape == (limits.step,)*2,
+            "incompatible surface features")
+    allowed = cv2.inRange(contrast, (0,)*3, (limits.edge,)*3)
     allowed[:int(height*config.SURFACE_START)] = 0
     if exclude is not None:
         require(exclude.shape == (h, w) and exclude.dtype == np.uint8, "wrong exclusion mask")
@@ -72,3 +80,16 @@ def interior(mask):
         return None
     x, y = x-1, y-1
     return [[x-r, y-r], [x+r, y-r], [x+r, y+r], [x-r, y+r]]
+
+
+def supported(mask):
+    """Withhold floating patches and narrow upright strips. Never expand a mask."""
+    require(mask.dtype == np.uint8 and mask.shape == SIZE[::-1], "wrong proposal size")
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=4)
+    keep = np.zeros(n, np.uint8)
+    bottom = labels[-config.SURFACE_CONTACT_ROWS:]
+    contact = np.bincount(bottom.ravel(), minlength=n)
+    broad = stats[:, cv2.CC_STAT_WIDTH] >= config.SURFACE_MIN_ASPECT * stats[:, cv2.CC_STAT_HEIGHT]
+    keep[broad & (contact >= config.SURFACE_CONTACT_CELLS)] = 255
+    keep[0] = 0
+    return cv2.bitwise_and(mask, keep[labels])
