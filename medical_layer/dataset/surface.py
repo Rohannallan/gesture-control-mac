@@ -93,3 +93,24 @@ def supported(mask):
     keep[broad & (contact >= config.SURFACE_CONTACT_CELLS)] = 255
     keep[0] = 0
     return cv2.bitwise_and(mask, keep[labels])
+
+
+def refine_boundary(raw, passage):
+    """Keep whole 3x3 patches and follow short four-connected paths from them.
+
+    A passage is the intersection of the camera's recent clear, low-contrast cells.
+    Never use an expanded cell as an anchor in the following frame.
+    """
+    require(raw.dtype == passage.dtype == np.bool_ and raw.shape == passage.shape == SIZE[::-1],
+            "expected two boolean grids")
+    kernel = np.ones((config.SURFACE_REPEATED.step,)*2, np.uint8)
+    anchor = cv2.morphologyEx(raw.astype(np.uint8), cv2.MORPH_OPEN, kernel,
+                              borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    if not cv2.countNonZero(anchor):
+        return anchor.astype(bool)
+    cross = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    allowed = passage.astype(np.uint8)
+    active = anchor & allowed
+    for _ in range(config.BOUNDARY_STEPS):
+        active = cv2.dilate(active, cross) & allowed
+    return (anchor | active).astype(bool)

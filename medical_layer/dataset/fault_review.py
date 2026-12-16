@@ -9,7 +9,7 @@ import subprocess
 import cv2
 import numpy as np
 
-from .auto_view import VERSION
+from .auto_view import VERSION, version
 from .fault_replay import perturb
 from .labels import require
 from .room_review import INK, MUTED, label
@@ -94,7 +94,8 @@ def frame(report, cameras, clip, tick, images):
 def render(folder, mapping, out):
     cameras, times = confirmed(folder, mapping)
     data = json.loads((out/"report.json").read_text())
-    require(data["version"] == VERSION and data["mapping_sha256"] == file_hash(mapping)
+    require(data["version"] in (VERSION, version(True, False), version(True, True))
+            and data["mapping_sha256"] == file_hash(mapping)
             and data["cameras"] == [c["label"] for c in cameras], "wrong recording")
     cmd = ["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
            "-s", "1408x800", "-r", str(data["hz"]), "-i", "-", "-an", "-c:v", "libx264",

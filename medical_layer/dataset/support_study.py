@@ -28,7 +28,7 @@ def classify(choice, proposed):
     return "false_floor" if proposed else "withheld"
 
 
-def observations(key, response, stream, masks):
+def observations(key, response, stream, masks, *, refine=False):
     """Join by camera, frame, source time and epoch. Keep unscored answers explicit."""
     index = {(s["frame"], s["time_ns"], s["epoch"]): j for j, s in enumerate(stream["samples"])}
     results = []
@@ -41,13 +41,14 @@ def observations(key, response, stream, masks):
         x, y = point["cell"]
         bits = int(masks[j, y, x])
         group = key["groups"][point["id"]]
-        require(bool(bits & 12) == (group != "nearby"), "review group disagrees with mask")
+        if not refine:
+            require(bool(bits & 12) == (group != "nearby"), "review group disagrees with mask")
         results.append(dict(id=point["id"], index=j, group=group, choice=choice,
-                            prior=classify(choice, bits & 12), trial=classify(choice, bits & 4)))
+                            prior=classify(choice, bits & 12), trial=classify(choice, bits & (20 if refine else 4))))
     return results
 
 
-def run(folder, mapping, original, study, answers, output):
+def run(folder, mapping, original, study, answers, output, *, refine=False):
     key = json.loads((study/"point-key.json").read_text())
     raw = answers.read_bytes()
     response = json.loads(raw)
@@ -78,23 +79,27 @@ def run(folder, mapping, original, study, answers, output):
             before = source[name]
             require(comparison.shape == before.shape, "wrong comparison size")
             jobs.append(pool.submit(evaluate, folder, base["streams"][i], times[i], before,
-                                    base["origin_ns"], base["duration_ns"], comparison=comparison))
+                                    base["origin_ns"], base["duration_ns"], comparison=comparison, refine=refine))
         left, right = [job.result() for job in jobs]
     elapsed = time.perf_counter()-start
     for (stream, masks), original_stream in zip((left, right), prior["streams"]):
         require(len(stream["samples"]) == len(original_stream["samples"]), "incomplete replay")
         for a, b in zip(stream["samples"], original_stream["samples"]):
             require(all(a[k] == b[k] for k in ("frame", "tick", "time_ns", "epoch"))
-                    and a["prior"] == b["trial"], "mismatched sample")
-        stream["review"] = observations(key, response, stream, masks)
+                    and a["original" if refine else "prior"] == b["trial"], "mismatched sample")
+        stream["review"] = observations(key, response, stream, masks, refine=refine)
         print(stream["camera"], {k:sum(s[k] for s in stream["samples"]) for k in ("prior", "trial")})
     (output/"answers.json").write_bytes(raw)
     np.savez_compressed(output/"evidence.npz", left=left[1], right=right[1])
-    report = dict(version="support-study-01", take=folder.name, origin_ns=base["origin_ns"],
+    bits = dict(persisting=1, returned=2, retained=4, withdrawn=8)
+    if refine:
+        bits["added"] = 16
+    report = dict(version="boundary-study-01" if refine else "support-study-01",
+                  take=folder.name, origin_ns=base["origin_ns"],
                   hz=base["hz"], duration_ns=base["duration_ns"], replay_s=elapsed,
                   review_sha256=file_hash(study/"point-key.json"), evidence_sha256=key["evidence_sha256"],
                   answers_sha256=hashlib.sha256(raw).hexdigest(), mask_sha256=file_hash(output/"evidence.npz"),
-                  bits=dict(persisting=1, returned=2, retained=4, withdrawn=8),
+                  bits=bits,
                   streams=[left[0], right[0]])
     (output/"report.json").write_text(json.dumps(report, allow_nan=False))
 
@@ -103,5 +108,6 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for field in ("folder", "mapping", "original", "study", "answers", "output"):
         cli.add_argument(field, type=Path)
+    cli.add_argument("--refine", action="store_true")
     cv2.setNumThreads(2)
     run(**vars(cli.parse_args()))

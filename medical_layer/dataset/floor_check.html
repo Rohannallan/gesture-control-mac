@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Local floor check</title>
+<style>
+*{box-sizing:border-box}body{background:#10151c;color:#f0f5fa;font:16px/1.4 system-ui;margin:0 auto;width:min(96vw,110vh,1152px);padding:2vh 0}
+p{margin:6px 0 15px;color:#bdccdb}h1{font-size:clamp(22px,3vw,30px);margin:0}
+nav,footer{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:12px 0}
+button{border-radius:8px;background:#1c2634;color:inherit;border:1px solid #3e5064;font:inherit;padding:9px 14px;cursor:pointer}
+button[aria-pressed=true]{border-color:#7ce9cd;background:#164c47}button:focus-visible{outline:3px solid #96ceff}
+figure{margin:0;position:relative}img{display:block;width:100%;cursor:crosshair}
+#ring{pointer-events:none;position:absolute;border:3px solid #ffe061;box-shadow:0 0 0 2px #121418,inset 0 0 0 1px #121418;width:27px;height:27px;transform:translate(-50%,-50%);border-radius:50%}
+#save{margin-left:auto;background:#8ee7d2;color:#07151c;font-weight:650}button:disabled{opacity:.45;cursor:default}output{font-size:14px;color:#bbcad9}
+</style>
+<h1 id="heading"></h1>
+<p>Click one clear spot on the actual floor in any picture. Avoid furniture, rugs and reflections. You can move your mark before saving.</p>
+<nav id="tabs" aria-label="Source pictures"></nav>
+<figure><img id="pic" alt="Recorded camera view" draggable="false"><span id="ring" hidden></span></figure>
+<footer><button id="none">No floor visible in any picture</button><button id="unsure">Unsure</button><button id="save" disabled>Save answer</button></footer>
+<output id="status" aria-live="polite">One answer covers this check. Only the answer and source references are saved.</output>
+<script>
+const {review,images}=/*DATA*/;
+const el=id=>document.getElementById(id), pic=el('pic'),ring=el('ring'),[w,h]=review.size;
+el('heading').textContent=review.device+' · Can you see the floor?';
+let index=0,choice=null,point=null;
+function refresh(){
+ buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
+ el('none').setAttribute('aria-pressed',choice==='not_visible');
+ el('unsure').setAttribute('aria-pressed',choice==='unclear');
+ el('save').disabled=!choice;
+ ring.hidden=!point||point.index!==index;
+ if(point){
+   ring.style.left=100*(point.pixel[0]+.5)/w+'%';
+   ring.style.top=100*(point.pixel[1]+.5)/h+'%';
+ }
+}
+function show(i){index=i;pic.src='data:image/jpeg;base64,'+images[i];refresh()}
+const buttons=review.frames.map((f,i)=>{
+ const b=document.createElement('button');
+ b.textContent='View '+(i+1)+'  ·  '+(f.time_ns/1e9).toFixed(1)+' s';
+ b.onclick=()=>show(i);el('tabs').appendChild(b);return b;
+});
+function choose(c,p=null){
+ choice=c;point=p;refresh();
+ el('status').textContent=(point?'Floor marked in view '+(point.index+1)+'. ':'Answer selected. ')+'Save to download the answer.';
+}
+pic.onclick=e=>{
+ if(!pic.complete||pic.naturalWidth!==w)return;
+ const r=pic.getBoundingClientRect();
+ const x=Math.floor((e.clientX-r.left)*w/r.width),y=Math.floor((e.clientY-r.top)*h/r.height);
+ if(x>=0&&x<w&&y>=0&&y<h)choose('floor',{index,pixel:[x,y]});
+};
+el('none').onclick=()=>choose('not_visible');
+el('unsure').onclick=()=>choose('unclear');
+el('save').onclick=()=>{
+ const file=new Blob([JSON.stringify({review,choice,point},null,2)],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);
+ a.download='floor-check-'+review.camera+'-'+review.take+'.json';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+ el('status').textContent='Download requested. Keep the file on this computer.';
+};
+show(0);
+</script>
+</html>

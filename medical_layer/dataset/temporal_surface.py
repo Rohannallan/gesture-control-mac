@@ -18,7 +18,10 @@ MARGIN = np.ones((config.SURFACE_REPEATED.step,)*2, np.uint8)
 class GroundWatch:
     """Keep only small, recent observations and the camera's fixed appearance reference."""
 
-    def __init__(self, camera, *, complementary=False, check_support=False):
+    def __init__(self, camera, *, complementary=False, check_support=False, refine=False):
+        require(not refine or check_support, "boundary needs supported patches")
+        self.refine = refine
+        self.passage = None
         self.check_support = check_support
         self.complementary = complementary
         self.mapping = CameraMap(camera)
@@ -28,6 +31,7 @@ class GroundWatch:
     def update(self, camera, view, time_ns, image, *, exclude=None):
         """Return a diagnostic record and a fresh byte mask, or None if evidence is unavailable."""
         require(camera == self.mapping.camera and identifier(view), "wrong camera or missing view")
+        self.passage = None
         last = self.mapping.last
         require(type(time_ns) is int and time_ns >= 0 and (last is None or time_ns > last),
                 "stale or unordered timestamp")
@@ -44,7 +48,7 @@ class GroundWatch:
         row = self.mapping.update(time_ns, image)
         version = "dual-surface-01" if self.complementary else VERSION
         info = dict(camera=camera, view=view, time_ns=time_ns,
-                    version=version+"-supported" if self.check_support else version,
+                    version=version+("-boundary" if self.refine else "-supported" if self.check_support else ""),
                     alignment=row, evidence_ns=[], pixels=None)
         if row["state"] != "observing":
             # Even a verified translation changes the pixel coordinates of the draft.
@@ -96,7 +100,13 @@ class GroundWatch:
         if alternate is not None:
             visible |= alternate
         stable = cv2.inRange(cv2.subtract(high, low), (0,)*3, (config.CHANGE_CHANNEL,)*3)
-        visible &= cv2.erode(stable, MARGIN)
+        stable = cv2.erode(stable, MARGIN)
+        visible &= stable
+        if self.refine and cv2.countNonZero(visible):
+            smooth = cv2.inRange(shared[1], (0,)*3, (config.BOUNDARY_CONTRAST,)*3)
+            self.passage = (stable != 0) & ~changed & (smooth != 0)
+            if veto is not None:
+                self.passage &= veto == 0
         h, w = image.shape[:2]
         result = cv2.resize(visible, (w, h), interpolation=cv2.INTER_NEAREST)
         if exclude is not None:

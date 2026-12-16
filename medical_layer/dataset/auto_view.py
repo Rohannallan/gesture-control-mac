@@ -9,12 +9,18 @@ from .. import config
 from .appearance_history import AppearanceHistory
 from .labels import identifier, require
 from .scene_change import check_image
-from .scene_layers import GROUND, INTERVAL, MAX_GAP, Layers, residual
+from .scene_layers import GROUND, INTERVAL, MAX_GAP, QUIET, Layers, residual
 from .site import stationary_support, tile_values
 from .surface import SIZE
 from .temporal_surface import GroundWatch
 
 VERSION = "auto-view-02"
+
+
+def version(check_support, refine):
+    if refine:
+        return VERSION+"-boundary"
+    return VERSION+"-supported" if check_support else VERSION
 
 
 def detail(gray):
@@ -40,14 +46,15 @@ def corners(gray):
 class AutoView:
     """Select a quiet appearance reference from past frames. Never adopt a shifted view."""
 
-    def __init__(self, camera, view, *, check_support=False):
-        self.check_support = check_support
+    def __init__(self, camera, view, *, check_support=False, refine=False):
+        self.refine = refine
+        self.check_support = check_support or refine
         require(identifier(camera) and identifier(view), "invalid camera or view")
         self.camera, self.view = camera, view
         self.last = self.tick = self.previous = self.signature = None
         self.gray = self.points = self.size = self.reference_ns = None
         self.generation = 0
-        self.layers = Layers(reference_tick=None)
+        self.layers = Layers(reference_tick=None, refine=refine)
         self.window = deque(maxlen=config.ROOM_HZ+1)
         self.reset()
 
@@ -55,9 +62,11 @@ class AutoView:
         """Retain the fixed anchor solely for comparison. No prior draft may return."""
         self.window.clear()
         self.previous = self.signature = None
-        self.ground = GroundWatch(self.camera, complementary=True, check_support=self.check_support)
+        self.ground = GroundWatch(self.camera, complementary=True, check_support=self.check_support,
+                                  refine=self.refine)
         self.layers.history.clear()
         self.layers.visibility.clear()
+        self.layers.raw_ground = None
         self.layers.verified = None
         self.history = AppearanceHistory(self.camera)
         self.generation += 1
@@ -94,7 +103,7 @@ class AutoView:
         missed = self.tick is not None and tick != self.tick+1
         self.tick = tick
         row = dict(camera=camera, view=self.view, tick=tick, time_ns=time_ns,
-                   version=VERSION+"-supported" if self.check_support else VERSION,
+                   version=version(self.check_support, self.refine),
                    reference_ns=self.reference_ns, anchors=None,
                    stable_tiles=None, alignment=None, evidence_ns=[], ground_cells=None)
 
@@ -162,7 +171,8 @@ class AutoView:
                     row.update(reference_ns=time_ns, anchors=count)
                     self.window.clear()
         check = dict(state="consistent") if self.gray is not None else None
-        layer = self.layers.update(tick, small, recent, alignment, draft, check, image)
+        layer = self.layers.update(tick, small, recent, alignment, draft, check, image,
+                                   passage=self.ground.passage)
         events = self.history.update(tick, layer, alignment, check)
         row.update(generation=self.generation, evidence_ns=evidence["evidence_ns"])
         if self.layers.reference is None:
@@ -171,4 +181,10 @@ class AutoView:
                 or len(self.layers.history) < self.layers.history.maxlen):
             return dict(row, state="settling"), None, None
         row.update(state="observed", ground_cells=int((layer == GROUND).sum()))
+        if self.refine:
+            row["quiet_cells"] = int(np.count_nonzero(layer == QUIET))
+            raw = self.layers.raw_ground
+            row["raw_cells"] = 0 if raw is None else int(raw.sum())
+            row["floor_evidence"] = "patch" if row["ground_cells"] else (
+                "fragment" if row["raw_cells"] else "no_patch")
         return row, layer, events

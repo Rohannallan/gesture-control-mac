@@ -9,7 +9,7 @@ from .. import config
 from .labels import require
 from .scene_change import CORE
 from .site_replay import SECOND
-from .surface import SIZE
+from .surface import SIZE, refine_boundary
 from .temporal_surface import MARGIN
 
 UNKNOWN, QUIET, RECENT, DIFFERENT, GROUND = range(5)
@@ -64,7 +64,10 @@ class FrameChange:
 class Layers:
     """Compare two quiet intervals only while the original view is supported."""
 
-    def __init__(self, *, reference_tick=config.ROOM_REFERENCE_TICK):
+    def __init__(self, *, reference_tick=config.ROOM_REFERENCE_TICK, refine=False):
+        self.refine = refine
+        self.last_tick = None
+        self.raw_ground = None
         self.reference_tick = reference_tick
         self.history = deque(maxlen=config.ROOM_HZ)
         self.visibility = deque(maxlen=config.MATCH_FRAMES)
@@ -72,7 +75,11 @@ class Layers:
         self.epoch = None
         self.verified = None
 
-    def update(self, tick, small, recent, row, ground, check, image):
+    def update(self, tick, small, recent, row, ground, check, image, *, passage=None):
+        self.raw_ground = None
+        if self.refine and self.last_tick is not None and tick != self.last_tick + 1:
+            self.visibility.clear()
+        self.last_tick = tick
         t = row["time_ns"]
         epoch = row["epoch"]
         if (epoch != self.epoch or row["state"] == "aligned"
@@ -132,9 +139,22 @@ class Layers:
             diff = cv2.resize(raw, SIZE, interpolation=cv2.INTER_AREA)
             veto = cv2.compare(diff, config.SURFACE_LUMA_CHANGE, cv2.CMP_GT)
             veto = cv2.dilate(veto, MARGIN, iterations=config.SURFACE_MARGIN)
-            self.visibility.append(quiet & (draft != 0) & (veto == 0))
+            clear = quiet & (veto == 0)
+            observed = clear & (draft != 0)
+            if self.refine:
+                require(passage is not None and passage.shape == clear.shape and passage.dtype == np.bool_,
+                        "missing boundary evidence")
+                self.visibility.append((observed, clear & passage))
+            else:
+                self.visibility.append(observed)
             if len(self.visibility) == config.MATCH_FRAMES:
-                layer[np.logical_and.reduce(self.visibility)] = GROUND
+                if self.refine:
+                    patches, paths = zip(*self.visibility)
+                    self.raw_ground = np.logical_and.reduce(patches)
+                    visible = refine_boundary(self.raw_ground, np.logical_and.reduce(paths))
+                else:
+                    visible = np.logical_and.reduce(self.visibility)
+                layer[visible] = GROUND
         else:
             self.visibility.clear()
         return layer

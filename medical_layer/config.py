@@ -142,3 +142,8 @@ SURFACE_MIN_ASPECT = 0.5       # width over height, discard narrow upright strip
 SURFACE_BLUR_SIZE = 5
 SURFACE_CONTACT_ROWS = 1 + SURFACE_BLUR_SIZE//2 + 2*(SURFACE_REPEATED.step//2)
 SURFACE_CONTACT_CELLS = 5      # several contacts rather than a single pixel
+
+# Offline boundary recovery on the 14 Dec fixed home recording, result 22.
+# A full 3x3 patch anchors a short path over smooth, repeatedly clear cells.
+BOUNDARY_STEPS = 5
+BOUNDARY_CONTRAST = 6
