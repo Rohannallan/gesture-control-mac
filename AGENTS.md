@@ -155,7 +155,9 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   (`Bench.told`, `gesture_control/workshop_talk.py`). Her model may then ask for something to be done, in plain sentences
   the Mac reads by the same rules, so only inside the workshop and only what he could say himself; it needs no yes, and her
   line is spoken only once it is done. The names of his own models, their parts and the files stay on the Mac and out
-  of git. A symptom or a call for help never waits for any of it. Opening it closes gesture control, never a medical watch.
+  of git. On the electronics bench (owner, 17 December 2026) what is told is the circuit and what the simulator says of it.
+  ngspice, run on the Mac (`gesture_control/circuit.py`), decides every volt, amp and what burns; her model only explains it.
+  A symptom or a call for help never waits for any of it. Opening it closes gesture control, never a medical watch.
 
 - Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's
   forecast from Open-Meteo (`gesture_control/weather.py`). Only the chosen city's coordinates, rounded

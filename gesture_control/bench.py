@@ -8,6 +8,9 @@ import time
 from collections import deque
 
 from gesture_control.challenge import Build
+from gesture_control.circuit_parts import parts as circuit_parts
+from gesture_control.circuit_shop import NAMES as CIRCUIT_NAMES, CircuitShop
+from gesture_control.circuit_words import BENCH as ELECTRONICS
 from gesture_control.config import ENGINE_RPM, ENGINE_RPM_STEP, WORKSHOP_POINTED_S, WORKSHOP_SAID_SIZE
 from gesture_control.cutaway import Cut
 from gesture_control.engine_model import engine
@@ -15,11 +18,13 @@ from gesture_control.machines import drone, jet_engine
 from gesture_control.manipulate import Workshop
 from gesture_control.model_file import KINDS, load
 
-_BUILT = {"engine": engine, "jet engine": jet_engine, "drone": drone}
+_BUILT = {"engine": engine, "jet engine": jet_engine, "drone": drone, ELECTRONICS: circuit_parts}
 _PART_WORDS = ("what", "hide", "zoom", "isolate", "off", "on", "find", "face")
 _ENDS_A_BUILD = ("reset", "pull", "apart", "together", "any order", "off", "on")
 _SAY = ("You can say: take the flywheel off, put it back, show me the back, make it bigger, cut it open, run it, "
         "what does this do, or undo")
+_SAY_CIRCUIT = ("You can say: put the resistor in, connect the battery's plus to the resistor, flip the LED, "
+                "switch it on, swap the resistor for the 100 ohm one, give me a hint, or undo")
 
 
 class Bench:
@@ -33,6 +38,12 @@ class Bench:
         self._stuck = None
         self._done = deque(maxlen=4)  # what was asked for last, in words
         self._spoken_of = None, float("-inf")  # the part last named, and when: what "it" is when no hand is on one
+
+    @property
+    def names(self):
+        """What can be named on the bench."""
+        shop = self.workshop
+        return CIRCUIT_NAMES if isinstance(shop, CircuitShop) else tuple(shop.assembly.parts)
 
     def models(self):
         """{name: how to get its parts} of every model there is."""
@@ -60,6 +71,9 @@ class Bench:
         shop = self.workshop
         if self.name not in _BUILT:
             return {"model": "one of his own; you are not told its name or its parts", "models": list(_BUILT)}
+        if isinstance(shop, CircuitShop):
+            under = shop.under_hand(hands)
+            return {**shop.told(), "models": list(_BUILT), "in_hand_or_under_it": under, "just_done": list(self._done)}
         told = {"model": self.name, "models": list(_BUILT),
                 "parts": {name: part.about for name, part in shop.assembly.parts.items()},
                 "taken_off": sorted(shop.assembly.moved), "in_hand": shop.held_parts(),
@@ -72,6 +86,11 @@ class Bench:
 
     def _do(self, command, now, hands, what):
         shop = self.workshop
+        if isinstance(shop, CircuitShop) and command not in ("sound off", "sound on", "commands", "open", "next model"):
+            if command == "hint":
+                return shop.advice()
+            said = shop.asked(command, now, hands, what)
+            return act(shop, command, now, hands, what) if said is NotImplemented else said
         if command in _PART_WORDS:
             for part in _several(what):
                 if part not in shop.assembly.parts:
@@ -87,7 +106,7 @@ class Bench:
             self.sound = command == "sound on"
             return "Sound on" if self.sound else "Sound off"
         if command == "commands":
-            return _SAY
+            return _SAY_CIRCUIT if isinstance(shop, CircuitShop) else _SAY
         if command == "together" and self.cut is not None and not shop.assembly.apart and not shop.assembly.moved:
             command = "close cut"  # "close it" is the cut when nothing else is open
         if command == "find":
@@ -130,14 +149,17 @@ class Bench:
         """Puts another model on the bench. What to say about it."""
         try:
             parts = self.models()[name]()
+            shop = CircuitShop() if name == ELECTRONICS else Workshop(parts)
         except (OSError, ValueError) as error:
             return f"I could not open the {name}: {error}"
         eye = self.workshop.eye
-        self.name, self.parts, self.workshop = name, parts, Workshop(parts)
+        self.name, self.parts, self.workshop = name, shop.drawn if isinstance(shop, CircuitShop) else parts, shop
         self.workshop.eye = eye
         self.cut = self.build = self.hint = self._stuck = None
         self._done.clear()
         self._spoken_of = None, float("-inf")
+        if isinstance(shop, CircuitShop):
+            return "The electronics bench. Light an LED, and do not burn it. Ask me for a hint at any time"
         return f"The {name}: {len(parts)} part{'s' if len(parts) > 1 else ''}"
 
     def _end_build(self):
@@ -165,6 +187,8 @@ class Bench:
     def step(self, now, hands):
         """After each picture's hands. (What to say, whether it is worth saying aloud), or None."""
         shop, said = self.workshop, None
+        if isinstance(shop, CircuitShop):
+            return shop.news()
         if self.cut is not None:
             self.cut.step(shop, hands)
         stuck = shop.stuck

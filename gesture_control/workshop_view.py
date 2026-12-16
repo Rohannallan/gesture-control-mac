@@ -106,13 +106,17 @@ class WorkshopView:
         for _, *drawn in self._parts:
             for array in drawn:
                 array.release()
-        self.parts, self._parts = parts, []
+        self.parts, self._parts, self._points = parts, [], {}
         for part in parts:
-            points = ctx.buffer(part.vertices.astype("f4").tobytes())
+            points = self._points[part.name] = ctx.buffer(part.vertices.astype("f4").tobytes())
             faces = ctx.buffer(part.triangles.astype("i4").tobytes())
             edges = ctx.buffer(feature_edges(part.vertices, part.triangles).astype("i4").tobytes())
             self._parts.append((part, ctx.vertex_array(self._surface, [(points, "3f", "position")], index_buffer=faces),
                                 ctx.vertex_array(self._line, [(points, "3f", "position")], index_buffer=edges)))
+
+    def reshape(self, name, vertices):
+        """Moves the points of a part that is loaded; there are as many as before."""
+        self._points[name].write(vertices.astype("f4").tobytes())
 
     def draw(self, placed, lit, outlined=(), eye=STRAIGHT, clear=None, cut=None, whole=()):
         """The parts in `placed`, {name: 4x4}, as a BGR picture. `lit`: {name: 0 to 1}, brighter while held.

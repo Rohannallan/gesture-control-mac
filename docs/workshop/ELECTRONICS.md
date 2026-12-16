@@ -1,6 +1,6 @@
 # Electronics and robotics on the workshop bench
 
-Owner, 17 December 2026. Not started. This is the aim, what was found and tried, and the order proposed.
+Owner, 17 December 2026. The first bench is built (step 1 below); he has not tried it yet. This is the aim, what was found and tried, and the order proposed.
 
 ## The aim
 
@@ -61,3 +61,17 @@ The converted boards were drawn by the workshop as it is, in 5 to 8 ms a picture
    how a chip works. Making one that could be manufactured is another trade.
 
 Each step is used by him before the next is begun.
+
+## The first bench, as built
+
+`circuit.py` (the simulator, and heat), `circuit_parts.py` (what there is and its shape), `circuit_shop.py` (hands and requests),
+`circuit_words.py` (sentences) and `circuit_view.py` (the dots, light and smoke).
+
+- **Hands.** The board is drawn 4.7 times as large as life, so holes are 12 mm apart. A leg goes to the hole it is *seen* over, so how
+  far the hand is from the screen does not matter. With made-up hands that shake by 3.6 mm, as a slow one was measured to, at least 38 of
+  40 wires went into the hole meant. His own hands have not been measured on it.
+- **Physics.** Checked against Ohm's law by hand: 470 ohm gives 15.3 mA. 0.09 ms a circuit, 0.5 at worst in 5,000. A bare LED goes in
+  under a tenth of a second, a 100 ohm resistor across the battery in about 22 s. The heat figures are typical values, not measured.
+- **Ruby.** 16 sentences as a beginner would say them, typed, with the live model: none was misunderstood. What she said of volts and
+  amps came from the simulator, which had tried one change at a time for her beforehand (`what_if`). How she sounds was not part of it.
+- **Left out:** a multimeter, more of each part, capacitors, saving a circuit, two changes at once in "what if".

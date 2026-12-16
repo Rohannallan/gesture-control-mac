@@ -11,6 +11,8 @@ as "rio order" for "real order", the nearest one is taken, if it is near enough 
 import re
 from difflib import SequenceMatcher
 
+from gesture_control import circuit_words
+from gesture_control.circuit_parts import BOARD
 from gesture_control.config import (
     HEARD_APART, HEARD_LIKE, HEARD_LIKE_UNNAMED, HEARD_PART, WORKSHOP_SAID_DEG, WORKSHOP_SAID_SIZE,
 )
@@ -304,6 +306,12 @@ def understood(text, parts, models=(), loosely=False):
     `loosely`: said to Ruby, it may also be anything whose words tell what it is about."""
     words = re.findall(r"[a-z0-9]+", text.lower())
     named = words[:1] == ["ruby"]
+    if circuit_words.BENCH in models and circuit_words.opens(text):
+        return "open", circuit_words.BENCH
+    if BOARD in parts:
+        if (found := circuit_words.understood(text)) is not None and not _TALK[named].search(" ".join(words)):
+            return found
+        parts = ()  # the rest is for the view: its parts are not taken off or run
     found, words = _plainly(text, parts, models), words[named:]
     said, meant = _with_parts(words, parts)
     if found is not None and found[0] in ("hide", "isolate") and found[1] and len(meant) > 1:

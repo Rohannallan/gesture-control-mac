@@ -27,6 +27,7 @@ _HOME = _ring([(1850, 0.5, 60), (3120, 0.3, 80)], 0.2, 0.5)
 SOUNDS = {
     "taken": _ring([(1250, 0.3, 130), (2100, 0.15, 150)], 0.07, 0.4),
     "home": np.concatenate([0.5 * _HOME[:_STEP], _HOME]),  # it slides, and seats
+    "burnt": _ring([(1500, 0.25, 110), (2600, 0.2, 140)], 0.09, 1.0),
     "stuck": _ring([(900, 0.4, 110), (1330, 0.25, 130)], 0.08, 0.5),
     "done": np.concatenate([_ring([(pitch, 0.4, 7), (2 * pitch, 0.12, 10)], 0.16) for pitch in (523, 659, 784)]
                            + [_ring([(1047, 0.5, 4), (2093, 0.12, 7)], 0.9)]),
@@ -73,14 +74,17 @@ class Sounds:
     def __init__(self, mixer):
         self.mixer = mixer
         self._shop, self._held, self._out, self._stuck, self._building = None, set(), set(), None, False
+        self._gone = set()  # what has burnt out on the electronics bench
 
     def step(self, bench):
         shop = bench.workshop
-        held, out, stuck = set(shop.held_parts()), set(shop.assembly.moved), shop.stuck
+        held, out, stuck = set(shop.held_parts()), shop.out(), shop.stuck
         building = bench.build is not None
         if shop is self._shop and building == self._building:
             if held - self._held:
                 self.mixer.play("taken")
+            if getattr(shop, "gone", {}).keys() - self._gone:
+                self.mixer.play("burnt")
             if self._out - out:
                 self.mixer.play("home")
             if stuck is not None and stuck != self._stuck:
@@ -88,6 +92,7 @@ class Sounds:
         elif shop is self._shop and self._building and not out:  # the last part went in
             self.mixer.play("done")
         self._shop, self._held, self._out, self._stuck, self._building = shop, held, out, stuck, building
+        self._gone = set(getattr(shop, "gone", ()))
         self.mixer.on = bench.sound
         self.mixer.speed = shop.speed if bench.name == "engine" else 0.0
 

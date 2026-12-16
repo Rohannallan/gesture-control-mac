@@ -292,6 +292,14 @@ on the bench, never your own models' names, and she does it or explains it in he
 without saying her name. Without a connection she understands about three new sentences in four. "Undo that" takes back a
 wrong one.
 
+**The electronics bench.** Once: `brew install libngspice`. Then "Ruby, open the electronics bench", or
+`--model "electronics bench"`. There is a breadboard, a 9 volt battery, two LEDs, three resistors, a switch and four wires.
+Pinch a leg, a wire's end or a part and take it over a hole. The ring shows the hole it will go into, and the small rings the
+four others joined to it. Turn your wrist to turn the part. A quick pinch on the battery or the switch throws it. Dots show the
+current, and a simulator works out every volt and amp: give a part too much and it gets hot, smokes and burns out. Say "give me
+a new LED" for a fresh one. You can also say "connect the battery's plus to the resistor", "flip the LED", "swap the 470 for the
+100 ohm", "what if I used the 10k?", "why did it burn?" or "give me a hint".
+
 `j`, or "sound off", silences the clicks and the engine.
 
 With `--voice` you can also say these: “isolate this”, “isolate the flywheel”, “show me piston two”, “show everything”, “pull
@@ -330,6 +338,7 @@ part out stops it too. The piston that glows is the one firing.
 | "Give me a hint" | `n` | The part to take off, or put in, next. It glows |
 | "Cut it open", "close the cut" | `k` | Your open hand is the blade: it cuts across the way your palm faces, where your hand is. Pinch, and the cut stays there; then hold and turn the model as always. "Cut it open" again moves it |
 | "Start the build challenge", "start a hard build", "end the build" | `b` | It flies to pieces and the clock runs. Easy is a fifth of the parts, medium half, hard all but one. Always in real order. Your times are kept in `recordings/workshop/builds.jsonl` |
+| "Open the electronics bench" | | Build circuits: see below |
 | "Open the jet engine", "open the drone" | `m` (the next one) | Another model |
 
 **Your own models.** Put an `.stl`, `.obj` or `.glb` file in `models/workshop/` (git leaves that folder out) and open it

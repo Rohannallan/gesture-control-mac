@@ -1,0 +1,113 @@
+"""What is drawn over the electronics bench: the names of the holes, the one a leg would go into, the current, light
+and smoke.
+
+Display only. The dots go the way the current is said to go, from plus to minus, and the quicker the more there is.
+"""
+
+import math
+
+import cv2
+import numpy as np
+
+from gesture_control.circuit import LED_SEEN_A
+from gesture_control.circuit_parts import BATTERY_AT, BY_NAME, COLUMNS, HOLES, PITCH, ROWS, legs, strip
+
+_DIM, _WHITE, _AMBER, _FLOW = (120, 112, 104), (245, 240, 235), (70, 180, 255), (120, 235, 255)
+_GLOWS = {"red led": (60, 60, 255), "green led": (90, 255, 110)}
+_DOT_EVERY = 1.6  # cm
+
+
+def over(picture, view, shop, now):
+    """Draws on the picture."""
+    turn, size, middle = shop.pose.turn, shop.pose.scale, shop.pose.position
+
+    def see(points):
+        """The places in the picture of points on the board, and how many pixels a cm is there."""
+        spots = [view.place(point, shop.eye) for point in middle + size * turn.apply(np.atleast_2d(points))]
+        return [None if spot is None else (round(spot[0]), round(spot[1]), spot[2] * size) for spot in spots]
+
+    def words(text, at, colour, scale):
+        if at is not None:
+            cv2.putText(
+                picture,
+                text,
+                (at[0] - round(9 * scale * len(text)), at[1] + 5),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                scale,
+                colour,
+                1,
+                cv2.LINE_AA,
+            )
+
+    edge = HOLES[1, "a"][1] - PITCH, HOLES[1, "j"][1] + PITCH
+    for column in (1, *range(5, COLUMNS + 1, 5)):
+        words(str(column), see((HOLES[column, "a"][0], edge[0], 0))[0], _DIM, 0.45)
+    for row in ROWS:
+        words(row, see((HOLES[1, row][0] - 1.1, HOLES[1, row][1], 0))[0], _DIM, 0.45)
+
+    x, y = BATTERY_AT
+    words("9 V", see((x, y + 4.0, 0.1))[0], _WHITE, 0.9)
+    words("ON" if shop.state.on else "OFF", see((x, y - 4.4, 0.1))[0], _AMBER if shop.state.on else _DIM, 0.6)
+
+    aims = shop.aims()
+    for hole in aims.values():
+        for x, y, cm in filter(None, see([(*HOLES[other], 0.05) for other in strip(hole)])):
+            cv2.circle(picture, (x, y), max(round(0.36 * cm), 3), _AMBER, 1, cv2.LINE_AA)
+    for x, y, cm in filter(None, see([(*HOLES[hole], 0.05) for hole in aims.values()]) if aims else ()):
+        cv2.circle(picture, (x, y), max(round(0.5 * cm), 4), _AMBER, 2, cv2.LINE_AA)
+
+    for path, amps in _ways(shop):
+        if abs(amps) < LED_SEEN_A / 3:
+            continue
+        steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        speed = min(1.5 + 2.2 * math.log10(max(abs(amps), 1e-4) * 1e4), 14.0) * math.copysign(1, amps)
+        along = np.arange((now * speed) % _DOT_EVERY, steps[-1], _DOT_EVERY)
+        if len(along):
+            dots = np.column_stack([np.interp(along, steps, path[:, axis]) for axis in range(3)]) + (0, 0, 0.3)
+            for x, y, cm in filter(None, see(dots)):
+                cv2.circle(picture, (x, y), max(round(0.16 * cm), 2), _FLOW, -1, cv2.LINE_AA)
+
+    for name, colour in _GLOWS.items():
+        if (light := shop.light(name)) > 0:
+            _halo(picture, see((*shop.middle(name), 3.0))[0], colour, 3.0 + 6.0 * light, 0.25 + 0.6 * light)
+    for name, thick in shop.smoke(now).items():
+        for i in range(7):
+            age = (now * 0.45 + i / 7) % 1.0
+            x, y = shop.middle(name)
+            at = see((x + 0.8 * math.sin(6 * age + i), y + 1.0 + 7.0 * age, 3.0 + 3.0 * age))[0]
+            _halo(picture, at, (170, 170, 170), 0.8 + 2.4 * age, 0.5 * thick * (1 - age))
+
+
+def _ways(shop):
+    """(the points along it from its first end, the amps that way) of every thing that current can run in."""
+    cables = shop.cables()
+    out = shop.readings["battery"].amps
+    yield cables["battery/plus"][1], out
+    yield cables["battery/minus"][1][::-1], out
+    for name, device in BY_NAME.items():
+        amps = shop.readings[name].amps
+        if device.kind == "wire":
+            yield cables[name][1], amps
+        elif device.kind != "battery" and shop.placed(name):
+            ends = list(legs(name))
+            if device.kind == "switch":
+                thrown = shop.state.thrown.get(name, ends[0])
+                ends = [ends[0], ends[1]] if thrown == ends[0] else [ends[1], ends[-1]]
+            yield np.array([shop.end_at(name, end) for end in (ends[0], ends[-1])]) + (0, 0, 0.8), amps
+
+
+def _halo(picture, at, colour, reach, strength):
+    """Light added round a place, fading out."""
+    if at is None or strength <= 0:
+        return
+    x, y, cm = at
+    radius = round(reach * cm)
+    high, wide = picture.shape[:2]
+    left, top, right, low = max(x - radius, 0), max(y - radius, 0), min(x + radius, wide), min(y + radius, high)
+    if radius < 1 or left >= right or top >= low:
+        return
+    across, down = np.arange(left, right) - x, np.arange(top, low) - y
+    away = np.sqrt(across[None, :] ** 2 + down[:, None] ** 2) / radius
+    light = (np.clip(1 - away, 0, 1) ** 2 * strength)[:, :, None].astype(np.float32) * np.array(colour, np.float32)
+    piece = picture[top:low, left:right]
+    cv2.add(piece, light.astype(np.uint8), dst=piece)

@@ -240,6 +240,24 @@ class Workshop:
         self.run(0)
         self._go(now, WORKSHOP_RESET_S, (HOME, 0.0, {}))
 
+    def tapped(self, now):
+        """Two quick pinches in place."""
+        self.reset(now)
+
+    def out(self):
+        """The parts that are not in their places."""
+        return set(self.assembly.moved)
+
+    def says(self, part, pinched):
+        """The words beside a hand that is on a part, or has it."""
+        if pinched and self.fits(part):
+            return f"{part}: let go to put it back"
+        if pinched and self.cranking and self.held_parts()[-1] == part:
+            return f"{part}: turning the engine"
+        if self.assembly.parts[part].now and part not in self.assembly.moved:
+            return f"{part}: {self.assembly.parts[part].now(self.assembly.crank)[0]}"
+        return part
+
     def turn_by(self, axis, degrees):
         """Turns it by itself about an axis of the scene; degrees None: slowly, until `stop`."""
         self._remember()
@@ -692,7 +710,7 @@ class Workshop:
             if now - since > WORKSHOP_TAP_S or np.linalg.norm(last - start) > WORKSHOP_TAP_CM:
                 continue
             if now - self._last_tap <= WORKSHOP_TAP_PAIR_S and not self.building:
-                self.reset(now)
+                self.tapped(now)
                 self._last_tap = -math.inf
             else:
                 self._last_tap = now

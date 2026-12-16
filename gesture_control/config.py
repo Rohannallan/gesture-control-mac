@@ -838,3 +838,11 @@ WORKSHOP_TAP_S = 0.3
 WORKSHOP_TAP_PAIR_S = 0.6
 WORKSHOP_TAP_CM = 1.5
 WORKSHOP_RESET_S = 0.5
+# The electronics bench. Holes are 1.2 cm apart there. A pinch takes what is this near, in cm on the screen's plane: a
+# hand
+# is drawn to about 0.4 cm while it moves slowly (docs/experiments/2026-12-16-workshop-feel.md), and closing it moves
+# it more.
+CIRCUIT_TAKE_CM = 1.6
+CIRCUIT_STICK = 0.2  # of the space between holes: a leg goes to another one when that is nearer by this much
+CIRCUIT_QUARTER_DEG = 50.0  # a wrist turned this far turns the part in it a quarter
+CIRCUIT_EASE_S = 0.05  # a part follows its hole, or falls into it, over about this long

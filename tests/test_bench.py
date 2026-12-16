@@ -342,7 +342,7 @@ class HisOwnModels(unittest.TestCase):
         (self.folder / "My_Arm v2.stl").write_bytes(stl(*join(box((2, 2, 2), (0, 0, 0)), box((1, 1, 1), (6, 0, 0)))))
         (self.folder / "broken.stl").write_bytes(b"?")
         bench = Bench(self.folder)
-        self.assertEqual(list(bench.models()), ["engine", "jet engine", "drone", "my arm v2", "broken"])
+        self.assertEqual(list(bench.models()), ["engine", "jet engine", "drone", "electronics bench", "my arm v2", "broken"])
         self.assertEqual(understood("Ruby, open my arm v2", (), bench.models()), ("open", "my arm v2"))
         self.assertEqual(understood("Ruby, open the my arm v2", (), bench.models()), ("open", "my arm v2"))
         self.assertEqual(bench.do("open", 0.0, {}, "my arm v2"), "The my arm v2: 2 parts")

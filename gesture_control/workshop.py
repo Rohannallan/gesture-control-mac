@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 from AppKit import NSScreen
 
-from gesture_control import guided
+from gesture_control import circuit_view, guided
 from gesture_control.bench import Bench, act
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
 from gesture_control.config import (
@@ -33,6 +33,7 @@ from gesture_control.config import (
     SWIPE_TURN_DEG, WORKSHOP_LOWERED, WORKSHOP_NEAR_CM, WORKSHOP_NOTICE_S, WORKSHOP_PULL_CLEAR, WORKSHOP_PULL_INDEX,
     WORKSHOP_READ_S,
 )
+from gesture_control.circuit_shop import CircuitShop
 from gesture_control.depth import layer, together
 from gesture_control.gestures import pinch_ratio
 from gesture_control.hand_rig import (
@@ -71,6 +72,12 @@ HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarte
         "G: run it    W: what is this    "
         "O: real order    K: cut it open    B: build challenge    N: hint    M: next model",
                 "H: head view    J: sound    D: new depth    C: set up the Kreo    Q: quit")
+HINT_CIRCUIT = ("Pinch a leg, a wire's end or a part and take it to a hole    Turn your wrist: turn the part    "
+                "Quick pinch on the battery: on and off",
+                "Pinch the board: hold it    Two hands: one can hold the board, or each a part    "
+                "Two quick pinches beside it: straight again",
+                "N: hint    G: power    U: undo    F: fine    W: what is this    R: clear the board    M: next model    "
+                "J: sound    H: head view    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
           "exhaust manifold"}  # enough to line up with
 KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
@@ -376,6 +383,11 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
                 lit[name] = ENGINE_GLOW * heat
     if hint is not None:
         lit[hint] = ENGINE_GLOW
+    electronics = isinstance(workshop, CircuitShop)
+    if electronics:
+        lit = workshop.glow(now, hands)
+        for name, (skin, _) in workshop.cables().items():
+            view.reshape(name, skin)
     outlined = workshop.empty_place()
     if ghost is not None:
         outlined = {name: at for name, at in workshop.assembly.matrix(ghost).items() if name in _GHOST}
@@ -384,6 +396,8 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
     picture = view.draw(workshop.matrices(), lit, outlined, workshop.eye,
                         workshop.alone if workshop.before_zoom else None,
                         None if cut is None else cut.plane(workshop.pose), workshop.assembly.moved.keys())
+    if electronics:
+        circuit_view.over(picture, view, workshop, now)
     width, height = view.size
     rings = []
     for name, hand in hands.items():
@@ -401,13 +415,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
             _words(picture, f"{workshop.stepped:+.0f} degrees", (centre[0] + radius + 12, centre[1] + 36), _AMBER, 0.9)
         part = workshop.part_of(name) if hand.pinched else over[name]
         if part is not None:
-            says = part
-            if hand.pinched and workshop.fits(part):
-                says = f"{part}: let go to put it back"
-            elif hand.pinched and workshop.cranking and workshop.held_parts()[-1] == part:
-                says = f"{part}: turning the engine"
-            elif workshop.assembly.parts[part].now and part not in workshop.assembly.moved:
-                says = f"{part}: {workshop.assembly.parts[part].now(workshop.assembly.crank)[0]}"
+            says = workshop.says(part, hand.pinched)
             _words(picture, says, (centre[0] + radius + 12, centre[1] + 6), _AMBER if hand.pinched else _WHITE, 0.7)
     if len(rings) == 2 and workshop.mode in ("hold", "pull") and workshop.second is None:
         cv2.line(picture, *rings, _AMBER, 1, cv2.LINE_AA)
@@ -424,7 +432,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
     _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
         if not hands:  # out of the way while he works
-            for line, text in enumerate(reversed(HINT)):
+            for line, text in enumerate(reversed(HINT_CIRCUIT if electronics else HINT)):
                 _words(picture, text, (28, height - 28 - 24 * line), _DIM, 0.5)
         return picture
     _words(picture, setup.why, (28, height - 60), _WHITE, 0.7)
@@ -559,7 +567,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
                 workshop.reset(now)
             layered, notice = practice.layered, (practice.words(workshop.pose), now)
         if voice is not None:
-            voice.tell(tuple(workshop.assembly.parts), models, len(shown), now - stalled < CAMERA_STALL_S,
+            voice.tell(tuple(bench.names), models, len(shown), now - stalled < CAMERA_STALL_S,
                        lambda: (bench.told(shown), bench.own_models()))
             while (said := voice.next()) is not None:
                 texts, aloud, refused = [], False, []
@@ -593,7 +601,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
         if command is not None:
             if command in ("isolate", "zoom") and (workshop.alone is not None or workshop.hidden):
                 command = "everything"
-            elif command == "run" and workshop.rpm:
+            elif command == "run" and (workshop.rpm or isinstance(workshop, CircuitShop) and workshop.state.on):
                 command = "stop"
             elif command in ("fine", "exact") and getattr(workshop, command):
                 command = "free"
@@ -628,7 +636,8 @@ def main():
     what.add_argument("--teach", metavar="GESTURE", help="record a gesture of your own, 15 times (about 90 seconds)")
     what.add_argument("--ordinary", action="store_true", help="record what hands do when no gesture is meant")
     parser.add_argument("--model", metavar="NAME", default="engine",
-                        help="what to open: \"engine\", \"jet engine\", \"drone\", or one of yours in models/workshop")
+                        help="what to open: \"engine\", \"jet engine\", \"drone\", \"electronics bench\", "
+                             "or one of yours in models/workshop")
     parser.add_argument("--ruby-session", type=Path, help=argparse.SUPPRESS)  # Ruby opened it, and hears and speaks
     parser.add_argument("--voice", action="store_true", help="also listen for words such as \"isolate this\"")
     args = parser.parse_args()
