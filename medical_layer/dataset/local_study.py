@@ -90,7 +90,17 @@ def study(folder, mapping, replay, check, answer, output, *, marks=None):
     (output/"answer.json").write_bytes(original)
     np.savez_compressed(output/"masks.npz", reference=local.base,
                         current=np.stack(masks) if masks else np.empty((0,*local.base.shape), np.uint8))
-    report = dict(version=VERSION, camera=name, take=folder.name, origin_ns=data["origin_ns"],
+    # Reduce masks on the recorded grid. A missing mask is never a negative observation.
+    coverage = {}
+    for category, (u, v) in hints:
+        code = NAMES.index(category)+1
+        h, w = local.base.shape
+        x, y = u*w//camera["size"][0], v*h//camera["size"][1]
+        coverage[category] = dict(pixel=[u, v], cell=[x, y], reference_cells=int((local.base == code).sum()),
+                              measured=len(masks), unavailable=len(samples)-len(masks),
+                              point_ticks=sum(int(mask[y, x] == code) for mask in masks),
+                              patch_ticks=sum(int(np.any(mask == code)) for mask in masks))
+    report = dict(coverage=coverage, version=VERSION, camera=name, take=folder.name, origin_ns=data["origin_ns"],
                   source=source, pixel=hint["pixel"], categories=NAMES, interval_ns=INTERVAL,
                   answer_sha256=file_hash(output/"answer.json"), replay_sha256=file_hash(replay/"report.json"),
                   mapping_sha256=file_hash(mapping), masks_sha256=file_hash(output/"masks.npz"),

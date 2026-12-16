@@ -76,6 +76,7 @@ class LocalSurface:
         self.last_tick = row["tick"]
         self.expired = False
         self.shape = image.shape
+        hints = list(hints)
         self.base = draft(image, hints)
         self.run = np.zeros_like(self.base)
         h, w = image.shape[:2]
@@ -86,6 +87,8 @@ class LocalSurface:
         x0, y0 = max(0, x-pad), max(0, y-pad)
         x1, y1 = min(SIZE[0], x+width+pad), min(SIZE[1], y+height+pad)
         self.box = np.s_[y0:y1, x0:x1]
+        self.points = [(name, u*SIZE[0]//w, v*SIZE[1]//h) for name, (u, v) in hints]
+        self.offset = (x0, y0)
         sx, sy = w//SIZE[0], h//SIZE[1]
         self.crop = np.s_[y0*sy:y1*sy, x0*sx:x1*sx]
         self.reference = image[self.crop].copy()
@@ -152,6 +155,27 @@ class LocalSurface:
         self.previous = current
         mask = np.zeros_like(self.base)
         mask[area][current] = base[current]
+        # Point evidence must not be inferred from a surviving fragment elsewhere.
+        checks = []
+        for name, x, y in self.points:
+            px, py = x-self.offset[0], y-self.offset[1]
+            code = NAMES.index(name)+1
+            if self.base[y, x] != code:
+                reason = "no_draft"
+            elif mask[y, x] == code:
+                reason = "visible"
+            elif bad[py, px]:
+                reason = "local_change_or_exclusion"
+            elif blocked[py, px]:
+                reason = "neighbour_change_or_exclusion"
+            elif not clear[py, px]:
+                reason = "no_quiet_match"
+            elif not confirmed[py, px]:
+                reason = "collecting"
+            else:
+                reason = "fragment"
+            checks.append(dict(category=name, cell=[x, y], state=reason))
+        info["points"] = checks
         return dict(info, state="visible" if current.any() else "withheld",
                     visible=int(current.sum()), withheld=self.total-int(current.sum()),
                     blocked=int(((base != 0) & ~clear).sum()),

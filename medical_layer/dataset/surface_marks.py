@@ -11,6 +11,7 @@ import cv2
 from .labels import require
 from .room_scan import confirmed
 from .site_replay import local_file
+from .surface import SIZE
 from .surroundings import file_hash
 
 CHOICES = ("wall", "furniture")
@@ -25,15 +26,21 @@ def validate(hint, size, response):
     require(response["review"] == identity(hint, size), "different surface reference")
     marks = response["marks"]
     require(isinstance(marks, dict) and set(marks) == set(CHOICES), "incomplete category check")
-    used = [hint["pixel"]]
+
+    def cell(pixel):
+        return pixel[0]*SIZE[0]//size[0], pixel[1]*SIZE[1]//size[1]
+
+    used = {cell(hint["pixel"])}
     accepted = []
     for name in CHOICES:
         p = marks[name]
         if p in ("unclear", "not_visible"):
             continue
-        require(isinstance(p, list) and len(p) == 2 and p not in used and
+        require(isinstance(p, list) and len(p) == 2 and
                 all(type(v) is int and 0 <= v < bound for v, bound in zip(p, size)), "invalid location")
-        used.append(p)
+        location = cell(p)
+        require(location not in used, "surface marks share a grid cell")
+        used.add(location)
         accepted.append((name, p))
     return accepted
 
@@ -60,6 +67,7 @@ def build(folder, mapping, result, output):
         cap.release()
     meta = identity(hint, cameras[i]["size"])
     template = Path(__file__).with_name("surface_marks.html").read_text()
+    template = template.replace("/*GRID*/", json.dumps(SIZE))
     html = template.replace("/*DATA*/", json.dumps(meta).replace("<", "\\u003c"))
     with output.open("x") as page:
         page.write(html.replace("/*PHOTO*/", base64.b64encode(raw.tobytes()).decode("ascii")))

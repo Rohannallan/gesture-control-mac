@@ -20,6 +20,7 @@ button{background:#1c2634;color:inherit;border:1px solid #435168;padding:9px 14p
 <footer><output id="status" aria-live="polite"></output><button id="save" disabled>Save answers</button></footer>
 <script>
 const review=/*DATA*/;
+const [cols,rows]=/*GRID*/;
 const el=id=>document.getElementById(id),pic=el('pic'),[width,height]=review.size;
 const marks={wall:null,furniture:null}, opts={wall:'w',furniture:'f'};
 let current='wall';
@@ -36,9 +37,13 @@ function show(name){
  el('save').disabled=Object.values(marks).includes(null);
  el('status').textContent=el('save').disabled?'Select a point for '+name+'.':'Ready to save. Only answers and frame references are downloaded.';
 }
+function cell([x,y]){
+ return Math.floor(y*rows/height)*cols+Math.floor(x*cols/width);
+}
 function choose(p){
- if(Array.isArray(p)&&[review.hint.pixel,...Object.values(marks)].some(q=>Array.isArray(q)&&q[0]===p[0]&&q[1]===p[1])){
-  el('status').textContent='Choose a different spot for each surface.';return;
+ const others=Object.keys(marks).filter(k=>k!==current).map(k=>marks[k]);
+ if(Array.isArray(p)&&[review.hint.pixel,...others].some(q=>Array.isArray(q)&&cell(p)===cell(q))){
+  el('status').textContent='Too close to another mark. Choose a spot farther away.';return;
  }
  marks[current]=p;show(Object.keys(marks).find(k=>!marks[k])||current);
 }
