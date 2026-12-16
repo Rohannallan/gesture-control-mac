@@ -778,6 +778,24 @@ WORKSHOP_CLEAR_CM = 2.0
 # Looked at from within about 45 degrees of its axle it is turned by going round, else by rolling its near side.
 WORKSHOP_DECIDE_CM = 1.0
 WORKSHOP_ROUND = 0.7
+# The cut (cutaway.py) goes along another way of the model once the palm faces it this much more (a share of 1).
+CUT_SWITCH = 0.15
+# The build (challenge.py): how much of the model is in pieces, and how they lie: the model this large in the middle,
+# and parts up to so far out, so far from each other, none within the last pair of the middle. A long part lies smaller.
+BUILD_LEVELS = {"easy": 0.2, "medium": 0.5, "hard": 1.0}
+BUILD_SCALE = 0.55
+BUILD_TURN_DEG = (14.0, -24.0)
+BUILD_SLOTS_CM = (25.0, 14.5), (7.1, 5.8), (9.5, 8.0)
+BUILD_PIECE_SCALE = 5.5  # cm from its middle, at the model's own size
+BUILD_APART_S = 0.06  # one after another
+BUILD_FLY_S = 0.7
+# The workshop tells Ruby that it is there this often (workshop_ruby.py); she takes 2 s of silence for gone.
+WORKSHOP_TELL_S = 0.5
+# A 3D file of his own (model_file.py): made this long at its longest. At most so many triangles, as it is read and its
+# edges found while he waits, and so many parts, as each is drawn on its own.
+MODEL_SIZE_CM = 24.0
+MODEL_MOST_TRIANGLES = 600_000
+MODEL_MOST_PARTS = 60
 # Running by itself, in turns a minute: slow, as it is to be looked at. It speeds up and dies away over ENGINE_EASE_S.
 ENGINE_RPM = 30.0
 ENGINE_RPM_STEP = 1.6

@@ -14,6 +14,7 @@ near its own place it goes back in. Whatever was done last can be undone.
 Each hand can hold something of its own: one the whole model, or a part once it is pulled apart, and then, not in
 the same moment, the other a part. Both hands closing together, or the second on the same part or on none, is one
 hold with two hands. A part comes off the whole model the way it would off a real one: it slides until it is clear.
+In real order a part comes off only when nothing that would hold a real one is still on, and goes back the same way.
 A hand on a wheel of the engine pulls it off along its axle, or turns it and with it the whole engine.
 
 For precision a hand's moves can be made finer, or a hold made exact: the model stays in place and turns about one
@@ -68,7 +69,8 @@ class _Beside:
     track: str
     part: str
     since: float
-    doing: str  # "hold", "turn": a wheel and the engine with it, or "undecided" between the two
+    # "hold", "turn": a wheel and the engine with it, "undecided" between the two, or "stuck": it cannot come off yet
+    doing: str
     taken: Optional[tuple] = None  # as Workshop._taken
     poses: deque = field(default_factory=deque)
     at: Optional[np.ndarray] = None  # where the hand was when this began, in the model
@@ -103,6 +105,9 @@ class Workshop:
         self._beside = None  # the second hand's _Beside, or None
         self._sliding = set()  # the held parts that are still on their way out of the whole model
         self.solid = False  # the model is one piece: no part can be taken
+        self.ordered = False  # parts come off, and go back, only in an order that would work on a real one
+        self.refused = None  # (the part, what must be in before it) when one was just let go at its place too early
+        self.building = False  # a build is on: no pulling it all apart, and no quick way to put it together
         self.hidden = set()  # parts that are not shown, and cannot be taken
         self.rpm = 0.0  # how fast the engine is to run by itself
         self.speed = 0.0  # degrees of crank a second now
@@ -128,11 +133,21 @@ class Workshop:
                 if part in self.assembly.moved}
 
     def held_parts(self):
-        return [part for part in (self.part, self._beside and self._beside.part) if part is not None]
+        second = None if self._beside is None or self._beside.doing == "stuck" else self._beside.part
+        return [part for part in (self.part, second) if part is not None]
 
     def part_of(self, track):
         """The part this holding hand has, or None: the whole model, or nothing."""
-        return self._beside.part if self._beside is not None and self._beside.track == track else self.part
+        if self._beside is not None and self._beside.track == track:
+            return None if self._beside.doing == "stuck" else self._beside.part
+        return self.part
+
+    @property
+    def stuck(self):
+        """(the part a hand is trying to take, what must come off first), or None."""
+        if self._beside is None or self._beside.doing != "stuck":
+            return None
+        return self._beside.part, self.assembly.way_to(self._beside.part)[0]
 
     @property
     def second(self):
@@ -165,7 +180,15 @@ class Workshop:
         return next((part for part in found if part is not None), None)
 
     def fits(self, part):
-        """Whether a held part would go back into its place if let go now: near it, or over the way it came out."""
+        """Whether a held part would go back into its place if let go now."""
+        return self.at_home(part) and not self._too_early(part)
+
+    def _too_early(self, part):
+        """What must be in before this part can go back, in real order."""
+        return self.assembly.missing(part) if self.ordered and self.assembly.apart < WORKSHOP_PARTS_APART else []
+
+    def at_home(self, part):
+        """Whether a part that is out is near its place, or over the way it came out."""
         moved = self.assembly.moved.get(part)
         if moved is None:
             return False
@@ -195,8 +218,16 @@ class Workshop:
     def _any_part_at(self, point, among=None):
         if self.alone is not None or self.solid:
             return None
-        among = self.assembly.parts if among is None else among
-        return self.assembly.part_at(self.eye, self.pose, point, among.keys() - self.hidden)
+        among = (self.assembly.parts if among is None else among).keys() - self.hidden
+        if self.ordered and self.assembly.apart < WORKSHOP_PARTS_APART:
+            among = {part for part in among if part in self.assembly.moved or not self.assembly.in_the_way(part)}
+        return self.assembly.part_at(self.eye, self.pose, point, among)
+
+    def stuck_at(self, point):
+        """The part at `point` when none there can come off yet, or None."""
+        if self.alone is not None or self.solid or not self.ordered or self._any_part_at(point) is not None:
+            return None
+        return self.assembly.part_at(self.eye, self.pose, point, self.assembly.parts.keys() - self.hidden)
 
     def reset(self, now):
         self._remember()
@@ -281,10 +312,16 @@ class Workshop:
         for name in self.assembly.moved.keys() | moved.keys():
             self._glides[name] = (now, seconds, self.assembly.moved.get(name, IN_PLACE), moved.get(name, IN_PLACE))
 
+    def fly(self, flights):
+        """Sends parts somewhere by themselves: {name: (from when, for how long, from, to)}, as seen from their places."""
+        self._glides.update(flights)
+        self._undo.clear()  # nothing before this is to come back
+
     def hands(self, now, dt, hands):
         """One picture's hands, {track: Hand}, `dt` seconds after the last."""
         held = {name: hand for name, hand in hands.items() if hand.pinched}
-        pulling = {name: hand for name, hand in hands.items() if hand.pulling and not held and self.alone is None}
+        pulling = {name: hand for name, hand in hands.items() if hand.pulling and not held and self.alone is None
+                   and not self.building}
         if self._pulled is not None or pulling:
             self._pull_by(now, pulling)
         taps = dict(held)
@@ -325,11 +362,11 @@ class Workshop:
             elif what == "apart":
                 self.assembly.apart = at
             else:
-                self.assembly.moved[what] = at
+                self.assembly.put(what, at)
             if done >= 1.0:
                 del self._glides[what]
                 if end is IN_PLACE:
-                    del self.assembly.moved[what]
+                    self.assembly.put(what, None)
         if self._turning is not None and None not in self._glides:
             axis, left, speed = self._turning
             step = min(left, speed * dt)
@@ -370,6 +407,9 @@ class Workshop:
                 return None
             (track,) = other
             part = self._any_part_at(held[track].point)
+            if part is None and (stuck := self.stuck_at(held[track].point)) is not None:
+                self._beside = _Beside(track, stuck, now, "stuck")
+                return {track: held.pop(track)}
             if part is None or part == self.part:
                 return None
             self._remember()
@@ -381,11 +421,11 @@ class Workshop:
         elif mine.track not in held:
             if mine.doing == "hold":
                 self._release(now, mine.part, mine.poses)
-            elif abs(self.speed) < WORKSHOP_THROW_DEG_S:
+            elif mine.doing != "stuck" and abs(self.speed) < WORKSHOP_THROW_DEG_S:
                 self.speed = 0.0
             self._beside = None
             return None
-        elif mine.doing != "turn" and self._held and not held.keys() & self._held.keys():
+        elif mine.doing not in ("turn", "stuck") and self._held and not held.keys() & self._held.keys():
             self._let_go(now)  # the first hand let go: this one goes on as the only one
             self.part, self._since, self._beside = mine.part, mine.since, None
             self._held, self._lost = dict(held), True  # its hold begins again from where the part is
@@ -394,6 +434,8 @@ class Workshop:
 
     def _second_moves(self, now, dt, held):
         mine, (hand,) = self._beside, held.values()
+        if mine.doing == "stuck":
+            return
         if not hand.seen:
             mine.lost = True
             return
@@ -486,7 +528,8 @@ class Workshop:
         if part is None:
             self.pose = pose
         else:
-            pose = self.assembly.moved[part] = self._slid(part, self._own(pose, part))
+            pose = self._slid(part, self._own(pose, part))
+            self.assembly.put(part, pose)
         poses.append((now, pose))  # a part's as seen from its place: the model may be moving
         while now - poses[0][0] > WORKSHOP_LET_GO_S + 1e-6:
             poses.popleft()
@@ -529,7 +572,9 @@ class Workshop:
         """It stays as it was held just before the fingers opened. A part by its own place goes into it."""
         if poses:
             (_, then), (_, at) = poses[0], poses[-1]
-            home = self.fits(part)
+            home = self.fits(part) if part is not None else False
+            if part is not None and not home and self.at_home(part):
+                self.refused = part, self._too_early(part)[0]
             far = home and np.linalg.norm(at.position) > WORKSHOP_SEAT_CM
             self._glides[part] = now, WORKSHOP_RESET_S if far else WORKSHOP_SETTLE_S, at, IN_PLACE if home else then
 
@@ -588,7 +633,7 @@ class Workshop:
             since, start, last = self._pinches.pop(name)
             if now - since > WORKSHOP_TAP_S or np.linalg.norm(last - start) > WORKSHOP_TAP_CM:
                 continue
-            if now - self._last_tap <= WORKSHOP_TAP_PAIR_S:
+            if now - self._last_tap <= WORKSHOP_TAP_PAIR_S and not self.building:
                 self.reset(now)
                 self._last_tap = -math.inf
             else:

@@ -7,7 +7,7 @@ people in front of it?
 
 | | What it is | Where it stands |
 |---|---|---|
-| ✋ **[Gesture control](#gesture-control)** | Your hand in the air drives the Mac: point, click, drag, scroll. Next, holding 3D objects | **Works.** V1 accepted and frozen; two hands and the 3D workshop are being built on it |
+| ✋ **[Gesture control](#gesture-control)** | Your hand in the air drives the Mac: point, click, drag, scroll. And [a workshop](#the-3d-workshop) where you hold machines in both hands | **Works.** V1 accepted and frozen; two hands and the workshop are being built on it |
 | 💎 **[Ruby](#ruby)** | A personal assistant who listens, speaks and acts on the Mac, within strict limits on her authority | **Works**, on the one Mac she was built for |
 | 🫀 **[Medical layer](#medical-layer)** | Cameras that notice when someone may need help and tell the right people, with evidence | **Research.** Being rebuilt from its foundations. Does not detect falls yet |
 
@@ -16,7 +16,7 @@ people in front of it?
 *Real recorded hand landmarks, and what the program did with them. These are the same recordings
 the regression tests replay.*
 
-**Python · MediaPipe · OpenCV · Quartz / PyObjC · Whisper · ONNX · ModernGL.** More than 1,300
+**Python · MediaPipe · OpenCV · Quartz / PyObjC · Whisper · ONNX · ModernGL.** More than 1,400
 automated tests.
 
 ## The vision
@@ -69,11 +69,23 @@ a pinch it missed. The thresholds were tuned on one person's hand.
 
 ### The 3D workshop
 
-<img src="docs/media/workshop.gif" width="560" alt="A glowing wireframe four-cylinder engine turning on a dark background">
+<img src="docs/media/workshop.gif" width="560" alt="A running four-cylinder engine cut open, then a jet engine cut open, then a drone flying to pieces">
 
-A four-cylinder engine you hold with one hand or two. Pinch on it to take it, and it follows your
-hand; add the other hand to resize it. *The picture is the workshop's own renderer, with a scripted
-turn in place of a hand.* This is the first step of [a longer plan](docs/workshop/PLAN.md).
+*The workshop's own renderer, with a scripted hand. The cut, the build and the new machines are new and still to be tuned with real hands.*
+
+Machines you hold in both hands. Say "Ruby, open the workshop", or run it yourself.
+
+| | |
+|---|---|
+| **Hold it** | One hand turns and moves it, two resize it. Hold it with one and pull a part out with the other |
+| **Run it** | A four-cylinder engine, a jet engine and a drone. Pistons, valves, shafts and blades move together, off one turning angle |
+| **Cut it open** | An open hand is the blade. Cut it while it runs, and look inside |
+| **Real order** | A piston comes out only once the cover, the head and the oil pan are off. It says what is in the way |
+| **Build it** | The machine flies to pieces and you put it together against the clock |
+| **Bring your own** | Any STL, OBJ or GLB file. It stays on your Mac |
+| **Talk to it** | "Open the jet engine." "Cut it open." "Ruby, what is the crankshaft?" Understood on the Mac |
+
+[How to use it](docs/GUIDE.md#the-workshop) and [the plan](docs/workshop/PLAN.md).
 
 ## Ruby
 

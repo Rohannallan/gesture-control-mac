@@ -9,13 +9,14 @@ import moderngl
 import numpy as np
 
 from gesture_control.config import WORKSHOP_EYE_CM
-from gesture_control.engine_model import feature_edges
+from gesture_control.solids import feature_edges
 from gesture_control.viewpoint import STRAIGHT
 
 _FOV = np.radians(34)
 _BACK = (14, 9, 6)  # BGR behind everything
 _ROOM = (0.35, 0.6, 0.9)
 _DEEP = 60.0  # cm behind the glass to the back of the room
+_WHOLE = (0.0, 0.0, 0.0, 1.0)  # no cut
 _EMPTY = (1.0, 0.7, 0.28)  # RGB of a part's empty place
 
 _VERTEX = """
@@ -35,9 +36,16 @@ _SURFACE = """
 uniform vec3 colour;
 uniform float alpha;
 uniform float lit;
+uniform vec4 cut;  // a direction, and how far along it from the eye is cut away
 in vec3 at;
 out vec4 result;
 void main() {
+    if (dot(cut.xyz, at) > cut.w) discard;
+    if (cut.w < 0.0 && !gl_FrontFacing) {  // the inside of a surface, seen through the cut: it is solid there
+        float hatch = step(mod(gl_FragCoord.x + gl_FragCoord.y, 14.0), 2.0);
+        result = vec4(colour * (0.42 + 0.35 * lit + 0.25 * hatch), 1.0) * alpha;
+        return;
+    }
     vec3 n = normalize(cross(dFdx(at), dFdy(at)));
     float facing = abs(dot(n, normalize(at)));
     float light = 0.10 + 0.42 * abs(dot(n, normalize(vec3(0.3, 0.8, 0.5))));
@@ -49,9 +57,13 @@ _LINE = """
 #version 330
 uniform vec3 colour;
 uniform float alpha;
+uniform vec4 cut;
 in vec3 at;
 out vec4 result;
-void main() { result = vec4(colour, 1.0) * alpha; }
+void main() {
+    if (dot(cut.xyz, at) > cut.w) discard;
+    result = vec4(colour, 1.0) * alpha;
+}
 """
 
 
@@ -85,7 +97,16 @@ class WorkshopView:
         self._window = up * w / h, up
         room = ctx.buffer(_room(*self._window).astype("f4").tobytes())
         self._room = ctx.vertex_array(self._line, [(room, "3f", "position")])
-        self._parts = []
+        self.parts, self._parts = (), []
+        self.load(parts)
+
+    def load(self, parts):
+        """Another model's parts, in place of those it had."""
+        ctx = self._ctx
+        for _, *drawn in self._parts:
+            for array in drawn:
+                array.release()
+        self.parts, self._parts = parts, []
         for part in parts:
             points = ctx.buffer(part.vertices.astype("f4").tobytes())
             faces = ctx.buffer(part.triangles.astype("i4").tobytes())
@@ -93,16 +114,19 @@ class WorkshopView:
             self._parts.append((part, ctx.vertex_array(self._surface, [(points, "3f", "position")], index_buffer=faces),
                                 ctx.vertex_array(self._line, [(points, "3f", "position")], index_buffer=edges)))
 
-    def draw(self, placed, lit, outlined=(), eye=STRAIGHT, clear=None):
+    def draw(self, placed, lit, outlined=(), eye=STRAIGHT, clear=None, cut=None, whole=()):
         """The parts in `placed`, {name: 4x4}, as a BGR picture. `lit`: {name: 0 to 1}, brighter while held.
         `outlined`: {name: 4x4}, places to put parts in, drawn in outline. `eye`: where it is seen from. The
-        screen is a window at z = 0. `clear`: the one part to show clearly, the others faint, or None."""
+        screen is a window at z = 0. `clear`: the one part to show clearly, the others faint, or None. `cut`: (a
+        direction, how far), what is further along it is cut away, but for the parts `whole`; shells are solid then."""
         ctx = self._ctx
         self._target.use()
         self._target.clear(*(c / 255 for c in _BACK[::-1]), 1.0, depth=1.0)
         for program in (self._surface, self._line):
             program["projection"].write(self._through(eye).T.astype("f4").tobytes())
             program["eye"].value = tuple(float(v) for v in eye)
+            program["cut"].value = _WHOLE
+        away = _WHOLE if cut is None else (*map(float, cut[0]), float(cut[1] - cut[0] @ eye))
         ctx.enable(moderngl.DEPTH_TEST)
         ctx.blend_func = moderngl.ONE, moderngl.ONE
         self._target.depth_mask = False
@@ -115,11 +139,12 @@ class WorkshopView:
             self._target.depth_mask = not shells
             for part, surface, lines in self._parts:
                 faint = clear is not None and part.name != clear
-                if (part.shell or faint) != shells or part.name not in placed:
+                if (part.shell and cut is None or faint) != shells or part.name not in placed:
                     continue
                 glow = lit.get(part.name, 0.0)
                 for program in (self._surface, self._line):
                     program["model"].write(placed[part.name].T.astype("f4").tobytes())
+                    program["cut"].value = _WHOLE if part.name in whole else away
                 self._surface["lit"].value = glow
                 (ctx.enable if shells else ctx.disable)(moderngl.BLEND)
                 self._surface["colour"].value = part.colour
@@ -131,6 +156,7 @@ class WorkshopView:
                 self._line["colour"].value = tuple(0.5 + 0.5 * c for c in part.colour)
                 self._line["alpha"].value = 0.05 if faint else (0.30 if shells else 0.34) * (1 + 1.5 * glow)
                 lines.render(moderngl.LINES)
+        self._line["cut"].value = _WHOLE
         self._line["colour"].value, self._line["alpha"].value = _EMPTY, 0.6 if len(outlined) == 1 else 0.3
         for part, _, lines in self._parts:
             if part.name in outlined:

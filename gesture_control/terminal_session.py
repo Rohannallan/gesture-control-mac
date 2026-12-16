@@ -20,8 +20,9 @@ _SPOKEN = {
     Vertical.MEDICAL: ("Yes, sir. Starting the medical layer.", "The medical layer is off, sir."),
     Vertical.COMBINED: ("Yes, sir. Starting gesture control and the medical layer.", "Gesture control is off, sir."),
     Vertical.LAB: ("Yes, sir. Opening the lab. Its alerts are simulated.", "The lab is closed, sir."),
+    Vertical.WORKSHOP: ("Yes, sir. Opening the workshop.", "The workshop is closed, sir."),
 }
-_RUNNING = {"medical": "The medical layer is running.", "lab": "The lab is running."}
+_RUNNING = {"medical": "The medical layer is running.", "lab": "The lab is running.", "workshop": "The workshop is open."}
 
 
 def spoken_off(vertical):
@@ -40,6 +41,8 @@ def ends_session(command, vertical):
         return vertical == Vertical.MEDICAL.value
     if command is Command.LAB_OFF:
         return vertical == Vertical.LAB.value
+    if command is Command.WORKSHOP_OFF:
+        return vertical == Vertical.WORKSHOP.value
     return False
 
 _OPEN = """
@@ -106,6 +109,14 @@ def _terminal(script, *args):
     except (OSError, subprocess.TimeoutExpired) as error:
         raise TerminalError(str(error)) from error
     return result.stdout.strip()
+
+
+def publish_gesture_status(folder, payload):
+    """Atomically publish the controller state for Ruby."""
+    path = Path(folder) / "status.json"
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload), encoding="utf-8")
+    temporary.replace(path)
 
 
 class SessionCommands:
@@ -181,7 +192,8 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
         wrapper = folder / "session.sh"
         wrapper.write_text(_WRAPPER, encoding="utf-8")
         script = shlex.join(["/bin/bash", str(wrapper), str(folder), sys.executable, "-u", "-m",
-                             "gesture_control", *arguments, "--ruby-session", str(folder)])
+                             "gesture_control.workshop" if vertical is Vertical.WORKSHOP else "gesture_control",
+                             *arguments, "--ruby-session", str(folder)])
         title = f"GestureLayer — {record_path.name} ({folder.name.rsplit('-', 1)[-1]})"
         commands = folder / "commands"
         commands.touch()
@@ -263,6 +275,13 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                                     ruby.speak_status()
                                 continue
                             running = ruby.gesture_status().get("vertical", vertical.value)
+                            if command is Command.WORKSHOP and running == Vertical.CONTROL.value:
+                                # Both want the hands, so gesture control closes and she then opens the workshop.
+                                # Nothing that watches over someone is ever closed for it.
+                                ruby.ask_again(entry)
+                                stream.write(f"{Command.STOP.name}\n")
+                                stop_requested = True
+                                break
                             stream.write((request.encode() if request else command.name) + "\n")
                             if request:
                                 awaiting[request.turn] = request

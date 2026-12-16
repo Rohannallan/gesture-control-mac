@@ -131,6 +131,9 @@ class SpokenIntent(unittest.TestCase):
             ("Ruby, open up the lab", Command.LAB),
             ("Ruby, open the lap", Command.LAB),
             ("Ruby, close the laps", Command.LAB_OFF),
+            ("Ruby, open the workshop", Command.WORKSHOP),
+            ("Ruby, launch the 3D workshop", Command.WORKSHOP),
+            ("Ruby, close the workshop", Command.WORKSHOP_OFF),
             ("Ruby, kill the medical layer", Command.MEDICAL_OFF),
             ("Ruby, close the medical layer", Command.MEDICAL_OFF),
             ("Ruby, stop medical layer", Command.MEDICAL_OFF),
@@ -238,6 +241,26 @@ class RubyLearning(unittest.TestCase):
         mouse = self.route(listener, "huh ruby can you turn off the mouse control", 13)
         self.assertIs(mouse.command, Command.MOUSE_OFF)
         self.assertIsNone(self.route(listener, "who really killed a dutch and job", 14))
+
+    def test_the_open_workshop_gets_its_own_words_and_she_keeps_the_rest(self):
+        listener = RubyListener()
+        workshop = {"gesture_layer": "running", "vertical": "workshop", "session_id": "w", "revision": 0,
+                    "workshop": {"parts": ["piston 1", "fan"], "models": ["engine", "jet engine"]}}
+        with mock.patch.object(listener, "gesture_status", return_value=workshop):
+            for second, (text, means) in enumerate((
+                    ("Ruby, open the jet engine", ["open", "jet engine"]), ("cut it open", ["cut", None]),
+                    ("Ruby, what is the fan?", ["what", "fan"]), ("Ruby, stop", ["stop", None]),
+                    ("run the engine", ["run", None]), ("what am I holding", ["what", None]))):
+                heard = self.route(listener, text, 10 * second)
+                self.assertIs(heard.command, Command.WORKSHOP_DO, text)
+                self.assertEqual(json.loads(heard.argument), means)
+            for second, (text, command) in enumerate((
+                    ("Ruby, close the workshop", Command.WORKSHOP_OFF), ("I need help", Command.HELP),
+                    ("Ruby, bye bye", Command.SLEEP)), start=20):
+                heard = self.route(listener, text, 10 * second)
+                self.assertIs(heard.command if isinstance(heard, CommandRequest) else heard, command)
+            self.assertIsNone(self.route(listener, "stop", 400))  # one word, not said to her
+        self.assertIsNone(self.route(listener, "cut it open", 500))  # no workshop is open
 
     def test_a_check_in_is_answered_in_ordinary_words(self):  # docs/medical/REAL_WORLD.md
         listener = RubyListener()
@@ -846,6 +869,47 @@ class RubyLaunch(unittest.TestCase):
                 ruby, root, root / "take", (), two_hand=False), 1)
         ruby.action_result.assert_called_once_with(
             41, "failed", "GestureLayer ended before I could verify that change.", {"gesture_layer": "unknown"})
+
+    def test_the_workshop_takes_over_from_gesture_control_and_never_from_the_medical_layer(self):
+        for running in ("control", "medical"):
+            request = CommandRequest(Command.WORKSHOP, 9)
+            ruby = mock.Mock(launch_request=None)
+            ruby.take_commands.side_effect = [(request,)] + [()] * 9
+            ruby.voice_heard.return_value = (0, None)
+            ruby.gesture_status.return_value = {"vertical": running}
+            bridge, sent = None, []
+
+            def terminal(script, *arguments):
+                nonlocal bridge
+                if script is terminal_session._OPEN:
+                    words = shlex.split(arguments[0])
+                    bridge = Path(words[words.index("--ruby-session") + 1])
+                    (bridge / "pid").write_text(str(os.getpid()))
+                    return "/dev/test"
+                return ""
+
+            def wait(_seconds):
+                sent.append((bridge / "commands").read_text())
+                (bridge / "status").write_text("0")
+
+            with tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(terminal_session, "_terminal", side_effect=terminal), \
+                    mock.patch.object(terminal_session.time, "sleep", side_effect=wait):
+                terminal_session.run_terminal_session(ruby, Path(folder), Path(folder) / "take", (), two_hand=False)
+            if running == "control":
+                self.assertEqual(sent[0], "STOP\n")
+                ruby.ask_again.assert_called_once_with(request)
+            else:
+                self.assertEqual(CommandRequest.decode(sent[0]).command, Command.WORKSHOP)
+                ruby.ask_again.assert_not_called()
+
+    def test_a_command_asked_again_opens_the_workshop(self):
+        listener = RubyListener()
+        listener._ready.set()
+        listener.ask_again(CommandRequest(Command.WORKSHOP, 9, ("old", 3)))
+        listener.wait_for_start()
+        self.assertIs(listener.launch.vertical, Vertical.WORKSHOP)
+        self.assertEqual(app.session_arguments("take", record=False, vertical=Vertical.WORKSHOP), [])
 
     def test_uncertain_stop_and_goodbye_still_run(self):
         listener = RubyListener()

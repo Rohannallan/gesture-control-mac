@@ -18,6 +18,8 @@ recordings/loop_timing.txt
 models/*.onnx
 models/*.tflite
 models/*.mlpackage/
+# His own 3D models for the workshop (gesture_control/model_file.py)
+models/workshop/
 
 # The owner's theme songs (theme.py). Their own MP3s: never committed.
 /Theme songs/

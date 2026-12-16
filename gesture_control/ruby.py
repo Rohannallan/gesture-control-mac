@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +34,7 @@ from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.weather import Weather, refresh_in_background
 from gesture_control.whisper_ear import open_whisper_ear
+from gesture_control.workshop_words import understood
 from gesture_control.whatsapp_chat import Chat, WhatsApp, words as chat_words
 from gesture_control.whatsapp_reply import MAX_REPLIES, NOTICE as WHATSAPP_NOTICE, Request as ChatRequest
 from gesture_control.whatsapp_reply import draft as whatsapp_draft
@@ -58,6 +59,9 @@ class Command(Enum):
     MEDICAL_OFF = "stop the medical layer"
     LAB = "open the lab"
     LAB_OFF = "close the lab"
+    WORKSHOP = "open the workshop"  # the 3D workshop (workshop.py)
+    WORKSHOP_OFF = "close the workshop"
+    WORKSHOP_DO = "do this in the workshop"  # the argument: what, as workshop_words.understood has it, in JSON
     ENROL = "remember my face"
     FORGET_FACE = "forget my face"
     HOLDING = "what am i holding"  # answered from the object detector's next look (surroundings.py)
@@ -229,6 +233,11 @@ def _phrases():
             phrases[f"{verb} {target}"] = Command.LAB
         for verb in ("stop", "close", "kill", "exit", "shut down"):
             phrases[f"{verb} {target}"] = Command.LAB_OFF
+    for target in ("the workshop", "workshop", "the work shop", "my workshop", "the 3d workshop"):
+        for verb in ("start", "open", "open up", "launch"):
+            phrases[f"{verb} {target}"] = Command.WORKSHOP
+        for verb in ("stop", "close", "kill", "exit", "shut down", "leave"):
+            phrases[f"{verb} {target}"] = Command.WORKSHOP_OFF
     for phrase in ("start combined mode", "start the combined mode", "watch me while i work",
                    "start gesture control and the medical layer", "open combined mode"):
         phrases[phrase] = Command.COMBINED
@@ -409,7 +418,7 @@ _READS = {Command.STATUS, Command.REPORT}
 _TRACKED = {Command.START, Command.STOP, Command.TWO_HAND_ON, Command.TWO_HAND_OFF,
             Command.MOUSE_ON, Command.MOUSE_OFF, Command.CLICK_ON, Command.CLICK_OFF,
             Command.DRAG_ON, Command.DRAG_OFF, Command.MEDICAL, Command.COMBINED, Command.WATCH,
-            Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.ENROL, Command.FORGET_FACE,
+            Command.MEDICAL_OFF, Command.LAB, Command.LAB_OFF, Command.WORKSHOP, Command.WORKSHOP_OFF, Command.ENROL, Command.FORGET_FACE,
             Command.WHO, Command.HEALTH, Command.HOLDING, Command.SEE, Command.TEACH_THING, Command.FORGET_THING,
             Command.THINGS, Command.CALIBRATE, Command.CAMERA_WHERE, Command.BODY_BOTH, Command.BODY_ONE,
             Command.BODY_SCAN, Command.BODY_SCAN_OFF, Command.HEIGHT, Command.TAPE}
@@ -456,6 +465,8 @@ _MODEL_CONTROL = {
     "MEDICAL_OFF": Command.MEDICAL_OFF,
     "LAB": Command.LAB,
     "LAB_OFF": Command.LAB_OFF,
+    "WORKSHOP": Command.WORKSHOP,
+    "WORKSHOP_OFF": Command.WORKSHOP_OFF,
     "COMBINED": Command.COMBINED,
     "WATCH": Command.WATCH,
     "THEME": Command.THEME,
@@ -478,7 +489,8 @@ _CAMERA_ACTIONS = {Command.CAMERA_KREO, Command.CAMERA_MAC, Command.CAMERA_SWAP,
 _THEME_ACTIONS = {Command.THEME, Command.THEME_OFF}
 _LESSON_WINDOW_S = 45.0
 # Actions that can begin with nothing running. Others need a session.
-_LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB}
+_LAUNCHES = {Command.START, Command.SLEEP, Command.MEDICAL, Command.COMBINED, Command.WATCH, Command.LAB,
+             Command.WORKSHOP}
 # Face commands need the camera, which is off while nothing is running.
 _CAMERA_ONLY = {Command.ENROL, Command.FORGET_FACE, Command.WHO, Command.LAYER, Command.HEALTH, Command.HOLDING,
                 Command.SEE, Command.TEACH_THING, Command.CALIBRATE, Command.BODY_BOTH, Command.BODY_ONE,
@@ -501,6 +513,7 @@ _IDLE_OFF = {
     Command.STOP: "Gesture control is already off, sir.",
     Command.MEDICAL_OFF: "The medical layer is already off, sir.",
     Command.LAB_OFF: "The lab is already closed, sir.",
+    Command.WORKSHOP_OFF: "The workshop is already closed, sir.",
 }
 # A check-in's answers. Said exactly, "I'm not okay" or "don't send it" mean what they say: the
 # negation guard below is for commands such as "don't turn on the mouse".
@@ -622,6 +635,7 @@ def stop_words(status):
         "combined": "Turning gesture control off. The medical layer stays on.",
         "medical": "Turning the medical layer off.",
         "lab": "Closing the lab.",
+        "workshop": "Closing the workshop.",
     }.get(status.get("vertical"), "Turning gesture control off.")
 
 
@@ -981,6 +995,8 @@ def describe_status(status):
     """Say only what the running session reported. Missing data stays missing."""
     if not status or status.get("gesture_layer") == "unknown":
         return "I can't verify GestureLayer's current status yet."
+    if status.get("vertical") == "workshop":
+        return f"The workshop is open. The camera is {status.get('camera', 'unknown')}."
     cameras = status.get("cameras")
     if status.get("gesture_layer") == "stopped":
         if cameras:
@@ -1188,7 +1204,7 @@ class RubyListener:
                     self.speak(_IDLE_OFF[command])
                 continue
             if command in (Command.START, Command.TWO_HAND_ON, Command.MEDICAL, Command.COMBINED, Command.WATCH,
-                           Command.LAB):
+                           Command.LAB, Command.WORKSHOP):
                 vertical = Vertical.CONTROL
                 if command in (Command.MEDICAL, Command.WATCH):  # nothing else is running to sit beside
                     vertical = Vertical.MEDICAL
@@ -1196,6 +1212,8 @@ class RubyListener:
                     vertical = Vertical.COMBINED
                 elif command is Command.LAB:
                     vertical = Vertical.LAB
+                elif command is Command.WORKSHOP:
+                    vertical = Vertical.WORKSHOP
                 self.launch = SessionLaunch(vertical, command is Command.TWO_HAND_ON)
                 self.launch_request = request
                 return self.launch.two_hand
@@ -1301,7 +1319,16 @@ class RubyListener:
     def action_result(self, turn, outcome, text, state):
         """Queue a receipt with the state the controller actually reported."""
         label = f"RESULT {outcome} " + json.dumps(state, sort_keys=True)
-        self._queue_speech(SpokenReply(text, turn, label=label))
+        if text:  # nothing to say when it can be seen to be done
+            self._queue_speech(SpokenReply(text, turn, label=label))
+
+    def ask_again(self, entry):
+        """A command to carry out once the session that runs now has closed."""
+        if isinstance(entry, CommandRequest):
+            entry = replace(entry, expected=None)
+        with self._condition:
+            self._commands.appendleft(entry)
+            self._condition.notify_all()
 
     def _theme_after_greeting(self, song):
         """The wake-up theme starts once her greeting is spoken, unless she has more to say."""
@@ -1655,7 +1682,7 @@ class RubyListener:
                 print(f"Heard: {heard}", flush=True)
                 if text != heard:
                     print(f"Using: {text}", flush=True)
-                if hush_command(text):  # between her sentences: no reply, which would only be more talk
+                if hush_command(text) and self._for_workshop(text, time.monotonic(), parser) is None:  # between her sentences: no reply, which would only be more talk
                     self._hush()
                     continue
                 self._route({"text": text}, lesson, parser)
@@ -1706,9 +1733,25 @@ class RubyListener:
                                   dict(self._preferences) | {"reply_language": language})
             self._condition.notify_all()
 
+    def _for_workshop(self, text, now, parser):
+        """What a sentence asks of the open workshop, or None. Its words are known here, on the Mac, and go first
+        while it is open; every other sentence is hers as always."""
+        status = self.gesture_status()
+        if status.get("vertical") != Vertical.WORKSHOP.value or not text or _QUOTED.search(text):
+            return None
+        addressed, phrase = _request(text)
+        named = "ruby " if addressed or now < parser._awake_until else ""
+        return understood(named + phrase, **status["workshop"])
+
     def _command_from_transcript(self, result, now, lesson, parser):
         """Route a completed transcript while the listener condition is held."""
         text = result.get("text", "")
+        for_workshop = self._for_workshop(text, now, parser)
+        if for_workshop is not None:
+            parser._awake_until = 0.0
+            self._cancel_turn()
+            self._turn_text = text
+            return CommandRequest(Command.WORKSHOP_DO, self._turn, argument=json.dumps(for_workshop))
         leaving = exit_command(text)
         if leaving is not None:
             self._cancel_turn()

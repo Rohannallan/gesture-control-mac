@@ -4,9 +4,9 @@ Angles are in degrees of crank, 0 to 720, as four strokes take two turns. At 0 p
 mixture is lit. Sizes are in cm, seen from the crankshaft's middle, as engine_model.py builds them.
 """
 
-from dataclasses import dataclass
-
 import numpy as np
+
+from gesture_control.solids import Motion
 
 THROWS = (1, -1, -1, 1)  # which way each crank pin points: 1 and 4 up as 2 and 3 are down
 STROKE, ROD = 1.7, 6.2  # crank radius, rod length
@@ -14,15 +14,6 @@ CAM_Y, CAM_Z, CAM_BASE, CAM_LIFT = 14.4, 1.6, 0.62, 0.38  # the camshafts, and h
 _FIRES = (0, 540, 180, 360)  # when each cylinder's mixture is lit
 _PEAK = {"intake": 470, "exhaust": 250}  # how long after that its valves are furthest open
 STROKES = ("power", "exhaust", "intake", "compression")
-
-
-@dataclass(frozen=True)
-class Motion:
-    """A turn about a line along x through (y, z), and then a shift."""
-
-    degrees: float = 0.0
-    axis: tuple = (0.0, 0.0)
-    shift: tuple = (0.0, 0.0, 0.0)
 
 
 def _pin(number, angle):
@@ -55,7 +46,7 @@ def stroke(number, angle):
 
 
 def turning(axis=(0.0, 0.0), ratio=1.0):
-    return lambda angle: Motion(angle * ratio, axis)
+    return lambda angle: Motion(angle * ratio, (0.0, *axis))
 
 
 def piston(number):
@@ -68,9 +59,17 @@ def rod(number):
 
     def at(angle):
         pin = _pin(number, angle)
-        return Motion(-np.degrees(np.arcsin(pin[1] / ROD)), tuple(start), (0.0, *(pin - start)))
+        return Motion(-np.degrees(np.arcsin(pin[1] / ROD)), (0.0, *start), (0.0, *(pin - start)))
     return at
 
 
 def valves(number, which):
     return lambda angle: Motion(shift=(0.0, -lift(number, which, angle), 0.0))
+
+
+def firing(number):
+    """What a cylinder is doing, and how hot it is: hottest as its mixture is lit."""
+    def at(angle):
+        name, share = stroke(number, angle)
+        return name, 1 - share if name == "power" else 0.0
+    return at

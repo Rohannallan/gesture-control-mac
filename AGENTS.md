@@ -148,6 +148,11 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
 
 - Named WhatsApp chats may be opened and read directly when the owner asks (7 December 2026). A spoken read stays on the Mac and out of model history. A requested summary or draft sends the relevant text only after Ruby says so. A draft still requires the exact spoken send confirmation. The owner may also authorize a WhatsApp reply session by confirming its named chat, topic, time limit and message cap with “Ruby, start replying.” That grant is for one chat and one session. Ruby identifies herself in the first message, uses only that chat for reply context, and stops on request, on a manual outgoing reply, or when it cannot verify the send. This grant cannot authorize any other Mac action.
 
+- The 3D workshop is one of the things Ruby opens (owner, 16 December 2026: "integrate everything together, Ruby").
+  Its sentences are worked out on the Mac (`gesture_control/workshop_words.py`) and answered from what the model says of
+  its parts; none go to OpenAI. The names of his own models, and the files, stay on the Mac and out of git. Opening it
+  closes gesture control, never a medical watch.
+
 - Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's
   forecast from Open-Meteo (`gesture_control/weather.py`). Only the chosen city's coordinates, rounded
   to 0.1°, are sent, never the Mac's position; no key, no account. Heat is judged by IMD's published

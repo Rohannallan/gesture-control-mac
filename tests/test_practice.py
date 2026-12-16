@@ -8,12 +8,15 @@ from scipy.spatial.transform import Rotation
 
 from gesture_control import guided, workshop
 from gesture_control.assembly import Pose
+from gesture_control.bench import Bench
 from gesture_control.config import WORKSHOP_DROPPED_S, WORKSHOP_MATCH, WORKSHOP_ROUNDS
+from gesture_control.engine_model import engine
 from gesture_control.manipulate import HOME
 from gesture_control.practice import Practice, goals, off
-from gesture_control.workshop_voice import _MEANS, Voice, understood
+from gesture_control.workshop_voice import Voice
+from gesture_control.workshop_words import _MEANS, understood
 
-PARTS = {part.name for part in workshop.PARTS}
+PARTS = {part.name for part in engine()}
 
 
 class Goals(unittest.TestCase):
@@ -184,9 +187,10 @@ class Words(unittest.TestCase):
 
     def test_every_word_does_something(self):
         for command in {*_MEANS.values(), *workshop.KEYS.values()}:
-            shop = workshop.Workshop(workshop.PARTS)
+            bench = Bench()
+            shop = bench.workshop
             before = shop.alone, shop.fine, shop.exact, dict(shop._glides), len(shop._undo)
-            said = workshop.act(shop, command, 0.0, {})
+            said = bench.do(command, 0.0, {})
             after = shop.alone, shop.fine, shop.exact, dict(shop._glides), len(shop._undo)
             self.assertTrue(said or before != after or command in ("undo", "stop", "zoom out"), command)
 

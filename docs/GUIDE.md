@@ -255,10 +255,15 @@ The lab modes `transform`, `adjust`, `frame`, `aim` and `coordination` stay insi
 ### The workshop
 
 ```sh
-.venv/bin/python -m gesture_control.workshop
+.venv/bin/python -m gesture_control.workshop                       # the engine
+.venv/bin/python -m gesture_control.workshop --model "jet engine"  # or "drone", or a file of yours by its name
 ```
 
-A four-cylinder engine on the screen, turned and moved by hand. Close the cursor program first.
+Or say "Ruby, open the workshop", and "Ruby, close the workshop" when you are done. She then hears for it and answers
+for it, so none of the sentences below need `--voice`. If gesture control is running she closes it first. If the
+medical layer is watching, she does not: stop that yourself.
+
+A four-cylinder engine on the screen, turned and moved by hand. Started by yourself, close the cursor program first.
 The Kreo supplies the hands' distance from the screen. Without it, distance is a rough reading
 from the Mac's camera. Pinch on the model to hold it. A second pinch resizes it. Pinch beside
 it and move to turn it. Two quick pinches, or `r`, returns it to the start. `u` undoes the last thing. `q` quits.
@@ -307,6 +312,19 @@ down. Let go while moving and it runs on for a moment. `g` runs the engine, slow
 part out stops it too. The piston that glows is the one firing.
 
 `w` says on the screen what the part in your hand, or under it, is for.
+
+| Say | Key | What it does |
+|---|---|---|
+| "Real order", "any order" | `o` | Parts come off only when a real one could, and go back the same way. A hand on a part that is stuck is told what comes off first |
+| "Give me a hint" | `n` | The part to take off, or put in, next. It glows |
+| "Cut it open", "close the cut" | `k` | Your open hand is the blade: it cuts across the way your palm faces, where your hand is. Pinch, and the cut stays there; then hold and turn the model as always. "Cut it open" again moves it |
+| "Start the build challenge", "start a hard build", "end the build" | `b` | It flies to pieces and the clock runs. Easy is a fifth of the parts, medium half, hard all but one. Always in real order. Your times are kept in `recordings/workshop/builds.jsonl` |
+| "Open the jet engine", "open the drone" | `m` (the next one) | Another model |
+
+**Your own models.** Put an `.stl`, `.obj` or `.glb` file in `models/workshop/` (git leaves that folder out) and open it
+by the name of the file. It is made to fit the screen. The parts are those the file keeps apart; a single solid is divided
+where its surface is not joined. A file does not say how a thing runs or which part holds which, so its parts come off
+in any order and it does not run. Up to 600,000 triangles, and 60 parts: the smallest beyond that stay together.
 
 If the Kreo or the Mac's lid is moved, the workshop notices and finds the Kreo again from your hands moving nearer
 and further, five to ten seconds for a first place, while it goes on working. `c` sets it up afresh.

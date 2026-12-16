@@ -23,7 +23,6 @@ Keys (the preview window must be focused):
 """
 
 import argparse
-import json
 import os
 import re
 import signal
@@ -98,7 +97,9 @@ from gesture_control.sender import SenderAgent, SimulatedSender
 from gesture_control.places import NearbyPlaces
 from gesture_control.signals import SCHEMA_VERSION, CameraFrameMeta, RawSignalFrame, to_ns, to_seconds
 from gesture_control.skeleton import LabNarration, draw_exoskeleton
-from gesture_control.terminal_session import SessionCommands, TerminalError, run_terminal_session, spoken_off
+from gesture_control.terminal_session import (
+    SessionCommands, TerminalError, publish_gesture_status, run_terminal_session, spoken_off,
+)
 from gesture_control.vertical import CURSOR_STILL, WATCHING, Vertical, parse_vertical
 from gesture_control.views import (
     FRONT, SIDES, KeychainUprights, Look, Uprights, check_words, place as place_camera, place_words, view_line,
@@ -214,14 +215,6 @@ def who_reply(person):
             "body_only": "I can see someone, but not their face, so I can't tell who it is."}[person.state]
 
 
-def publish_gesture_status(folder, payload):
-    """Atomically publish the controller state for Ruby."""
-    path = Path(folder) / "status.json"
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload), encoding="utf-8")
-    temporary.replace(path)
-
-
 VOICE_MODES = {
     Command.MOUSE_ON: ("control", True, "Mouse control is on, sir.", "Mouse control is already on, sir."),
     Command.MOUSE_OFF: ("control", False, "Mouse control is off, sir.", "Mouse control is already off, sir."),
@@ -244,6 +237,7 @@ _VERTICAL_REPLY = {
     Vertical.LAB: ("The lab is open, sir. Its alerts are simulated. The cursor stays still.",
                    "The lab is already open, sir."),
 }
+_NO_WORKSHOP = "I'm watching over you here, sir. Stop this first, then ask me for the workshop."
 _OPEN_INCIDENT = "An alert is open, sir. Tell me you're okay first, or say that you need help."
 
 
@@ -254,6 +248,8 @@ def session_arguments(name, *, record, vertical, label=None, notes=None):
         arguments.append(f"--label={label}")
     if notes is not None:
         arguments.append(f"--notes={notes}")
+    if vertical is Vertical.WORKSHOP:
+        return []  # a program of its own, which keeps no recording
     if vertical in CURSOR_STILL:
         return ["--vertical", vertical.value, *arguments]
     if vertical is Vertical.COMBINED:
@@ -333,7 +329,8 @@ def main(argv=None):
                         help="use both hands on Edits' preview and timeline")
     parser.add_argument("--unified", action="store_true",
                         help="start V2 and Wispr Flow with system-wide V3 gestures")
-    parser.add_argument("--vertical", choices=[item.value for item in Vertical], default=Vertical.CONTROL.value,
+    parser.add_argument("--vertical", choices=[item.value for item in Vertical if item is not Vertical.WORKSHOP],
+                        default=Vertical.CONTROL.value,
                         help="control, medical (camera on, cursor still), combined, or lab "
                              "(the medical sandbox: cursor still, alerts simulated)")
     parser.add_argument("--camera", choices=list(CAMERAS),
@@ -951,6 +948,10 @@ def run_app(args, session_name, record_path, *, ruby=None, two_hand=False):
                 outcome, text = "already_set", "The medical layer isn't on, sir."
             elif command is Command.LAB_OFF:
                 outcome, text = "already_set", "The lab isn't open, sir."
+            elif command is Command.WORKSHOP:  # beside gesture control alone, Ruby's side closes this first
+                outcome, text = "blocked", _NO_WORKSHOP
+            elif command is Command.WORKSHOP_OFF:
+                outcome, text = "already_set", "The workshop isn't open, sir."
             elif command is Command.WHO:
                 target = request.argument if request else None
                 if face_identity is None or face_identity.error is not None or person is None:

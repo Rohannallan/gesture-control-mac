@@ -14,13 +14,15 @@ from gesture_control.config import (
     KREO_FOCAL, MAC_FOCAL, RIG_CHECK_FRAMES, RIG_SLIPPED_LOOKS, RIG_WATCH, WORKSHOP_ARM, WORKSHOP_BOUNDS_CM,
     WORKSHOP_APART_CM, WORKSHOP_APART_SHRINK, WORKSHOP_BOTH_S, WORKSHOP_REACH, WORKSHOP_SCALE, WORKSHOP_TURN_SLACK_DEG,
 )
-from gesture_control.engine_model import Part, engine, feature_edges
+from gesture_control.engine_model import engine
 from gesture_control.manipulate import HOME, Hand, Pose, Workshop
 from gesture_control.perception import HandDetection
 from gesture_control.signals import Landmark
-from gesture_control.workshop_voice import understood
+from gesture_control.solids import Part, feature_edges
+from gesture_control.workshop_words import understood
 
 DT = 1 / 30
+ENGINE = engine()
 
 
 def kreo_at(place, facing, focal=KREO_FOCAL):
@@ -857,7 +859,7 @@ class Precisely(unittest.TestCase):
 
 class AsItIsTold(unittest.TestCase):
     def setUp(self):
-        self.shop, self.t = Workshop(workshop.PARTS), 0.0
+        self.shop, self.t = Workshop(ENGINE), 0.0
 
     def wait(self, seconds):
         for _ in range(round(seconds / DT)):
@@ -911,7 +913,7 @@ class AsItIsTold(unittest.TestCase):
                 at = self.shop.pose.of(self.shop.assembly.pose(part))
                 np.testing.assert_allclose(at.position, 0, atol=1e-6)
                 self.assertGreater(self.shop.assembly.half(part).max() * at.scale, 5)
-                self.assertEqual(len(self.shop.matrices()), len(workshop.PARTS))
+                self.assertEqual(len(self.shop.matrices()), len(ENGINE))
                 self.say("Rotate it 40 degrees to the left")  # about the part
                 self.wait(1)
                 np.testing.assert_allclose(self.shop.pose.of(self.shop.assembly.pose(part)).position, 0, atol=1e-6)
@@ -974,7 +976,7 @@ class TheEngineInHisHands(unittest.TestCase):
     """The whole engine, seen straight from its front unless a test turns it: x along the crank, z to the viewer."""
 
     def setUp(self):
-        self.shop, self.now = Workshop(workshop.PARTS), 0.0
+        self.shop, self.now = Workshop(ENGINE), 0.0
         self.shop.pose = Pose(np.zeros(3), Rotation.identity(), 1.0)
 
     def step(self, hands):
@@ -1162,7 +1164,7 @@ class TheEngineInHisHands(unittest.TestCase):
         self.assertEqual(workshop.act(self.shop, "isolate", self.now, hands), "Only the piston 4")
         self.assertEqual(set(self.shop.matrices()), {"piston 4"})
         workshop.act(self.shop, "everything", self.now, hands)
-        self.assertEqual(len(self.shop.matrices()), len(workshop.PARTS))
+        self.assertEqual(len(self.shop.matrices()), len(ENGINE))
         self.assertEqual(self.shop.held_parts(), ["piston 4"])
 
     def test_what_is_hidden_is_not_drawn_or_taken(self):

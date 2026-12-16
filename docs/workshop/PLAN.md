@@ -41,8 +41,9 @@ none of them gets a meaning here without settling that first.
    decide speeds and moves.
 5. **Precision and voice:** built 16 December, to be tried. Lock an axis, turn by exact steps, fine movement; "Ruby, isolate this".
 
-Later, once holding is solid: each hand its own object, cutting planes, joints, bending, marks in
-the air. Cameras beyond two: docs/cameras/PLAN.md, C8.
+6. **Real order, cutaway, build challenge, other models, and Ruby:** built 16 December, below, to be tried.
+
+Later, once holding is solid: each hand its own object, joints, bending, marks in the air. Cameras beyond two: docs/cameras/PLAN.md, C8.
 
 ## Measured so far
 
@@ -294,3 +295,29 @@ piston and manifold). Then he asked for four things at once, all built, to be tr
 
 Not shown yet: whether his own hands tell sliding a wheel off from turning it well enough (`WORKSHOP_DECIDE_CM`), and
 whether a part comes free where he expects. A take with all four would settle both.
+
+### One product: Ruby, real order, the cut, the build, other models (16 December)
+
+"Let's turn this into an actual product ... integrate everything together, Ruby." Built; none of it tried live yet.
+
+- **Ruby** opens and closes it as she does the lab. `bench.py` holds everything that can be asked for, so a key, the
+  workshop's own ear and Ruby all do the same thing. While it is open, sentences that mean something to it go there
+  first, worked out on the Mac; the rest are hers as always. A call for help is answered as when nothing is running.
+  Opening it closes gesture control, never a medical watch.
+- **Real order** (`Part.after`): what must be off before a part can be. The same list read backwards is what must be in
+  before it goes back. The head takes its valves along, and an arm its motor and prop (`Part.on`). Tests take all three
+  machines to pieces and put them together by it.
+- **The cut** (`cutaway.py`): along one of the model's own three ways, chosen by where the palm faces, through the hand.
+  What is cut through is hatched, as in a drawing. Nothing is computed on the shapes; the graphics card leaves out
+  what is in front. So it needs closed shapes: a file with holes in its surface looks hollow where it is cut.
+- **The build** (`challenge.py`): nothing but the hands can put it together meanwhile. A part let go at its place too
+  early stays out and is counted.
+- **Other models:** a two-shaft jet engine (14 parts) and a drone (19) in `machines.py`, and files in `model_file.py`.
+  The shapes are simple. The order and the way they run are from general knowledge, checked by no engineer.
+
+Measured on this Mac: 78 pictures a second over the take `twoparts` with Ruby's side sending commands; about 12 ms a picture,
+cut or not. A file of 583,000 triangles opens in 1.3 s and draws in 19 ms. 47 of 48 new sentences in three of the Mac's
+voices were understood; the one miss ("cart" for "cut") was then allowed for.
+
+To find out live: whether an open hand steers the cut without getting in the way, whether small parts in a hard build
+can be picked up where they lie, and whether a part that is stuck is told apart from the one in front of it.

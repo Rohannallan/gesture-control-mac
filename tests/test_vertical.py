@@ -173,6 +173,11 @@ class Parts(unittest.TestCase):
         self.assertEqual(run.buttons, [("down", 1), ("up", 1)])
         self.assertNotIn("Vertical: combined", run.overlays[-1][0])
 
+    def test_the_workshop_never_ends_a_medical_watch(self):
+        run, replies = _session(["--vertical", "medical"], {3: ["WORKSHOP"]})
+        self.assertIn("I'm watching over you here, sir.", replies)
+        self.assertEqual(len(run.results), len(_session(["--vertical", "medical"], {})[0].results))
+
     def test_stopping_the_medical_layer_alone_ends_the_session(self):
         run, _ = _session(["--vertical", "medical"], {3: ["MEDICAL_OFF"]})
         self.assertLess(len(run.results), len(_pinch()) - 1)

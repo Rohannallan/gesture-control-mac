@@ -10,7 +10,6 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from gesture_control.config import WORKSHOP_APART_SHRINK, WORKSHOP_TOUCH_CM
-from gesture_control.engine_model import CENTRE
 
 
 @dataclass(frozen=True)
@@ -56,7 +55,7 @@ class Assembly:
     def __init__(self, parts):
         self.parts = {part.name: part for part in parts}
         self.apart = 0.0  # 0 together to 1 pulled apart
-        self.crank = 0.0  # degrees, 0 to 720: how far round the engine is
+        self.crank = 0.0  # degrees, 0 to 720: how far round the machine is
         self.moved = {}  # the parts taken out: name -> the Pose of each, seen from its place
         self._middle, self._half = {}, {}
         for part in parts:
@@ -69,14 +68,15 @@ class Assembly:
         return self._half[name]
 
     def _run(self):
-        """Works out each part's turn, and where its middle is, at this crank angle."""
+        """Works out each part's turn, and where its middle is, with the machine this far round."""
         self._at = {}
         for name, part in self.parts.items():
             middle, turn = self._middle[name], Rotation.identity()
             if part.runs is not None:
                 now = part.runs(self.crank)
-                turn, axis = Rotation.from_euler("x", now.degrees, degrees=True), np.array((0.0, *now.axis)) - CENTRE
-                middle = axis + turn.apply(middle - axis) + now.shift
+                turn, through = Rotation.from_rotvec(np.multiply(now.about, now.degrees), degrees=True), (
+                    np.add(now.through, part.origin))
+                middle = through + turn.apply(middle - through) + now.shift
             self._at[name] = middle, turn
 
     def turn_crank(self, degrees):
@@ -84,10 +84,58 @@ class Assembly:
         taken = {name: self.pose(name) for name in self.moved}
         self.crank = (self.crank + degrees) % 720
         self._run()
-        self.moved = {name: pose.seen_from(self.place(name)) for name, pose in taken.items()}
+        self._leave(taken)
+
+    def put(self, name, own):
+        """Moves a part to `own`, as seen from its place, or None: into it. What is fixed to it goes along; what
+        was taken off it stays where it is."""
+        taken = {child: self.pose(child) for child in self.moved if name in self.holders(child)}
+        if own is None:
+            self.moved.pop(name, None)
+        else:
+            self.moved[name] = own
+        self._leave(taken)
+
+    def _leave(self, taken):
+        for name in sorted(taken, key=lambda name: len(self.holders(name))):  # what others are on first
+            self.moved[name] = taken[name].seen_from(self.place(name))
+
+    def holders(self, name):
+        """The part this one is fixed to, the part that one is, and so on."""
+        found = []
+        while (name := self.parts[name].on) is not None:
+            found.append(name)
+        return found
+
+    def in_the_way(self, name):
+        """The parts that must come off a real one before this one can."""
+        return [other for other in self.parts[name].after if other not in self.moved]
+
+    def missing(self, name):
+        """The parts that must be in before this one can go back: those that could not go in after it."""
+        return [other for other in self.moved if name in self.parts[other].after]
+
+    def way_to(self, name):
+        """The parts to take off, in order, to take this one off; it is the last."""
+        steps = []
+
+        def visit(part):
+            for other in self.in_the_way(part):
+                if other not in steps:
+                    visit(other)
+            steps.append(part)
+        visit(name)
+        return steps
 
     def place(self, name):
-        """A part's own place in the model: the Pose of its middle."""
+        """A part's own place in the model: the Pose of its middle. If it is fixed to a part that was taken out,
+        its place went with that one."""
+        own, holder = self._own_place(name), self.parts[name].on
+        if not any(part in self.moved for part in self.holders(name)):
+            return own
+        return self.pose(holder).of(own.seen_from(self._own_place(holder)))
+
+    def _own_place(self, name):
         # Pulled apart it would not fit the screen, so it draws smaller as it opens.
         smaller = 1 - WORKSHOP_APART_SHRINK * self.apart
         out = np.array(self.parts[name].out, float) * self.apart
