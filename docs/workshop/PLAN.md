@@ -325,7 +325,23 @@ voices were understood; the one miss ("cart" for "cut") was then allowed for.
 nearer to the hand (a third less behind at middling and fast speeds), a whole hand grips as a pinch does, sentences said to
 Ruby may be put in many ways, parts come off and go back by word, and what happens is heard. Numbers, and what was tried
 and dropped: `docs/experiments/2026-12-16-workshop-feel.md`. Open: a `--record` take of him working, as his live session
-left no hand points; the whole-hand grip with his hand; and whether sentences no rule knows may go to a language model.
+left no hand points; the whole-hand grip with his hand; and how her conversation (`workshop_talk.py`) goes with his voice. He agreed that sentences no rule knows go to OpenAI.
+
+### Next idea: electronics on the same bench (owner, 17 December 2026)
+
+"It will be so fun learning electronics, robotics, and engineering using gesture control and voice": boards, a Raspberry Pi, an
+Arduino, sensors, put together here before they are bought and built, for gesture control and the medical layer's own hardware.
+Not started. What it would need beyond what is here:
+
+- **Pins and wires that mean something.** A part has pins with a job and a voltage; a wire joins two. Rules on the Mac, not the
+  conversation model, say what is wrong: 5 V into a 3.3 V pin, no common ground, SDA and SCL crossed.
+- **Small things made takeable.** Pins are 2.54 mm apart and a still hand is drawn to about 1.3 mm, a slow one to 3.6: zoom, and
+  a wire end that jumps to the nearest pin.
+- **Real sizes and pinouts,** from the makers' own drawings and data sheets, with the source kept.
+- **What it cannot teach:** soldering, noise, a loose contact, and how a sensor really reads. Code is run in a simulator
+  made for it (Wokwi is one to look at) or on the real board.
+
+First one proposed: a small controller and a motion sensor for the wrist, as gesture control could use it.
 
 To find out live: whether an open hand steers the cut without getting in the way, whether small parts in a hard build
 can be picked up where they lie, and whether a part that is stuck is told apart from the one in front of it.

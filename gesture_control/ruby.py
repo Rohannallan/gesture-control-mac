@@ -1114,6 +1114,7 @@ class RubyListener:
         self._voice_enrol = None  # a "learn my voice" under way
         self._pending_task = None
         self._finished_task = None
+        self._can_talk = False  # the conversation model is there, as far as is known
         self._interrupt = threading.Event()
         self._playback_cancel = None
         self._preferences = {}
@@ -1744,13 +1745,17 @@ class RubyListener:
         if urgent_report(phrase) is not None or _known_command(phrase) in _ANSWERS:
             return None
         named = "ruby " if addressed or now < parser._awake_until else ""
-        return steps(named + phrase, **status["workshop"])
+        asked = steps(named + phrase, **status["workshop"], alone=not self._can_talk)
+        # What a part is for she tells him herself, in her own words; offline the workshop's own are read out.
+        return None if named and asked and self._can_talk and any(command == "what" for command, _ in asked) else asked
 
     def _command_from_transcript(self, result, now, lesson, parser):
         """Route a completed transcript while the listener condition is held."""
         text = result.get("text", "")
         for_workshop = self._for_workshop(text, now, parser)
         if for_workshop is not None:
+            if _request(text)[0] or now < parser._awake_until:
+                self._conversation_until = now + _CONVERSATION_S
             parser._awake_until = 0.0
             self._cancel_turn()
             self._turn_text = text
@@ -1937,6 +1942,7 @@ class RubyListener:
                 commands = None
             if commands is None:
                 print("Ruby's dialogue model is unavailable. Exact phrases are ready.", flush=True)
+            self._can_talk = commands is not None
             while not self._stop.is_set():
                 with self._condition:
                     self._condition.wait_for(lambda: self._pending_task is not None or self._stop.is_set())
@@ -2407,6 +2413,8 @@ class RubyListener:
         proposal = None
         label = "NONE"
         speech = "I missed that. Could you say it again?"
+        if status.get("vertical") == Vertical.WORKSHOP.value and self._at_the_bench(turn, phrase, directed, status, answer):
+            return
         if answer and answer["say"]:
             original = answer["label"]
             # A Hindi or Telugu sentence is a conversation only: no control is changed from it yet.
@@ -2482,6 +2490,25 @@ class RubyListener:
                         speech = f"Do you want me to {action.value}?"
                     proposal = (action, stamp)
         self._queue_speech(SpokenReply(speech, turn, directed or proposal is not None, proposal, label))
+
+    def _at_the_bench(self, turn, phrase, directed, status, answer):
+        """Does in the workshop what her model made of a sentence, or, where it gave no answer, what the words alone tell.
+        Whether it was for the workshop. Her line goes with it, and is said only once it is done."""
+        if phrase.startswith(("quoted ", "spoken ")):
+            return False
+        if not answer:
+            asked, line = directed and steps(f"ruby {phrase}", **status["workshop"]), None
+        elif answer["label"] == "BENCH":
+            asked, line = steps(f"ruby {answer['bench']}", **status["workshop"], alone=False), answer["say"]
+        else:
+            return False
+        if asked:
+            argument = asked if line is None else {"steps": asked, "say": line}
+            self._commands.append(CommandRequest(Command.WORKSHOP_DO, turn, argument=json.dumps(argument)))
+            self._condition.notify_all()
+        elif answer:
+            self._queue_speech(SpokenReply("I know what you mean, but I can't do that one here yet.", turn, True))
+        return bool(asked or answer)
 
     def _lesson_request(self, result, now, lesson):
         text = result.get("text", "")

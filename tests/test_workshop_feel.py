@@ -1,8 +1,11 @@
 """The workshop understood in his own words, a whole hand as a grip, and hands between the camera's pictures."""
 
+import io
+import json
 import math
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 from scipy.signal import resample_poly
@@ -15,6 +18,8 @@ from gesture_control.engine_model import engine
 from gesture_control.hand_rig import Fist
 from gesture_control.lead import Lead
 from gesture_control.manipulate import Hand
+from gesture_control.openai_ruby import OpenAIRuby
+from gesture_control.ruby import RubyListener
 from gesture_control.speech_vad import FRAME, SPEECH, Vad
 from gesture_control.workshop_sound import RATE, SOUNDS, Mixer, Sounds
 from gesture_control.workshop_words import steps
@@ -55,6 +60,9 @@ class HisOwnWords(unittest.TestCase):
         self.assertEqual(steps("Ruby, isolate the crankchaft", PARTS), (("isolate", "crankshaft"),))
 
     def test_several_things_at_once(self):
+        self.assertEqual(steps(
+            "take the head cover off then take the intake camshaft and the exhaust camshaft off", PARTS),
+                         (("off", "head cover"), ("off", ["intake camshaft", "exhaust camshaft"])))
         self.assertEqual(commands("take the head cover off and show me the pistons"), ["off", "isolate"])
         self.assertEqual(commands("put it back together and run it"), ["together", "run"])
         self.assertIsNone(commands("run it and call my brother"))  # all of it, or nothing
@@ -71,6 +79,17 @@ class HisOwnWords(unittest.TestCase):
                 ("Ruby, take off the head cover, then the cylinder head", ["off", "off"])):
             self.assertEqual(commands(said), means, said)
         self.assertIsNone(commands("yank the flywheel off there"))  # not said to her: only the plain ways
+
+    def test_leaving_only_the_pistons_never_hides_them(self):
+        said = "Ruby, I don't want all this stuff in the way, just leave the pistons"
+        self.assertNotIn("hide", commands(said) or [])
+
+    def test_with_the_conversation_model_there_only_plain_requests_are_taken_here(self):
+        for said, means in (("Ruby, take the flywheel off", "off"), ("Ruby, cut it open", "cut")):
+            self.assertEqual(steps(said, PARTS, MODELS, alone=False)[0][0], means)
+        for said in ("Ruby, spin it so I'm looking at the flywheel side", "Ruby, yank the flywheel off there",
+                     "Ruby, that's enough for today, shut this down"):
+            self.assertIsNone(steps(said, PARTS, MODELS, alone=False), said)
 
     def test_talk_and_calls_for_help_are_not_for_the_workshop(self):
         for said in ("the other side", "I took the head off yesterday", "don't take it apart", "Ruby, help me",
@@ -139,6 +158,13 @@ class OnTheBench(unittest.TestCase):
         self.ask("show me only the pistons")
         self.assertEqual(set(self.bench.workshop.matrices()), {f"piston {n}" for n in range(1, 5)})
 
+    def test_a_part_is_turned_towards_him(self):
+        shop = self.bench.workshop
+        for part in ("flywheel", "crank pulley"):
+            self.ask(f"turn the {part} towards me")
+            at = shop.pose.turn.apply(shop.assembly.pose(part).position)
+            self.assertGreater(at[2], abs(at[0]) * 10, part)
+
     def test_close_it_closes_the_cut_when_nothing_else_is_open(self):
         self.ask("cut it open")
         self.ask("close it up")
@@ -147,6 +173,57 @@ class OnTheBench(unittest.TestCase):
     def test_a_build_is_not_done_by_words(self):
         self.bench.do("build", self.now, {}, "easy")
         self.assertIn("The build is on", self.ask("put the head cover back on")[0])
+
+
+class WithTheModel(unittest.TestCase):
+    """What the conversation model is told of the bench, and what it may do there."""
+
+    def reply(self, text, status, said="hello", history=()):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(json.loads(request.data))
+            event = {"type": "response.output_text.delta", "delta": text}
+            return io.BytesIO(("data: " + json.dumps(event) + '\ndata: {"type": "response.completed"}\n').encode())
+        return OpenAIRuby("sk-test", opener).reply(said, history, status), json.dumps(sent[0])
+
+    def test_it_asks_in_sentences_the_mac_reads(self):
+        bench = Bench()
+        answer, sent = self.reply("DO: BENCH take the head cover off then show me the top\nOff it comes.",
+                                  {"bench": bench.told({})})
+        self.assertEqual((answer["label"], answer["say"]), ("BENCH", "Off it comes."))
+        self.assertEqual(steps("ruby " + answer["bench"], PARTS, MODELS, alone=False),
+                         (("off", "head cover"), ("view", "top")))
+        self.assertIn("camshafts", sent)
+        self.assertNotIn("3D workshop is open", self.reply("DO: NONE\nHi.", {})[1])
+
+    def test_his_own_models_stay_on_the_mac(self):
+        bench = Bench()
+        bench.name = "secret arm"
+        status = {"bench": bench.told({}), "own_models": ["secret arm"], "workshop": {"models": ["secret arm"]}}
+        _, sent = self.reply("DO: NONE\nHi.", status, "is the Secret Arm any good",
+                             [{"role": "user", "content": "open the secret-arm"}])
+        self.assertNotIn("secret", sent.lower())
+
+    def listener(self, answer, phrase="do something"):
+        listener = RubyListener()
+        status = {"vertical": "workshop", "gesture_layer": "running", "workshop": {"parts": PARTS, "models": MODELS}}
+        with mock.patch.object(listener, "gesture_status", return_value=status), listener._condition:
+            listener._respond(listener._turn, phrase, True, status, answer)
+        return [json.loads(entry.argument) for entry in listener._commands], [reply.text for reply in listener._replies]
+
+    def test_her_line_goes_with_the_request_and_is_not_said_before_it_is_done(self):
+        asked, spoken = self.listener({"say": "Off it comes.", "label": "BENCH", "bench": "take the flywheel off"})
+        self.assertEqual(asked, [{"steps": [["off", "flywheel"]], "say": "Off it comes."}])
+        self.assertEqual(spoken, [])
+
+    def test_what_the_mac_cannot_read_is_not_done(self):
+        asked, spoken = self.listener({"say": "Sent!", "label": "BENCH", "bench": "email the flywheel to my brother"})
+        self.assertEqual(asked, [])
+        self.assertNotIn("Sent!", spoken)
+
+    def test_without_a_connection_the_words_alone_are_tried(self):
+        self.assertEqual(self.listener(None, "yank the flywheel off there")[0], [[["off", "flywheel"]]])
 
 
 class Sound(unittest.TestCase):

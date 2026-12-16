@@ -11,7 +11,8 @@ and, only while it is open, the parts of the person's health profile they agreed
 (owner, 6 December 2026). The one picture is name_held_thing's: a close-up of his hand, faces
 blurred, sent by vision.py only when he asks what he holds and only after Ruby has said so.
 Audio, camera frames and measurements otherwise never go through it, and the medical layer
-and its alerts never wait for it.
+and its alerts never wait for it. While the workshop is open it is also told what is on the bench
+(workshop_talk.py; owner, 16 December 2026), never the names of his own models.
 
 The model writes its DO line first, then the speech, and the first sentence is spoken
 early only after `DO: NONE`. The controller still confirms and runs the label. Without a
@@ -33,6 +34,7 @@ from gesture_control.languages import instruction as language_instruction
 from pathlib import Path
 
 from gesture_control.layers import LAYERS, PRESETS, model_labels
+from gesture_control.workshop_talk import asked_for, instruction as workshop_instruction, without_names
 
 MODEL = "gpt-6.2-sol"
 URL = "https://api.openai.com/v1/responses"
@@ -50,7 +52,7 @@ INSTRUCTION = ("You are Ruby, Rohan's personal assistant for GestureLayer. Speak
 LABELS = ("TWO_HAND_OFF", "TWO_HAND_ON", "MOUSE_OFF", "MOUSE_ON", "CLICK_OFF", "CLICK_ON",
           "DRAG_OFF", "DRAG_ON", "START", "STOP", "MEDICAL", "MEDICAL_OFF", "COMBINED", "WATCH", "LAB",
           "LAB_OFF", "WORKSHOP", "WORKSHOP_OFF", "REPORT", "STATUS", "SLEEP", "THEME", "THEME_OFF", "CAMERA_KREO", "CAMERA_MAC", "CAMERA_SWAP",
-          "CAMERA_WHICH", "CAMERA_BOTH", "CAMERA_ONE", "ROOMS_ON", "ROOMS_OFF", "HEAT", *model_labels(), "NONE")
+          "CAMERA_WHICH", "CAMERA_BOTH", "CAMERA_ONE", "ROOMS_ON", "ROOMS_OFF", "HEAT", *model_labels(), "BENCH", "NONE")
 # How a reply is written. It follows the personality on every turn, so editing the
 # personality cannot break it. The DO line comes first: nothing is spoken early that
 # the controller would then contradict.
@@ -219,10 +221,12 @@ class OpenAIRuby:
     def reply(self, text, history=(), status=None, preferences=None, *, turn=None, on_sentence=None):
         """{"say", "label"} (and "spoken" when a first sentence went out early), or None."""
         del turn
-        messages = model_messages(text, spoken_history(history or ()), status, preferences)
+        own = (status or {}).get("own_models", ())
+        history = [{**row, "content": without_names(row["content"], own)} for row in spoken_history(history or ())]
+        messages = model_messages(without_names(text, own), history, status, preferences)
         body = {
             "model": self._model,
-            "instructions": messages[0]["content"] + PROTOCOL,
+            "instructions": messages[0]["content"] + PROTOCOL + workshop_instruction(status),
             "input": messages[1:],
             "stream": True,
             "store": False,
@@ -258,12 +262,15 @@ class OpenAIRuby:
         except (urllib.error.URLError, OSError, ValueError):
             print("Ruby could not reach OpenAI. Exact phrases still work.", flush=True)
             return None
-        say, label = reply_parts("".join(pieces))
+        whole, bench = asked_for("".join(pieces))
+        say, label = reply_parts(whole)
         if not say and spoken:
             say = spoken
         if not say or label not in LABELS:
             return None
         answer = {"say": say, "label": label}
+        if label == "BENCH":
+            answer["bench"] = bench
         if spoken:
             answer["spoken"] = spoken
         return answer

@@ -79,11 +79,11 @@ class Voice:
         """Says it in Ruby's voice, made on this Mac."""
         self._to_say.put(text)
 
-    def tell(self, parts, models, hands, live):
+    def tell(self, parts, models, hands, live, told):
         """The names it is to know now, as `steps` has them."""
         self._known = parts, models
 
-    def answered(self, text, aloud):
+    def answered(self, text, aloud, told=False):
         """What came of the last thing asked for."""
         if aloud:
             self.say(text)

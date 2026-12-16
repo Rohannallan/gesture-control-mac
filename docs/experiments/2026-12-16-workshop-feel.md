@@ -39,7 +39,17 @@ In his session she heard "red store everything", "rio order" and "the bell chall
 - **A fault found by that:** "I can't breathe. I can see your head" hid the cylinder head. The workshop hears first while it
   is open, so it now leaves alone any sentence with a symptom or a call for help (`ruby._for_workshop`, with a test).
 
-What is left is people saying things in ways no list has. A language model would cover that, and needs his agreement.
+What is left is people saying things in ways no list has.
+
+**Her conversation model for the rest** (he agreed the same evening). Plain sentences are still done on the Mac at once. The others go
+to OpenAI with what is on the bench, and come back as plain sentences the Mac reads. Three sets of live calls, 52 sentences as
+people talk ("yo get that lid thing off", "swap this for the flying one"), judged by the author. In the second, 18 of 20 were
+right at the first try, one could not be read by the Mac and one turned the wrong way; both were then put right. Most
+answers began within 1 to 1.5 s, an action about 1.1 s; the first few calls took 5. Sound, speech and his voice were not part of
+this. Without a connection she falls back on the words alone.
+
+The first set showed the Mac's own rules hiding the pistons at "I don't want all this stuff in the way, just leave the pistons".
+With the model there they now take only the plainest sentences.
 
 ## Sound
 

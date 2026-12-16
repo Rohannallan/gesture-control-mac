@@ -149,9 +149,13 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
 - Named WhatsApp chats may be opened and read directly when the owner asks (7 December 2026). A spoken read stays on the Mac and out of model history. A requested summary or draft sends the relevant text only after Ruby says so. A draft still requires the exact spoken send confirmation. The owner may also authorize a WhatsApp reply session by confirming its named chat, topic, time limit and message cap with “Ruby, start replying.” That grant is for one chat and one session. Ruby identifies herself in the first message, uses only that chat for reply context, and stops on request, on a manual outgoing reply, or when it cannot verify the send. This grant cannot authorize any other Mac action.
 
 - The 3D workshop is one of the things Ruby opens (owner, 16 December 2026: "integrate everything together, Ruby").
-  Its sentences are worked out on the Mac (`gesture_control/workshop_words.py`) and answered from what the model says of
-  its parts; none go to OpenAI. The names of his own models, and the files, stay on the Mac and out of git. Opening it
-  closes gesture control, never a medical watch.
+  Plain sentences are worked out on the Mac (`gesture_control/workshop_words.py`). One the Mac does not understand, and what
+  he asks or says about the machine, goes to OpenAI with `store: false` (owner, 16 December 2026: "yes, do that"),
+  with the commands there are, the names of the parts of a built-in model and what each is for, and what is on the bench
+  (`Bench.told`, `gesture_control/workshop_talk.py`). Her model may then ask for something to be done, in plain sentences
+  the Mac reads by the same rules, so only inside the workshop and only what he could say himself; it needs no yes, and her
+  line is spoken only once it is done. The names of his own models, their parts and the files stay on the Mac and out
+  of git. A symptom or a call for help never waits for any of it. Opening it closes gesture control, never a medical watch.
 
 - Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's
   forecast from Open-Meteo (`gesture_control/weather.py`). Only the chosen city's coordinates, rounded

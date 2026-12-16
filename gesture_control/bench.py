@@ -5,6 +5,7 @@ On it are the hands' Workshop, the cut, a build and its clock, and his own model
 
 import json
 import time
+from collections import deque
 
 from gesture_control.challenge import Build
 from gesture_control.config import ENGINE_RPM, ENGINE_RPM_STEP, WORKSHOP_POINTED_S, WORKSHOP_SAID_SIZE
@@ -15,7 +16,7 @@ from gesture_control.manipulate import Workshop
 from gesture_control.model_file import KINDS, load
 
 _BUILT = {"engine": engine, "jet engine": jet_engine, "drone": drone}
-_PART_WORDS = ("what", "hide", "zoom", "isolate", "off", "on", "find")
+_PART_WORDS = ("what", "hide", "zoom", "isolate", "off", "on", "find", "face")
 _ENDS_A_BUILD = ("reset", "pull", "apart", "together", "any order", "off", "on")
 _SAY = ("You can say: take the flywheel off, put it back, show me the back, make it bigger, cut it open, run it, "
         "what does this do, or undo")
@@ -30,6 +31,7 @@ class Bench:
         self.hint = None  # the part to put in or take off next, when he asked
         self.sound = True
         self._stuck = None
+        self._done = deque(maxlen=4)  # what was asked for last, in words
         self._spoken_of = None, float("-inf")  # the part last named, and when: what "it" is when no hand is on one
 
     def models(self):
@@ -42,8 +44,33 @@ class Bench:
                     found.setdefault(name, lambda path=path: load(path))
         return found
 
+    def own_models(self):
+        return [name for name in self.models() if name not in _BUILT]
+
     def do(self, command, now, hands, what=None):
         """Does it. What to say about it, or None."""
+        said = self._do(command, now, hands, what)
+        detail = f" {what[2]}" if command in ("turn", "keep turning") else f" {_listed(_several(what))}" if isinstance(
+            what, (str, list, tuple)) and what else ""
+        self._done.append(f"{command}{detail}" + (f" ({said})" if said else ""))
+        return said
+
+    def told(self, hands):
+        """What Ruby's conversation model is told. Nothing of his own models but that one is there."""
+        shop = self.workshop
+        if self.name not in _BUILT:
+            return {"model": "one of his own; you are not told its name or its parts", "models": list(_BUILT)}
+        told = {"model": self.name, "models": list(_BUILT),
+                "parts": {name: part.about for name, part in shop.assembly.parts.items()},
+                "taken_off": sorted(shop.assembly.moved), "in_hand": shop.held_parts(),
+                "holding_the_whole_model": shop.mode == "hold" and not shop.held_parts(),
+                "under_hand": shop.under_hand(hands), "hidden": sorted(shop.hidden), "only_shown": shop.alone,
+                "last_named": self._spoken_of[0], "pulled_apart": shop.assembly.apart > 0.5,
+                "turns_a_minute": round(abs(shop.speed) / 6), "cut_open": self.cut is not None,
+                "real_order": shop.ordered, "build_challenge_on": self.build is not None, "just_done": list(self._done)}
+        return {key: value for key, value in told.items() if value not in (None, False, [], 0)}
+
+    def _do(self, command, now, hands, what):
         shop = self.workshop
         if command in _PART_WORDS:
             for part in _several(what):
@@ -109,6 +136,8 @@ class Bench:
         self.name, self.parts, self.workshop = name, parts, Workshop(parts)
         self.workshop.eye = eye
         self.cut = self.build = self.hint = self._stuck = None
+        self._done.clear()
+        self._spoken_of = None, float("-inf")
         return f"The {name}: {len(parts)} part{'s' if len(parts) > 1 else ''}"
 
     def _end_build(self):
@@ -183,7 +212,7 @@ def _listed(parts):
 def act(workshop, command, now, hands, what=None):
     """Does what a key or a word asks for. What to say about it, or None. `what`: the part, or for a turn its
     (axis, degrees, words)."""
-    if command in ("turn", "keep turning", "zoom", "zoom out", "view", "size") and workshop.mode != "idle":
+    if command in ("turn", "keep turning", "zoom", "zoom out", "view", "size", "face") and workshop.mode != "idle":
         return "Let go of it first"
     if command == "reset":
         workshop.reset(now)
@@ -235,6 +264,9 @@ def act(workshop, command, now, hands, what=None):
         if not went:
             return "It is off already" if command == "off" else "It is in its place"
         return f"{'Off' if command == 'off' else 'Back on'}: {_listed(went)}"
+    elif command == "face":
+        workshop.turn_to(now, _several(what)[0])
+        return f"The {_several(what)[0]} towards you"
     elif command == "view":
         workshop.face(now, what)
         return f"The {what}"

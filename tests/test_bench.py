@@ -389,7 +389,7 @@ class RubysEnd(unittest.TestCase):
         return [json.loads(line) for line in (self.folder / "replies").read_text().splitlines()]
 
     def test_she_learns_what_is_on_the_bench(self):
-        self.voice.tell(("fan",), ("jet engine",), 2, True)
+        self.voice.tell(("fan",), ("jet engine",), 2, True, lambda: ({"model": "jet engine"}, []))
         status = json.loads((self.folder / "status.json").read_text())
         self.assertEqual((status["gesture_layer"], status["vertical"], status["camera"]),
                          ("running", "workshop", "active"))
@@ -404,6 +404,16 @@ class RubysEnd(unittest.TestCase):
         self.voice.answered("Undo", False)
         self.assertIsNone(self.voice.next())
         self.assertEqual([(reply["id"], reply["say"]) for reply in self.replies()], [(7, "Fan: it pushes air."), (8, "")])
+
+    def test_her_own_line_is_said_unless_it_was_refused(self):
+        line = {"steps": [["off", "fan"]], "say": "There it goes."}
+        self.send(CommandRequest(Command.WORKSHOP_DO, 1, argument=json.dumps(line)),
+                  CommandRequest(Command.WORKSHOP_DO, 2, argument=json.dumps(line)))
+        self.assertEqual(self.voice.next(), (("off", "fan"),))
+        self.voice.answered("Off: fan", False)
+        self.voice.next()
+        self.voice.answered("Let go of it first", True, True)
+        self.assertEqual([reply["say"] for reply in self.replies()], ["There it goes.", "Let go of it first"])
 
     def test_it_closes_when_she_says_so_or_is_gone(self):
         self.send(CommandRequest(Command.WORKSHOP_OFF, 3))

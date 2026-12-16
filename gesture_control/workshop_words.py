@@ -113,6 +113,10 @@ _OFF = r"(?:off|out|away|aside)"
 _A = r"(?:#|it|this|that|these|those|them)"  # a part: named, or the one pointed at, held or spoken of last
 # "#": the parts named in it. The first that fits the whole of what is left is meant.
 _WAYS_TO_ASK = [(re.compile(way), command) for way, command in (
+    (r"(?:turn|spin|rotate|swing|bring|face) # (?:side|end|face|round|around|towards|toward|facing|front)"
+     r"(?: (?:towards|toward))?"
+     r"|(?:show|see|look|look at|view|face|turn|spin|rotate)(?: it)?(?: (?:from|at|towards|toward))? # (?:side|end)"
+     r"|face #", "face"),
     (rf"(?:take|pull|lift|pop|slide|bring|move|strip|put|set) {_A} {_OFF}(?: {_IT})?", "off"),
     (rf"(?:put|place|set|move|lay) {_A} (?:on |down )?(?:side|table|bench|down)", "off"),
     (rf"(?:get|take|move|bring)? ?{_A} (?:out way|out of way|away from {_IT})", "off"),
@@ -248,39 +252,45 @@ _LEAD = re.compile(r"^(?:i (?:do not|don.?t) know|i am not sure|i.?m not sure|do
                    r"|i would like you to|why don.?t (?:you|we)|how about (?:we|you)|i think)\b")
 _ASIDES = re.compile(r"^\s*(?:i|that|this|we|oh|oops|no|sorry|wait|great|nice|perfect|cool|good)\b")
 _SPLIT = re.compile(r"\b(?:and then|after that|and after that|and also|then|and)\b|[,;.!?]+")
+# "This and that" may be two parts of one thing, so it is first tried whole.
+_THEN = re.compile(r"\b(?:and then|after that|and after that|then)\b|[;.!?]+")
 _STEPS = 4  # so many things in one sentence
 
 
-def steps(text, parts, models=()):
-    """What a sentence asks for, one after another: ((command, what or None), ...), or None. See `understood`."""
+def steps(text, parts, models=(), alone=True):
+    """What a sentence asks for, one after another: ((command, what or None), ...), or None. See `understood`.
+    `alone`: no conversation model stands behind it, so it guesses from the words that tell."""
     words = re.sub(r"^\W*ruby\b\W*", "", text.lower())
     named = "ruby " if words != text.lower() else ""
     whole = understood(text, parts, models)
-    if whole is None and named:  # it is for the workshop or for her: what is round the request can go
+    if whole is None and named and alone:  # it is for the workshop or for her: what is round the request can go
         words = _REASON.sub("", _LEAD.sub("", words)).strip()
         whole = understood(named + words, parts, models)
     if whole is not None:
         return (whole,)
     if _TALK[bool(named)].search(" ".join(re.findall(r"[a-z0-9]+", words))):
         return None
-    said = [clause for clause in _SPLIT.split(words) if clause and set(re.findall(r"[a-z0-9]+", clause)) - _FILLER]
-    for loosely in (False, True) if named else (False,):
-        found = _in_turn(said, named, parts, models, loosely) if 2 <= len(said) <= _STEPS else None
-        if found is not None:
-            return found
-    whole = understood(named + words, parts, models, True) if named else None
+    for loosely in (False, True) if named and alone else (False,):
+        for between in (_THEN, _SPLIT):
+            said = [clause for clause in between.split(words)
+                    if clause and set(re.findall(r"[a-z0-9]+", clause)) - _FILLER]
+            found = _in_turn(said, named, parts, models, loosely, alone) if 2 <= len(said) <= _STEPS else None
+            if found is not None:
+                return found
+    whole = understood(named + words, parts, models, True) if named and alone else None
     return None if whole is None else (whole,)
 
 
-def _in_turn(said, named, parts, models, loosely):
-    """What each clause asks for, or None where one is not understood. Such asides as "I made a mistake" may go."""
+def _in_turn(said, named, parts, models, loosely, asides):
+    """What each clause asks for, or None where one is not understood. With `asides`, such as
+    "I made a mistake" may go."""
     found = []
     for clause in said:
         step = understood(named + clause, parts, models, loosely)
         only, those = _with_parts(re.findall(r"[a-z0-9]+", clause), parts)
         if only == "#" and found:  # "take off the cover, then the head"
             step = found[-1][0], those if len(those) > 1 else those[0]
-        if step is None and not (named and _ASIDES.match(clause)):
+        if step is None and not (named and asides and _ASIDES.match(clause)):
             return None
         if step is not None and not (found and step in (found[-1], (found[-1][0], None))):  # "off, and down"
             found.append(step)
@@ -301,7 +311,7 @@ def understood(text, parts, models=(), loosely=False):
     if found is not None or not words:
         return found
     if _TALK[named].search(" ".join(words)):  # "I don't want to see the block"
-        unwanted = named and meant and _UNWANTED.search(" ".join(words))
+        unwanted = named and meant and _UNWANTED.search(said)
         return ("hide", meant if len(meant) > 1 else meant[0]) if unwanted else None
     return (_freely(said, meant, named, models) or _by_sound(words, named, models)
             or (_loosely(words, said, meant, models) if named and loosely else None))
@@ -511,7 +521,7 @@ _TELLING = {meaning: frozenset(words.split()) for meaning, words in {
     "was": "was were before original originally normal start beginning",
 }.items()}
 _ABOUT_IT = frozenset("it this that engine motor model machine everything all whole jet drone".split())
-_UNWANTED = re.compile(r"^i don t (?:want|need)(?: to see)?\b")
+_UNWANTED = re.compile(r"^don t(?: see)?(?: (?:this|that|these|those|any))* #$")
 
 
 # Words that are what they are: never a part's name misheard.

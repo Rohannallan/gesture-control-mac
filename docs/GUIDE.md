@@ -286,8 +286,11 @@ on, and again shows all. `z` zooms into it with the rest faint, and again goes b
 **Say it your way.** Start with "Ruby" and use your own words: "Ruby, take the head cover off and show me the pistons", "Ruby,
 where's the crankshaft?", "Ruby, I want to see inside", "Ruby, make it a bit bigger", "Ruby, show me the back", "Ruby, put it
 back on". "It" is the part in your hand, under it, or the one you last named. Two to four things fit in one sentence. In real order she
-takes off whatever is in the way first. "Ruby, what can I say?" gives examples. About three in four new sentences are
-understood; most of the rest do nothing, and "undo that" takes back a wrong one. Without "Ruby", only plain requests count.
+takes off whatever is in the way first. "Ruby, what can I say?" gives examples. Plain requests
+are done on the Mac at once. Anything else, such as "get that lid thing off" or "why is it so heavy?", goes to OpenAI with what is
+on the bench, never your own models' names, and she does it or explains it in her own words. You can go on for 15 seconds
+without saying her name. Without a connection she understands about three new sentences in four. "Undo that" takes back a
+wrong one.
 
 `j`, or "sound off", silences the clicks and the engine.
 

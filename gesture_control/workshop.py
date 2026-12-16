@@ -559,15 +559,18 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
                 workshop.reset(now)
             layered, notice = practice.layered, (practice.words(workshop.pose), now)
         if voice is not None:
-            voice.tell(tuple(workshop.assembly.parts), models, len(shown), now - stalled < CAMERA_STALL_S)
+            voice.tell(tuple(workshop.assembly.parts), models, len(shown), now - stalled < CAMERA_STALL_S,
+                       lambda: (bench.told(shown), bench.own_models()))
             while (said := voice.next()) is not None:
-                texts, aloud = [], False
+                texts, aloud, refused = [], False, []
                 for command, what in said:
                     text = bench.do(command, now, shown, what)
                     texts.append(text or command.capitalize())
-                    aloud = aloud or command in ALOUD or text is not None and text.startswith(_REFUSALS)
+                    aloud = aloud or command in ALOUD
+                    if text is not None and (text.startswith(_REFUSALS) or command in ("hint", "what", "commands")):
+                        refused.append(text)
                 say(". ".join(texts))
-                voice.answered(notice[0], aloud)
+                voice.answered(". ".join(refused) or notice[0], aloud or bool(refused), bool(refused))
             if voice.closing:
                 return
         if sounds is not None:

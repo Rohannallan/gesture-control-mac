@@ -257,6 +257,15 @@ class Workshop:
         self._turning, self._spin = None, np.zeros(3)
         self._glides[None] = now, WORKSHOP_RESET_S, self.pose, Pose(self.pose.position, _FACING[side], self.pose.scale)
 
+    def turn_to(self, now, name):
+        """Turns the model about the upright until a part is on the side towards him. One over its middle stays."""
+        self._remember()
+        self._turning, self._spin = None, np.zeros(3)
+        across, _, out = self.pose.turn.apply(self.assembly.pose(name).position)
+        if math.hypot(across, out) > 0.5:
+            turn = Rotation.from_rotvec((0.0, -math.atan2(across, out), 0.0)) * self.pose.turn
+            self._glides[None] = now, WORKSHOP_RESET_S, self.pose, Pose(self.pose.position, turn, self.pose.scale)
+
     def resize(self, now, times):
         """Makes the model so many times as large, as far as it goes."""
         self._remember()
