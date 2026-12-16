@@ -36,11 +36,12 @@ from gesture_control.config import (
 from gesture_control.depth import layer, together
 from gesture_control.gestures import pinch_ratio
 from gesture_control.hand_rig import (
-    PALM, Grip, HandSpace, JoinedTurn, Rig, SmoothTurn, arm_offset, between, fit, own_distance, palm, palm_points,
+    PALM, Fist, Grip, HandSpace, JoinedTurn, Rig, SmoothTurn, arm_offset, between, fit, own_distance, palm, palm_points,
     palm_turn,
 )
 from gesture_control.head import LatestHead
 from gesture_control.identity import TRACK_IDS, HandIdentities
+from gesture_control.lead import Lead
 from gesture_control.lens import FOCALS, load as load_lenses
 from gesture_control.manipulate import Hand, in_scene
 from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, FaceLandmarker, HandLandmarker
@@ -49,6 +50,7 @@ from gesture_control.signals import to_ns
 from gesture_control.swipe import Swipes
 from gesture_control.viewpoint import Viewpoint, head_place
 from gesture_control.workshop_ruby import RubyVoice
+from gesture_control.workshop_sound import Mixer, Sounds, open_stream
 from gesture_control.workshop_view import WorkshopView
 from gesture_control.workshop_voice import Voice
 from gesture_control.workshop_words import WAYS
@@ -68,18 +70,19 @@ HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarte
         "E: apart    U: undo    F: fine    X: exact    S: straighten    I: this part alone    Z: zoom to it    "
         "G: run it    W: what is this    "
         "O: real order    K: cut it open    B: build challenge    N: hint    M: next model",
-                "H: head view    D: new depth    C: set up the Kreo    Q: quit")
+                "H: head view    J: sound    D: new depth    C: set up the Kreo    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
           "exhaust manifold"}  # enough to line up with
 KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
         "z": "zoom", "g": "run", "w": "what", "o": "ordered", "k": "cut", "b": "build", "n": "hint",
-        "m": "next model"}
+        "m": "next model", "j": "sound off"}
 # A key pressed again: whether that is on -> what turns it off.
 _OFF = {"ordered": (lambda bench: bench.workshop.ordered and bench.build is None, "any order"),
-        "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build")}
-ALOUD = ("what", "hint", "open", "next model", "build")  # what is asked for to be answered, not only done
+        "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build"),
+        "sound off": (lambda bench: not bench.sound, "sound on")}
+ALOUD = ("what", "hint", "commands", "open", "next model", "build")  # what is asked for to be answered, not only done
 _REFUSALS = ("I could not", "There is no", "Nothing in", "Put a hand", "Let go", "No build", "The build is on",
-             "It is not")
+             "It is ")
 _PLAIN = (
     "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
 )  # the rest ask for something
@@ -148,6 +151,7 @@ class Hands:
         self.paired = False  # the last picture's hands all had their distance from both cameras
         self._identities = HandIdentities()
         self._grips = {name: Grip() for name in TRACK_IDS}
+        self._fists = {name: Fist() for name in TRACK_IDS}
         self._pulls = {name: Grip() for name in TRACK_IDS}  # thumb and middle finger
         self._ignored = set()  # pinches that began on a lowered hand
         self._joined = {name: JoinedTurn() for name in TRACK_IDS}
@@ -177,12 +181,13 @@ class Hands:
         self.paired = bool(placed) and all(point.paired for point in placed.values())
         hands = {}
         for name, grip in self._grips.items():
-            held, index, middle = grip.closed, None, None
+            held, index, middle = grip.closed or self._fists[name].closed, None, None
             if name in placed:
                 index, middle = (pinch_ratio(seen[name].image_landmarks, width, height, tip)
                                  for tip in (INDEX_TIP, MIDDLE_TIP))
             pulling = self._pulling(name, index, middle, points.get(name), now)
             closed = grip.update(1.0 if pulling and index is not None else index, now)
+            closed = self._fists[name].update(seen[name].world_landmarks if name in placed else None, now) or closed
             if not closed:
                 self._ignored.discard(name)
             elif not held and points[name][1] > WORKSHOP_LOWERED:
@@ -456,9 +461,10 @@ def _row(camera, reading):
          "world": [(p.x, p.y, p.z) for p in hand.world_landmarks]} for hand in hands]}
 
 
-def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, bench=None):
+def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, bench=None, sounds=None):
     """The loop, until q or Esc, or Ruby closes it. `kreo` may be None. `rows` collects the readings used.
-    `practice`: a Practice. `voice`: a Voice or a RubyVoice. `bench`: what is worked on. `script`: says what to ask for and when (guided.asked); the hands then move nothing."""
+    `practice`: a Practice. `voice`: a Voice or a RubyVoice. `bench`: what is worked on. `sounds`: its Sounds.
+    `script`: says what to ask for and when (guided.asked); the hands then move nothing."""
     rig = Rig.load() if kreo is not None else None
     lenses = load_lenses()
     bench = bench or Bench()
@@ -466,7 +472,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
     setup = Setup() if kreo is not None and rig is None else None
     follow = Follow(rig) if rig is not None else None
     workshop.solid = practice is not None
-    swipes = Swipes()
+    swipes, lead = Swipes(), Lead()
     viewpoint, layered, notice = Viewpoint(), False, ("", -math.inf)
     last_seen, place, drawn = None, None, time.perf_counter()
     stalled = opened = drawn
@@ -518,8 +524,8 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
                             viewpoint.centre()
                 hands.layered = layered
                 shown = hands.step(reading, beside)
+                lead.see(reading[0], shown)
                 if script is None:
-                    workshop.hands(reading[0], min(reading[0] - (last_seen or reading[0]), 0.1), shown)
                     if (said := bench.step(now, shown)) is not None:
                         say(*said)
                     free = workshop.mode == "idle" and not any(hand.pinched or hand.pulling for hand in shown.values())
@@ -535,8 +541,11 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             if now - max(last_seen or 0.0, opened) > CAMERA_GIVE_UP_S:
                 raise RuntimeError("The Mac's camera stopped sending pictures.")
             shown = hands.step((now, (), *CAMERAS["mac"][2][:2]), None)
-            workshop.hands(now, 0.1, shown)
+            lead.see(now, shown)
             stalled = now
+        if setup is None and script is None:
+            shown = lead.at(now)
+            workshop.hands(now, min(now - drawn, 0.1), shown)
         workshop.advance(now, min(now - drawn, 0.1))
         drawn = now
         if script is not None and setup is None:
@@ -552,17 +561,24 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
         if voice is not None:
             voice.tell(tuple(workshop.assembly.parts), models, len(shown), now - stalled < CAMERA_STALL_S)
             while (said := voice.next()) is not None:
-                text = bench.do(said[0], now, shown, said[1])
-                say(text or said[0].capitalize())
-                voice.answered(notice[0], said[0] in ALOUD or text is not None and text.startswith(_REFUSALS))
+                texts, aloud = [], False
+                for command, what in said:
+                    text = bench.do(command, now, shown, what)
+                    texts.append(text or command.capitalize())
+                    aloud = aloud or command in ALOUD or text is not None and text.startswith(_REFUSALS)
+                say(". ".join(texts))
+                voice.answered(notice[0], aloud)
             if voice.closing:
                 return
+        if sounds is not None:
+            sounds.step(bench)
         if bench.workshop is not workshop:  # another model
             workshop = bench.workshop
             view.load(bench.parts)
         read = now - notice[1] > WORKSHOP_NOTICE_S + len(notice[0]) * WORKSHOP_READ_S
         cv2.imshow(WINDOW, draw(view, workshop, {} if setup else shown, status_words(kreo, follow, hands), setup,
-                                (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal, bench, now))
+                                (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal,
+                                bench, now))
         key = cv2.waitKey(1) & 0xFF
         if ord("A") <= key <= ord("Z"):  # caps lock
             key += 32
@@ -596,7 +612,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             if mac.head is None or mac.head.error is not None:
                 notice = "No head view: the face model is not running", now
         elif key == ord("c") and kreo is not None:
-            setup, follow, shown = Setup(), None, {}
+            setup, follow, shown, lead = Setup(), None, {}, Lead()
             workshop.hands(now, 0.1, {})
 
 
@@ -636,6 +652,7 @@ def main():
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}. See README.md (Setup).")
     cameras, voice, rows = [], None, [] if take else None
+    mixer, speaker = Mixer(), None
     try:
         try:
             head = LatestHead(FaceLandmarker(FACE_MODEL_PATH)) if FACE_MODEL_PATH.exists() else None
@@ -655,11 +672,15 @@ def main():
                 print(f"No voice: {error}. Going on without it.", flush=True)
         screen = NSScreen.mainScreen().frame().size
         view = WorkshopView((int(screen.width) // 4 * 4, int(screen.height) // 4 * 4), bench.parts)
+        speaker = None if practice or script else open_stream(mixer)
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
         run(cameras[0], cameras[1] if len(cameras) > 1 else None, view, rows, practice, voice,
-            None if script is None else lambda seconds: guided.asked(script, seconds), bench)
+            None if script is None else lambda seconds: guided.asked(script, seconds), bench,
+            None if speaker is None else Sounds(mixer))
     finally:
+        if speaker is not None:
+            speaker.close()
         if voice is not None:
             voice.close()
         for camera in cameras:

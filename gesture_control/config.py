@@ -674,10 +674,26 @@ WORKSHOP_LOWERED = 0.33
 WORKSHOP_OPEN_FRAMES = 3
 WORKSHOP_SLACK = 0.40
 WORKSHOP_SLACK_S = 0.4
-# One Euro smoothing of a hand's point in cm, and of the way its palm faces in degrees. Chosen on the 43
-# holds of `first` and `second` (docs/workshop/PLAN.md).
-WORKSHOP_MIN_CUTOFF = 0.5
-WORKSHOP_BETA = 0.1
+# The whole hand closed is a grip too: every fingertip nearer the wrist than this many times its middle joint, for
+# WORKSHOP_FIST_FRAMES, within WORKSHOP_FIST_S of the hand being open, which is the last three fingers past
+# WORKSHOP_SPREAD on average; that opens it again. In 26 minutes of his takes, where he only pinched, a hand
+# closed so outside a pinch twice.
+WORKSHOP_FIST = 1.0
+WORKSHOP_SPREAD = 1.15
+WORKSHOP_FIST_FRAMES = 3
+WORKSHOP_FIST_S = 0.6
+# One Euro smoothing of a hand's point in cm: across and up its line of sight, which the pictures show well, and along
+# it, which they do not. And of the way its palm faces in degrees. Chosen with WORKSHOP_LEAD on 26 minutes of his
+# hands (docs/experiments/2026-12-16-workshop-feel.md).
+WORKSHOP_CUTOFF = 1.0
+WORKSHOP_BETA = 0.6
+WORKSHOP_FAR_CUTOFF = 0.5
+WORKSHOP_FAR_BETA = 0.2
+# Between and ahead of the camera's pictures a hand goes on as over its last WORKSHOP_LEAD_BACK pictures, by this
+# share of the time since the newest, which is at most WORKSHOP_LEAD_MOST_S.
+WORKSHOP_LEAD = 0.6
+WORKSHOP_LEAD_BACK = 3
+WORKSHOP_LEAD_MOST_S = 0.1
 WORKSHOP_TURN_MIN_CUTOFF = 0.5
 WORKSHOP_TURN_BETA = 0.04
 # The palm's reading made four fifths of the shake of a model held in one hand. It may tremble this far
@@ -710,6 +726,17 @@ WORKSHOP_LOCK_DEG = 10.0
 WORKSHOP_TURN_DEG_S = 120.0
 WORKSHOP_KEEP_DEG_S = 30.0
 WORKSHOP_SAID_DEG = 45.0
+WORKSHOP_ONE_BY_ONE_S = 0.35  # parts sent off or back by a word go this long after one another
+WORKSHOP_POINTED_S = 30.0  # "it" is the part last spoken of for so long
+SOUND_LEVEL = 0.35  # the workshop's clicks, of full loudness
+SOUND_ENGINE = 0.3  # and each firing of its engine: Ruby's speech detector takes neither for speech
+WORKSHOP_SAID_SIZE = 1.4  # "bigger": so many times as large
+# A sentence that only sounds like a request (workshop_words.py): how alike, 0 to 1, said to Ruby or not, and how much
+# more than to any other; and the same for a part's name.
+HEARD_LIKE = 0.78
+HEARD_LIKE_UNNAMED = 0.9
+HEARD_APART = 0.04
+HEARD_PART = 0.82
 WORKSHOP_ECHO_S = 0.4  # after it has spoken it goes on not listening, for the sound to die away
 WORKSHOP_ZOOM_CM = 9.0
 # His swipe (swipe.py). Distances in picture heights. In his take the ten sideways ones went 0.57 to 0.98 across at 1.5

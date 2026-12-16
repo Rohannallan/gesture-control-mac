@@ -33,7 +33,7 @@ class RubyVoice:
             publish_gesture_status(self._session.folder, {**state, "updated_at": self._told})
 
     def next(self):
-        """The next (command, what or None), or None. `answered` comes after each."""
+        """The next thing said: its ((command, what or None), ...), or None. `answered` comes after each."""
         self._waiting.extend(self._session.take_commands())
         while self._waiting and not self.closing:
             entry = self._waiting.popleft()
@@ -42,7 +42,7 @@ class RubyVoice:
                 self.closing = True
             elif command is Command.WORKSHOP_DO:
                 self._asked = entry
-                return tuple(json.loads(entry.argument))
+                return tuple(tuple(step) for step in json.loads(entry.argument))
             elif command in _UNTRACKED:
                 continue
             else:

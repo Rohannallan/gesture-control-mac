@@ -319,5 +319,13 @@ Measured on this Mac: 78 pictures a second over the take `twoparts` with Ruby's 
 cut or not. A file of 583,000 triangles opens in 1.3 s and draws in 19 ms. 47 of 48 new sentences in three of the Mac's
 voices were understood; the one miss ("cart" for "cut") was then allowed for.
 
+### After he tried it: feel and language (16 December)
+
+"The way we maneuver things ... handle, hold, even the Ruby: she needs to understand my normal language." Built: the model keeps
+nearer to the hand (a third less behind at middling and fast speeds), a whole hand grips as a pinch does, sentences said to
+Ruby may be put in many ways, parts come off and go back by word, and what happens is heard. Numbers, and what was tried
+and dropped: `docs/experiments/2026-12-16-workshop-feel.md`. Open: a `--record` take of him working, as his live session
+left no hand points; the whole-hand grip with his hand; and whether sentences no rule knows may go to a language model.
+
 To find out live: whether an open hand steers the cut without getting in the way, whether small parts in a hard build
 can be picked up where they lie, and whether a part that is stuck is told apart from the one in front of it.

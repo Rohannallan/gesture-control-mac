@@ -34,7 +34,7 @@ from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.weather import Weather, refresh_in_background
 from gesture_control.whisper_ear import open_whisper_ear
-from gesture_control.workshop_words import understood
+from gesture_control.workshop_words import steps
 from gesture_control.whatsapp_chat import Chat, WhatsApp, words as chat_words
 from gesture_control.whatsapp_reply import MAX_REPLIES, NOTICE as WHATSAPP_NOTICE, Request as ChatRequest
 from gesture_control.whatsapp_reply import draft as whatsapp_draft
@@ -61,7 +61,7 @@ class Command(Enum):
     LAB_OFF = "close the lab"
     WORKSHOP = "open the workshop"  # the 3D workshop (workshop.py)
     WORKSHOP_OFF = "close the workshop"
-    WORKSHOP_DO = "do this in the workshop"  # the argument: what, as workshop_words.understood has it, in JSON
+    WORKSHOP_DO = "do this in the workshop"  # the argument: what, as workshop_words.steps has it, in JSON
     ENROL = "remember my face"
     FORGET_FACE = "forget my face"
     HOLDING = "what am i holding"  # answered from the object detector's next look (surroundings.py)
@@ -1735,13 +1735,16 @@ class RubyListener:
 
     def _for_workshop(self, text, now, parser):
         """What a sentence asks of the open workshop, or None. Its words are known here, on the Mac, and go first
-        while it is open; every other sentence is hers as always."""
+        while it is open; every other sentence is hers as always. A call for help or a symptom is never the workshop's,
+        whatever else the sentence says."""
         status = self.gesture_status()
         if status.get("vertical") != Vertical.WORKSHOP.value or not text or _QUOTED.search(text):
             return None
         addressed, phrase = _request(text)
+        if urgent_report(phrase) is not None or _known_command(phrase) in _ANSWERS:
+            return None
         named = "ruby " if addressed or now < parser._awake_until else ""
-        return understood(named + phrase, **status["workshop"])
+        return steps(named + phrase, **status["workshop"])
 
     def _command_from_transcript(self, result, now, lesson, parser):
         """Route a completed transcript while the listener condition is held."""

@@ -37,10 +37,12 @@ from scipy.spatial.transform import Rotation, Slerp
 
 from gesture_control.assembly import IN_PLACE, Assembly, Pose, under
 from gesture_control.config import (
-    ENGINE_EASE_S, ENGINE_RPM_LIMITS, WORKSHOP_APART_CM, WORKSHOP_APART_S, WORKSHOP_BOTH_S, WORKSHOP_BOUNDS_CM,
-    WORKSHOP_CLEAR_CM, WORKSHOP_DECIDE_CM, WORKSHOP_FINE, WORKSHOP_KEEP_DEG_S, WORKSHOP_LET_GO_S, WORKSHOP_LOCK_DEG,
-    WORKSHOP_MAX_SPIN_DEG_S, WORKSHOP_MIN_SPAN_CM, WORKSHOP_NEAR_CM, WORKSHOP_PARTS_APART, WORKSHOP_REACH,
-    WORKSHOP_RESET_S, WORKSHOP_REST_CM, WORKSHOP_ROUND, WORKSHOP_SCALE, WORKSHOP_SEAT_CM, WORKSHOP_SETTLE_S,
+    ENGINE_EASE_S, ENGINE_RPM_LIMITS, WORKSHOP_APART_CM, WORKSHOP_APART_S, WORKSHOP_APART_SHRINK, WORKSHOP_BOTH_S,
+    WORKSHOP_BOUNDS_CM, WORKSHOP_CLEAR_CM, WORKSHOP_DECIDE_CM, WORKSHOP_FINE, WORKSHOP_KEEP_DEG_S, WORKSHOP_LET_GO_S,
+    WORKSHOP_LOCK_DEG,
+    WORKSHOP_MAX_SPIN_DEG_S, WORKSHOP_MIN_SPAN_CM, WORKSHOP_NEAR_CM, WORKSHOP_ONE_BY_ONE_S, WORKSHOP_PARTS_APART,
+    WORKSHOP_REACH, WORKSHOP_RESET_S, WORKSHOP_REST_CM, WORKSHOP_ROUND, WORKSHOP_SCALE, WORKSHOP_SEAT_CM,
+    WORKSHOP_SETTLE_S,
     WORKSHOP_SPIN_S, WORKSHOP_STEP_DEG, WORKSHOP_STEP_PAST, WORKSHOP_TAP_CM, WORKSHOP_TAP_PAIR_S, WORKSHOP_TAP_S,
     WORKSHOP_THROW_DEG_S, WORKSHOP_TOGETHER, WORKSHOP_TOUCH_CM, WORKSHOP_TURN_DEG, WORKSHOP_TURN_DEG_S,
     WORKSHOP_ZOOM_CM,
@@ -79,6 +81,8 @@ class _Beside:
 
 
 HOME = Pose(np.zeros(3), Rotation.from_euler("xy", (18, -32), degrees=True), 1.0)
+_FACING = {"front": Rotation.from_euler("x", 10, degrees=True), "top": Rotation.from_euler("x", 75, degrees=True),
+           "bottom": Rotation.from_euler("x", -75, degrees=True)}  # a little short of square, to look solid
 
 
 def in_scene(position):
@@ -247,6 +251,51 @@ class Workshop:
         self._turning, self._spin = None, np.zeros(3)
         self.run(0)
 
+    def face(self, now, side):
+        """Turns the model so that its front, top or bottom is towards him."""
+        self._remember()
+        self._turning, self._spin = None, np.zeros(3)
+        self._glides[None] = now, WORKSHOP_RESET_S, self.pose, Pose(self.pose.position, _FACING[side], self.pose.scale)
+
+    def resize(self, now, times):
+        """Makes the model so many times as large, as far as it goes."""
+        self._remember()
+        scale = float(np.clip(self.pose.scale * times, *WORKSHOP_SCALE))
+        self._glides[None] = now, WORKSHOP_SETTLE_S, self.pose, Pose(self.pose.position, self.pose.turn, scale)
+
+    def take_off(self, now, names):
+        """Parts come off by themselves, one after another, each to where it lies beside the others when the model
+        is pulled apart. In real order what is in the way goes first. The parts that went, in order."""
+        steps = []
+        for name in names:
+            steps += [part for part in (self.assembly.way_to(name) if self.ordered else [name])
+                      if part not in steps and part not in self.assembly.moved]
+        self._remember()
+        for i, name in enumerate(steps):
+            place = self.assembly.place(name)
+            out = np.multiply(self.assembly.parts[name].out, 1 - WORKSHOP_APART_SHRINK)
+            away = Pose(place.turn.inv().apply(out), IN_PLACE.turn, 1.0)
+            self._glides[name] = now + i * WORKSHOP_ONE_BY_ONE_S, WORKSHOP_RESET_S, IN_PLACE, away
+        return steps
+
+    def put_back(self, now, names):
+        """Parts go back by themselves. In real order what must be in before them goes first. Those that went."""
+        steps = []
+
+        def visit(name):
+            for other in self.assembly.missing(name) if self.ordered else []:
+                if other not in steps:
+                    visit(other)
+            if name in self.assembly.moved and name not in steps:
+                steps.append(name)
+        for name in names:
+            visit(name)
+        self._remember()
+        for i, name in enumerate(steps):
+            since = now + i * WORKSHOP_ONE_BY_ONE_S
+            self._glides[name] = since, WORKSHOP_RESET_S, self.assembly.moved[name], IN_PLACE
+        return steps
+
     def zoom(self, now, name):
         """Brings a part to the middle, large. The others stay where they belong about it."""
         part = self.assembly.pose(name)
@@ -313,7 +362,7 @@ class Workshop:
             self._glides[name] = (now, seconds, self.assembly.moved.get(name, IN_PLACE), moved.get(name, IN_PLACE))
 
     def fly(self, flights):
-        """Sends parts somewhere by themselves: {name: (from when, for how long, from, to)}, as seen from their places."""
+        """Sends parts somewhere by themselves: {name: (from when, for how long, from, to)}, seen from their places."""
         self._glides.update(flights)
         self._undo.clear()  # nothing before this is to come back
 

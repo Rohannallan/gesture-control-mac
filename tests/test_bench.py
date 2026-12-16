@@ -343,7 +343,7 @@ class HisOwnModels(unittest.TestCase):
         (self.folder / "broken.stl").write_bytes(b"?")
         bench = Bench(self.folder)
         self.assertEqual(list(bench.models()), ["engine", "jet engine", "drone", "my arm v2", "broken"])
-        self.assertEqual(understood("Ruby, open my arm v2", (), bench.models()), None)  # "my" is part of its name
+        self.assertEqual(understood("Ruby, open my arm v2", (), bench.models()), ("open", "my arm v2"))
         self.assertEqual(understood("Ruby, open the my arm v2", (), bench.models()), ("open", "my arm v2"))
         self.assertEqual(bench.do("open", 0.0, {}, "my arm v2"), "The my arm v2: 2 parts")
         self.assertEqual(bench.do("run", 0.0, {}), "Nothing in this one runs")
@@ -396,11 +396,11 @@ class RubysEnd(unittest.TestCase):
         self.assertEqual(status["workshop"], {"parts": ["fan"], "models": ["jet engine"]})
 
     def test_what_she_passes_on_is_done_and_answered(self):
-        self.send(CommandRequest(Command.WORKSHOP_DO, 7, argument=json.dumps(["what", "fan"])),
-                  CommandRequest(Command.WORKSHOP_DO, 8, argument=json.dumps(["undo", None])))
-        self.assertEqual(self.voice.next(), ("what", "fan"))
+        self.send(CommandRequest(Command.WORKSHOP_DO, 7, argument=json.dumps([["what", "fan"]])),
+                  CommandRequest(Command.WORKSHOP_DO, 8, argument=json.dumps([["undo", None]])))
+        self.assertEqual(self.voice.next(), (("what", "fan"),))
         self.voice.answered("Fan: it pushes air.", True)
-        self.assertEqual(self.voice.next(), ("undo", None))
+        self.assertEqual(self.voice.next(), (("undo", None),))
         self.voice.answered("Undo", False)
         self.assertIsNone(self.voice.next())
         self.assertEqual([(reply["id"], reply["say"]) for reply in self.replies()], [(7, "Fan: it pushes air."), (8, "")])

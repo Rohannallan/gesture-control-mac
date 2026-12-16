@@ -30,8 +30,9 @@ from gesture_control.config import (
     DEPTH_BLEND_S, DRAG_GRACE_S, GESTURE_FRAMES, HAND_GONE_S, HAND_SETTLE_S, KREO_FOCAL, LID_HINGE_CM, LID_TILT_DEG,
     MAC_FOCAL, PINCH_ENTER, PINCH_OPEN, RIG_CHECK_FRAMES, RIG_DISAGREE_CM, RIG_FACING_DEG, RIG_FIT, RIG_JUMP_CM,
     RIG_MATCHED, RIG_MISS, RIG_PALM_CM, RIG_PALM_VARIES, RIG_REACH_CM, RIG_SETUP_RANGE_CM, RIG_TURN_JUMP_DEG,
-    WORKSHOP_ARM, WORKSHOP_BETA, WORKSHOP_MIN_CUTOFF, WORKSHOP_OPEN_FRAMES, WORKSHOP_SLACK, WORKSHOP_SLACK_S,
-    WORKSHOP_TURN_BETA, WORKSHOP_TURN_MAX_DEG_S, WORKSHOP_TURN_MIN_CUTOFF, WORKSHOP_TURN_SLACK_DEG,
+    WORKSHOP_ARM, WORKSHOP_BETA, WORKSHOP_CUTOFF, WORKSHOP_FAR_BETA, WORKSHOP_FAR_CUTOFF, WORKSHOP_FIST,
+    WORKSHOP_FIST_FRAMES, WORKSHOP_FIST_S, WORKSHOP_OPEN_FRAMES, WORKSHOP_REST_CM, WORKSHOP_SLACK, WORKSHOP_SLACK_S,
+    WORKSHOP_SPREAD, WORKSHOP_TURN_BETA, WORKSHOP_TURN_MAX_DEG_S, WORKSHOP_TURN_MIN_CUTOFF, WORKSHOP_TURN_SLACK_DEG,
 )
 from gesture_control.tracking import OneEuro
 
@@ -168,6 +169,36 @@ class Grip:
             changed = self._run >= GESTURE_FRAMES
         if changed:
             self.closed, self._run, self._firm_t = not self.closed, 0, now
+        return self.closed
+
+
+class Fist:
+    """Whether the whole hand has closed, as about a handle: from open to every finger in."""
+
+    def __init__(self):
+        self.closed = False
+        self._run, self._open_t, self._seen_t = 0, -math.inf, -math.inf
+
+    def update(self, world_landmarks, now):
+        """`world_landmarks` is None while the hand, or its 3D, is out of sight."""
+        if world_landmarks is None:
+            self._run = 0
+            self.closed = self.closed and now - self._seen_t <= DRAG_GRACE_S
+            return self.closed
+        self._seen_t = now
+        hand = np.array([(p.x, p.y, p.z) for p in world_landmarks])
+        away = np.linalg.norm(hand - hand[0], axis=1)
+        fingers = away[[8, 12, 16, 20]] / np.maximum(away[[6, 10, 14, 18]], 1e-6)  # tips, over the middle joints
+        spread = fingers[1:].mean() > WORKSHOP_SPREAD
+        if spread:
+            self._open_t = now
+        if self.closed:
+            self._run = self._run + 1 if spread else 0
+        else:
+            begun = self._run or now - self._open_t <= WORKSHOP_FIST_S
+            self._run = self._run + 1 if fingers.max() < WORKSHOP_FIST and begun else 0
+        if self._run >= WORKSHOP_FIST_FRAMES:
+            self.closed, self._run = not self.closed, 0
         return self.closed
 
 
@@ -328,10 +359,23 @@ class HandPoint:
         return self.kreo is not None
 
 
+class _SmoothPoint:
+    """A point in cm from the camera, smoothed apart across its line of sight and along it: the pictures show the one
+    well and the other badly, and one filter for both would hold the hand back for the sake of its distance."""
+
+    def __init__(self):
+        self._across, self._far = (OneEuro(WORKSHOP_CUTOFF, WORKSHOP_BETA),
+                                   OneEuro(WORKSHOP_FAR_CUTOFF, WORKSHOP_FAR_BETA))
+
+    def __call__(self, at, t):
+        far = float(self._far(at[2:], t)[0])
+        across = self._across(at[:2] / at[2] * WORKSHOP_REST_CM[2], t) / WORKSHOP_REST_CM[2]  # in cm, for the filter
+        return np.array((*across * far, far))
+
+
 class _Track:
     def __init__(self):
-        self.smooth = OneEuro(WORKSHOP_MIN_CUTOFF, WORKSHOP_BETA)
-        self.smooth_arm = OneEuro(WORKSHOP_MIN_CUTOFF, WORKSHOP_BETA)
+        self.smooth, self.smooth_arm = _SmoothPoint(), _SmoothPoint()
         self.seen_t = -math.inf
         self.paired = None
         self.z = self.own = None  # the last distance given out, and the Mac's own at that moment

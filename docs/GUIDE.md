@@ -265,7 +265,7 @@ medical layer is watching, she does not: stop that yourself.
 
 A four-cylinder engine on the screen, turned and moved by hand. Started by yourself, close the cursor program first.
 The Kreo supplies the hands' distance from the screen. Without it, distance is a rough reading
-from the Mac's camera. Pinch on the model to hold it. A second pinch resizes it. Pinch beside
+from the Mac's camera. Pinch on the model to hold it, or close your whole hand on it. A second pinch resizes it. Pinch beside
 it and move to turn it. Two quick pinches, or `r`, returns it to the start. `u` undoes the last thing. `q` quits.
 
 The screen is a window: lean left and you see the model's left side, lean in and it grows. Where your head is at the
@@ -283,7 +283,15 @@ For precision: `f` makes every move a quarter as large; `x` keeps the model in p
 at a time; pressing either again goes back to normal. `s` turns it square to you. `i` shows only the part your hand is
 on, and again shows all. `z` zooms into it with the rest faint, and again goes back.
 
-With `--voice` you can say these: “isolate this”, “isolate the flywheel”, “show me piston two”, “show everything”, “pull
+**Say it your way.** Start with "Ruby" and use your own words: "Ruby, take the head cover off and show me the pistons", "Ruby,
+where's the crankshaft?", "Ruby, I want to see inside", "Ruby, make it a bit bigger", "Ruby, show me the back", "Ruby, put it
+back on". "It" is the part in your hand, under it, or the one you last named. Two to four things fit in one sentence. In real order she
+takes off whatever is in the way first. "Ruby, what can I say?" gives examples. About three in four new sentences are
+understood; most of the rest do nothing, and "undo that" takes back a wrong one. Without "Ruby", only plain requests count.
+
+`j`, or "sound off", silences the clicks and the engine.
+
+With `--voice` you can also say these: “isolate this”, “isolate the flywheel”, “show me piston two”, “show everything”, “pull
 it apart”, “put it back together”, “lock the axis”, “fine mode”,
 “give me an exploded view”, “zoom into the flywheel”, “zoom out”, “rotate it 90 degrees to the left”, “keep rotating”, “normal mode”, “straighten it”, “undo that”, “start
 over”, “run the engine”, “stop the engine”, “hide the engine block”, “hide everything else”. “Ruby, faster” and “Ruby, slow

@@ -15,7 +15,7 @@ from gesture_control.config import WORKSHOP_ECHO_S
 from gesture_control.kokoro_voice import DEFAULT_VOICE, KokoroSpeaker
 from gesture_control.ruby import open_speech_input, resample_pcm
 from gesture_control.whisper_ear import RATE, open_whisper_ear
-from gesture_control.workshop_words import understood
+from gesture_control.workshop_words import steps
 
 
 class Voice:
@@ -53,7 +53,7 @@ class Voice:
             if self._speaking.is_set():
                 continue
             if self._ear.AcceptWaveform(resample_pcm(bytes(data), self._rate, RATE)):
-                said = understood(json.loads(self._ear.Result())["text"], *self._known)
+                said = steps(json.loads(self._ear.Result())["text"], *self._known)
                 if said is not None:
                     self._heard.append(said)
 
@@ -80,7 +80,7 @@ class Voice:
         self._to_say.put(text)
 
     def tell(self, parts, models, hands, live):
-        """The names it is to know now, as `understood` has them."""
+        """The names it is to know now, as `steps` has them."""
         self._known = parts, models
 
     def answered(self, text, aloud):
@@ -89,7 +89,7 @@ class Voice:
             self.say(text)
 
     def next(self):
-        """The next (command, what or None), or None."""
+        """The next thing said: its ((command, what or None), ...), or None."""
         return self._heard.popleft() if self._heard else None
 
     def close(self):

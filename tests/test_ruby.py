@@ -253,13 +253,18 @@ class RubyLearning(unittest.TestCase):
                     ("run the engine", ["run", None]), ("what am I holding", ["what", None]))):
                 heard = self.route(listener, text, 10 * second)
                 self.assertIs(heard.command, Command.WORKSHOP_DO, text)
-                self.assertEqual(json.loads(heard.argument), means)
+                self.assertEqual(json.loads(heard.argument), [means])
             for second, (text, command) in enumerate((
                     ("Ruby, close the workshop", Command.WORKSHOP_OFF), ("I need help", Command.HELP),
                     ("Ruby, bye bye", Command.SLEEP)), start=20):
                 heard = self.route(listener, text, 10 * second)
                 self.assertIs(heard.command if isinstance(heard, CommandRequest) else heard, command)
             self.assertIsNone(self.route(listener, "stop", 400))  # one word, not said to her
+            # The workshop hears first while it is open, and must leave these alone, whatever parts they name.
+            for second, text in enumerate(("Ruby, I can't breathe. I can see your head.", "my chest hurts, take it off",
+                                           "Ruby, I have chest pain, stop the engine"), start=50):
+                heard = self.route(listener, text, 10 * second)
+                self.assertIs(heard.command, Command.URGENT, text)
         self.assertIsNone(self.route(listener, "cut it open", 500))  # no workshop is open
 
     def test_a_check_in_is_answered_in_ordinary_words(self):  # docs/medical/REAL_WORLD.md

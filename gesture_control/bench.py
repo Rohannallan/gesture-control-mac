@@ -7,7 +7,7 @@ import json
 import time
 
 from gesture_control.challenge import Build
-from gesture_control.config import ENGINE_RPM, ENGINE_RPM_STEP
+from gesture_control.config import ENGINE_RPM, ENGINE_RPM_STEP, WORKSHOP_POINTED_S, WORKSHOP_SAID_SIZE
 from gesture_control.cutaway import Cut
 from gesture_control.engine_model import engine
 from gesture_control.machines import drone, jet_engine
@@ -15,8 +15,10 @@ from gesture_control.manipulate import Workshop
 from gesture_control.model_file import KINDS, load
 
 _BUILT = {"engine": engine, "jet engine": jet_engine, "drone": drone}
-_PART_WORDS = ("what", "hide", "zoom", "isolate")
-_ENDS_A_BUILD = ("reset", "pull", "apart", "together", "any order")
+_PART_WORDS = ("what", "hide", "zoom", "isolate", "off", "on", "find")
+_ENDS_A_BUILD = ("reset", "pull", "apart", "together", "any order", "off", "on")
+_SAY = ("You can say: take the flywheel off, put it back, show me the back, make it bigger, cut it open, run it, "
+        "what does this do, or undo")
 
 
 class Bench:
@@ -26,7 +28,9 @@ class Bench:
         self.workshop = Workshop(self.parts)
         self.cut = self.build = None
         self.hint = None  # the part to put in or take off next, when he asked
+        self.sound = True
         self._stuck = None
+        self._spoken_of = None, float("-inf")  # the part last named, and when: what "it" is when no hand is on one
 
     def models(self):
         """{name: how to get its parts} of every model there is."""
@@ -41,8 +45,31 @@ class Bench:
     def do(self, command, now, hands, what=None):
         """Does it. What to say about it, or None."""
         shop = self.workshop
-        if command in _PART_WORDS and what is not None and what not in shop.assembly.parts:
-            return f"There is no {what} in this one"
+        if command in _PART_WORDS:
+            for part in _several(what):
+                if part not in shop.assembly.parts:
+                    return f"There is no {part} in this one"
+            if what is None and command != "isolate" and shop.under_hand(hands) is None:
+                part, when = self._spoken_of
+                what = part if now - when <= WORKSHOP_POINTED_S and part in shop.assembly.parts else None
+                if what is None and command == "zoom":
+                    command, what = "size", WORKSHOP_SAID_SIZE
+            elif what is not None:
+                self._spoken_of = _several(what)[-1], now
+        if command in ("sound off", "sound on"):
+            self.sound = command == "sound on"
+            return "Sound on" if self.sound else "Sound off"
+        if command == "commands":
+            return _SAY
+        if command == "together" and self.cut is not None and not shop.assembly.apart and not shop.assembly.moved:
+            command = "close cut"  # "close it" is the cut when nothing else is open
+        if command == "find":
+            if what is None:
+                return "Put a hand on a part first"
+            self.hint = _several(what)[0]
+            return f"The {self.hint} is lit"
+        if command == "open" and what == self.name:
+            command = "apart"  # "open the engine", when it is here
         if command in ("open", "next model"):
             names = list(self.models())
             return self.open(what or names[(names.index(self.name) + 1) % len(names)] if self.name in names
@@ -145,10 +172,18 @@ class Bench:
         return f"Built in {build.seconds:.0f} seconds, {wrong}{best}"
 
 
+def _several(what):
+    return [] if what is None else [what] if isinstance(what, str) else list(what)
+
+
+def _listed(parts):
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
 def act(workshop, command, now, hands, what=None):
     """Does what a key or a word asks for. What to say about it, or None. `what`: the part, or for a turn its
     (axis, degrees, words)."""
-    if command in ("turn", "keep turning", "zoom", "zoom out") and workshop.mode != "idle":
+    if command in ("turn", "keep turning", "zoom", "zoom out", "view", "size") and workshop.mode != "idle":
         return "Let go of it first"
     if command == "reset":
         workshop.reset(now)
@@ -187,25 +222,40 @@ def act(workshop, command, now, hands, what=None):
         part = what or workshop.under_hand(hands)
         return "Put a hand on a part first" if part is None else (
             f"{part.capitalize()}: {workshop.assembly.parts[part].about}")
-    elif command == "hide":
-        part = what or workshop.under_hand(hands)
-        if part is None:
+    elif command in ("hide", "off", "on"):
+        parts = _several(what or workshop.under_hand(hands))
+        if not parts:
             return "Put a hand on a part first"
-        if part in workshop.held_parts():
+        if set(parts) & set(workshop.held_parts()):
             return "Let go of it first"
-        workshop.hidden = workshop.hidden | {part}
-        return f"Hidden: {part}"
+        if command == "hide":
+            workshop.hidden = workshop.hidden | set(parts)
+            return f"Hidden: {_listed(parts)}"
+        went = (workshop.take_off if command == "off" else workshop.put_back)(now, parts)
+        if not went:
+            return "It is off already" if command == "off" else "It is in its place"
+        return f"{'Off' if command == 'off' else 'Back on'}: {_listed(went)}"
+    elif command == "view":
+        workshop.face(now, what)
+        return f"The {what}"
+    elif command == "size":
+        workshop.resize(now, what)
+        return "Larger" if what > 1 else "Smaller"
     elif command in ("turn", "keep turning"):
         axis, degrees, words = what
         workshop.turn_by(axis, degrees)
         return f"Turning {words}" + (": say stop" if degrees is None else f", {degrees:.0f} degrees")
     elif command == "zoom":
-        part = what or workshop.under_hand(hands)
+        part = next(iter(_several(what)), None) or workshop.under_hand(hands)
         if part is None:
             return "Put a hand on a part first"
         workshop.zoom(now, part)
         return part.capitalize()
     elif command == "isolate":
+        if len(_several(what)) > 1:
+            workshop.show_all(now)
+            workshop.hidden = workshop.assembly.parts.keys() - set(what) - set(workshop.held_parts())
+            return f"Only the {_listed(_several(what))}"
         part = what or workshop.under_hand(hands)
         if workshop.held_parts():  # it stays in the hand
             workshop.hidden = workshop.assembly.parts.keys() - {part, *workshop.held_parts()}
