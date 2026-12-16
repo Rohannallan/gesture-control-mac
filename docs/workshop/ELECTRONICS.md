@@ -1,0 +1,63 @@
+# Electronics and robotics on the workshop bench
+
+Owner, 17 December 2026. Not started. This is the aim, what was found and tried, and the order proposed.
+
+## The aim
+
+He builds real things with his hands and learns from what happens: parts at their real size, every pin and wire with a meaning,
+a wrong connection with its real consequence, Ruby beside him to explain it and to suggest another way. From the first LED to
+motors, sensors, a chip's inside and a robot; later the same for mechanical engineering. What he designs here for gesture
+control and the medical layer he then builds for real. Soldering is learnt by soldering, and is not part of this.
+
+The loop: **say what you expect, connect it, switch it on, see what happens, find out why, try another way.**
+
+## Who decides what is true
+
+A circuit simulator and the maker's data sheet work out what happens. Ruby's conversation model explains it, asks questions and
+proposes alternatives; it never makes up a voltage, a pin or a result. An alternative she proposes is built and simulated
+before she says that it works. Where the simulation does not know, such as how long a part survives, she says so.
+
+## What exists already (looked up and tried on 17 December 2026)
+
+| For | Package | Licence | Tried here |
+|---|---|---|---|
+| 3D parts: resistors, LEDs, capacitors, chips, connectors, Raspberry Pi Pico | KiCad `kicad-packages3D` | CC-BY-SA 4.0 with an exception for designs made with it; the collection itself stays under that licence | Pico: 13 pieces, opens |
+| 3D parts: boards, sensors, servos, motors, breadboard | `Adafruit_CAD_Parts` | MIT | controller 65 pieces, motion sensor 41, servo 7, all open |
+| STEP files to GLB | `cascadio` | MIT | 0.3 s a board or less |
+| Circuits | `ngspice`, as a library | mixed, mostly modified BSD; read `COPYING` first | 300 changed circuits, 0.29 ms each, the slowest 0.41 |
+| Code on a chip | Wokwi `avr8js` (Arduino Uno), `rp2040js` (Pico) | MIT | not tried; both are JavaScript |
+| Robots: joints, motors, loads | `mujoco` | Apache-2.0 | a two-motor arm, 4 s of motion in 0.007 s |
+| A real arm to copy | `SO-ARM100` | Apache-2.0 | not tried |
+
+Not to be used in the code: PySpice and InSpice (GPL-3.0); ngspice is called directly.
+
+Three small circuits, ideal parts with typical values chosen by hand, so the size of the numbers counts and not the decimals:
+
+- LED with 220 ohm on 5 V: 15 mA. Without the resistor: about 1 A, some fifty times what a small LED is made for. Backwards: nothing.
+- 5 V from a pin with 25 ohm inside into an input of a 3.3 V chip: about 32 mA through the chip's protection, the pin at 4.2 V.
+  Through 10 kilohm: 0.1 mA. It may kill the pin at once, later, or not; the data sheet's limit is what to hold it against.
+- A 5 V supply with its ends joined: about 16 A, held back only by what is inside it.
+
+The converted boards were drawn by the workshop as it is, in 5 to 8 ms a picture.
+
+## What no package gives
+
+- Which place on a 3D part is which pin, what it may carry and what it does. KiCad's symbols and footprints have the names and
+  positions for most parts; limits come from the data sheets, entered part by part, with the source kept.
+- Consequences to see and hear: an LED's light by its current, heat, smoke, a pin that is dead until the part is changed.
+- The hands. Pins are 2.54 mm apart; a still hand is drawn to about 1.3 mm and a slow one to 3.6. So: zoom to the place, the
+  wire's end jumps to the nearest free pin, the pin says its name before he lets go, and a wire can be asked for by voice.
+
+## The order proposed
+
+1. **The first bench.** Battery, breadboard, resistor, LED, button, wires. Switch it on; a missing resistor, a wrong way round and
+   a short have their consequences. "What if" and "give me another way", with Ruby. Done when he can wire it in the air without
+   fighting the hands, and say why the resistor is there.
+2. **The wrist sensor.** Controller and motion sensor, four wires, 3.3 against 5 V, then the program. Bought and built for real, and
+   the real one compared with this one.
+3. **Things that move.** A transistor switching a motor, a servo, what a motor asks of a battery.
+4. **A robot.** Joints, loads and motors that are too weak, in MuJoCo; then an arm.
+5. **Inside a chip.** A transistor, gates made of them, an adder, a small processor: seen and wired, level by level. This teaches
+   how a chip works. Making one that could be manufactured is another trade.
+
+Each step is used by him before the next is begun.
