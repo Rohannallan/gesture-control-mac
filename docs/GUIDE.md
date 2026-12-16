@@ -261,7 +261,61 @@ The lab modes `transform`, `adjust`, `frame`, `aim` and `coordination` stay insi
 A four-cylinder engine on the screen, turned and moved by hand. Close the cursor program first.
 The Kreo supplies the hands' distance from the screen. Without it, distance is a rough reading
 from the Mac's camera. Pinch on the model to hold it. A second pinch resizes it. Pinch beside
-it and move to turn it. Two quick pinches, or `r`, returns it to the start. `q` quits.
+it and move to turn it. Two quick pinches, or `r`, returns it to the start. `u` undoes the last thing. `q` quits.
+
+The screen is a window: lean left and you see the model's left side, lean in and it grows. Where your head is at the
+start is the middle; `h` switches this off, and on again from where you are then. Where parts lie behind one another,
+the hand takes the one it has reached to. `d` switches between the two ways of measuring depth: where the cameras'
+lines of sight cross, and their two layers made into one ("new depth", top left). Each key says what it did. The head
+is followed by the Mac's camera alone. “This hand: Mac's camera only” means the Kreo does not see that hand, or
+not well enough. You may tilt the Mac's lid: it is worked out again from a few seconds of your hand.
+
+An open hand swept fast across in front of you turns the model a quarter that way: the hand on your right sweeps left, and
+the one on your left sweeps right. A fast sweep down, from high in the picture, puts a pulled-apart model together. Keep
+the other hand out of the picture, and hold nothing.
+
+For precision: `f` makes every move a quarter as large; `x` keeps the model in place and turns it about one axis, 15 degrees
+at a time; pressing either again goes back to normal. `s` turns it square to you. `i` shows only the part your hand is
+on, and again shows all. `z` zooms into it with the rest faint, and again goes back.
+
+With `--voice` you can say these: “isolate this”, “isolate the flywheel”, “show me piston two”, “show everything”, “pull
+it apart”, “put it back together”, “lock the axis”, “fine mode”,
+“give me an exploded view”, “zoom into the flywheel”, “zoom out”, “rotate it 90 degrees to the left”, “keep rotating”, “normal mode”, “straighten it”, “undo that”, “start
+over”, “run the engine”, “stop the engine”, “hide the engine block”, “hide everything else”. “Ruby, faster” and “Ruby, slow
+down” change how fast it runs. “Ruby, what is this?” and “Ruby, what does the flywheel do?” are answered aloud, from what the
+program knows of each part; no language model is asked. A single word needs “Ruby” before it: “Ruby, undo”. It is heard on this Mac, and nothing is kept or sent.
+
+```sh
+.venv/bin/python -m gesture_control.workshop --practice      # 12 rounds onto a ghost engine, measured
+.venv/bin/python -m gesture_control.workshop --grab grab1    # 3 1/2 guided minutes, to teach it a natural grab
+.venv/bin/python -m gesture_control.workshop --teach swipe   # a gesture of your own, 15 times; any short name
+.venv/bin/python -m gesture_control.workshop --ordinary      # what hands do when nothing is meant
+```
+
+
+
+To pull the engine apart, put thumb and middle finger together with the index finger up, then raise that hand, or
+do it with both hands and move them away from each other (or press `e`). The other way puts it together. Apart, a
+pinch on a part holds that part alone; let go by its outline and it goes back in. Each hand can hold a part of its own:
+take one, wait half a second, then take another. Both hands closing together hold the whole model.
+
+Together, hold the engine with one hand, and half a second later take a part with the other. It comes off the way a real
+one would: a piston slides up its cylinder, the flywheel off along the crank, and once clear it is free in your hand.
+Let it go over its place and it goes back in. A second hand beside the engine still resizes it. The wheels (flywheel,
+pulley, cam gears) also turn the engine: take one with the second hand and move round it, or roll its near side up or
+down. Let go while moving and it runs on for a moment. `g` runs the engine, slowly, and again stops it; taking a
+part out stops it too. The piston that glows is the one firing.
+
+`w` says on the screen what the part in your hand, or under it, is for.
+
+If the Kreo or the Mac's lid is moved, the workshop notices and finds the Kreo again from your hands moving nearer
+and further, five to ten seconds for a first place, while it goes on working. `c` sets it up afresh.
+
+To see the depth itself, layer by layer (blue: the Mac's own, orange: the Kreo's, white: both together, with its error):
+
+```sh
+.venv/bin/python -m gesture_control.depth_view
+```
 
 A printed board can calibrate the two cameras:
 

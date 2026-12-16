@@ -12,11 +12,13 @@ from scipy.spatial.transform import Rotation
 from gesture_control import hand_rig, workshop
 from gesture_control.config import (
     KREO_FOCAL, MAC_FOCAL, RIG_CHECK_FRAMES, RIG_SLIPPED_LOOKS, RIG_WATCH, WORKSHOP_ARM, WORKSHOP_BOUNDS_CM,
-    WORKSHOP_REACH, WORKSHOP_SCALE, WORKSHOP_TURN_SLACK_DEG,
+    WORKSHOP_APART_CM, WORKSHOP_APART_SHRINK, WORKSHOP_BOTH_S, WORKSHOP_REACH, WORKSHOP_SCALE, WORKSHOP_TURN_SLACK_DEG,
 )
-from gesture_control.engine_model import engine, feature_edges
+from gesture_control.engine_model import Part, engine, feature_edges
 from gesture_control.manipulate import HOME, Hand, Pose, Workshop
+from gesture_control.perception import HandDetection
 from gesture_control.signals import Landmark
+from gesture_control.workshop_voice import understood
 
 DT = 1 / 30
 
@@ -88,7 +90,7 @@ class PlacingTheKreo(unittest.TestCase):
     def test_a_hand_held_still_is_refused(self):
         rig, why = hand_rig.fit(take(kreo_at((50, 0, 33), (0, 0, 42)), [(0, 0, 42)] * 300, np.random.default_rng(3)))
         self.assertIsNone(rig)
-        self.assertIn("Push and pull", why)
+        self.assertIn("Reach closer", why)
 
     def test_two_cameras_that_do_not_agree_are_refused(self):
         noise, true = np.random.default_rng(2), kreo_at((50, 0, 33), (0, 0, 42))
@@ -126,7 +128,7 @@ class AMovedKreo(unittest.TestCase):
         samples = take(true, places, self.noise)
         samples[:spoilt] = [(mac, own, kreo + 0.2, turn) for mac, own, kreo, turn in samples[:spoilt]]
         for i, sample in enumerate(samples):
-            with mock.patch.object(workshop, "_sample", return_value=sample):
+            with mock.patch.object(workshop, "_samples", return_value=[sample]):
                 if follow.step(None, None, free):
                     changes.append((i + 1, follow.lost))
             if follow._finding is not None:
@@ -150,23 +152,69 @@ class AMovedKreo(unittest.TestCase):
         self.assertLess(found, 450)
         self.assertLess(self.off_by(follow.rig, true), 4)
 
+    def test_one_a_little_out_goes_on_being_used_until_it_is_found(self):
+        true = kreo_at((50, 0, 33), (0, 3, 42))  # nudged: it looks a little lower
+        follow = workshop.Follow(self.was)
+        changes = self.follow(follow, true, wave(900))
+        self.assertTrue(changes)
+        self.assertFalse(any(lost for _, lost in changes))
+        self.assertLess(self.off_by(follow.rig, true), 5)
+
     def test_a_few_misread_pictures_are_not_a_move(self):
         follow = workshop.Follow(self.was)
         self.assertEqual(self.follow(follow, self.was, wave(600), spoilt=RIG_WATCH // 2), [])
 
+    def test_one_put_back_while_the_lid_was_blamed_is_right_again(self):
+        follow = workshop.Follow(self.was)
+        self.follow(follow, kreo_at((40, -25, 25), (0, 0, 42)), wave(RIG_WATCH * (RIG_SLIPPED_LOOKS + 2) // 2))
+        self.assertTrue(follow.lid)  # for so short a time a tilted lid passes for it
+        self.follow(follow, self.was, wave(900))
+        self.assertFalse(follow.lost)
+        self.assertLess(self.off_by(follow.rig, self.was), 4)
+
     def test_one_that_was_put_back_is_used_again_as_it_was(self):
         follow = workshop.Follow(self.was)
-        self.follow(follow, kreo_at((40, -25, 25), (0, 0, 42)), wave(RIG_WATCH * (RIG_SLIPPED_LOOKS + 1) // 2))
+        with mock.patch.object(hand_rig.Rig, "with_the_lid_moved", lambda rig, samples: rig):  # no tilt explains it
+            self.follow(follow, kreo_at((40, -25, 25), (0, 0, 42)), wave(RIG_WATCH * (RIG_SLIPPED_LOOKS + 2) // 2))
         self.assertTrue(follow.lost)
         self.follow(follow, self.was, wave(RIG_WATCH * 2))
         self.assertFalse(follow.lost)
         self.assertIs(follow.rig, self.was)
 
+    def test_a_tilted_lid_is_found_in_seconds_from_a_hand_kept_at_one_distance(self):
+        follow, true = workshop.Follow(self.was), self.was.tilted(11)
+        still = [place * (1, 1, 0) + (0, 0, 42) for place in map(np.asarray, wave(300))]
+        changes = self.follow(follow, true, still)
+        self.assertFalse(follow.lost)
+        self.assertTrue(follow.lid)
+        self.assertLess(changes[-1][0], 4 * RIG_WATCH)
+        self.assertLess(self.off_by(follow.rig, true), 2)
+
     def test_a_new_place_waits_until_nothing_is_held(self):
         follow, true = workshop.Follow(self.was), kreo_at((40, -25, 25), (0, 0, 42))
         self.follow(follow, true, wave(700), free=False)
-        self.assertTrue(follow.lost)
+        self.assertIs(follow.rig, self.was)
         self.assertEqual(self.follow(follow, true, wave(1)), [(1, False)])
+
+
+class WhichHandIsWhich(unittest.TestCase):
+    def reading(self, *hands):
+        """Hands given as (label, how far down the palm is in the picture)."""
+        shape = [Landmark(0.02 * (i % 4), -0.02 * (i // 4), 0.01 * (i % 3)) for i in range(21)]
+        return 0.0, tuple(HandDetection(tuple(Landmark(0.5 + p.x, down + p.y, 0.0) for p in shape), tuple(shape), label,
+                                        0.9) for label, down in hands), 640, 480
+
+    def test_both_hands_count_each_with_its_own_whatever_the_order_or_the_height_in_the_kreos(self):
+        mac = self.reading(("Left", 0.4), ("Right", 0.6))
+        kreo = self.reading(("Right", 0.95), ("Left", 0.3))
+        found = workshop._samples(mac, kreo)
+        self.assertEqual(len(found), 2)
+        np.testing.assert_allclose(found[0][2], hand_rig.palm_points(kreo[1][1].image_landmarks, 640, 480))
+
+    def test_a_hand_the_other_camera_does_not_have_or_has_twice_is_left_out(self):
+        mac = self.reading(("Left", 0.4))
+        for kreo in (None, self.reading(("Right", 0.4)), self.reading(("Left", 0.4), ("Left", 0.6))):
+            self.assertEqual(workshop._samples(mac, kreo), [])
 
 
 class HandsInSpace(unittest.TestCase):
@@ -220,8 +268,8 @@ class HandsInSpace(unittest.TestCase):
         self.assertTrue(space.moved)
 
 
-def hand(x, y, z=0.0, turn=None, pinched=True, seen=True):
-    return Hand(np.array((x, y, z), float), Rotation.identity() if turn is None else turn, pinched, seen)
+def hand(x, y, z=0.0, turn=None, pinched=True, seen=True, pulling=False):
+    return Hand(np.array((x, y, z), float), Rotation.identity() if turn is None else turn, pinched, seen, pulling=pulling)
 
 
 def about(axis, degrees):
@@ -231,9 +279,14 @@ def about(axis, degrees):
 BESIDE = 29.0  # across, where no part of the engine is
 
 
+def box(name, middle, half, out=(0, 0, 0), shell=False):
+    corners = np.array([(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float)
+    return Part(name, corners * half + middle, np.zeros((0, 3), int), (1, 1, 1), shell, out)
+
+
 class TheModel(unittest.TestCase):
     def setUp(self):
-        self.shop, self.now = Workshop((13, 10.3, 7)), 0.0
+        self.shop, self.now = Workshop([box("it", (0, 0, 0), (13, 10.3, 7))]), 0.0
 
     def feed(self, *frames):
         for hands in frames:
@@ -255,7 +308,7 @@ class TheModel(unittest.TestCase):
 
     def grip(self, local):
         """Where a point of the model is in the scene."""
-        return (self.shop.matrix() @ np.append(local, 1.0))[:3]
+        return (self.shop.pose.matrix() @ np.append(local, 1.0))[:3]
 
     def test_an_open_hand_does_nothing(self):
         self.feed(*[{"a": hand(x, x, x, about("y", 9 * x), pinched=False)} for x in range(10)])
@@ -270,7 +323,7 @@ class TheModel(unittest.TestCase):
 
     def test_one_hand_moves_and_turns_it_together_about_where_it_was_taken(self):
         start = hand(5, 3, 0)  # as deep as the model: from elsewhere it turns about the place under the hand
-        local = np.linalg.inv(self.shop.matrix()) @ np.append(start.point, 1.0)
+        local = np.linalg.inv(self.shop.pose.matrix()) @ np.append(start.point, 1.0)
         for i in range(1, 11):
             self.feed({"a": hand(5 + i, 3 + i / 2, -i, about("xyz", (4 * i, -3 * i, 6 * i)))} if i > 1 else {"a": start})
         np.testing.assert_allclose(self.grip(local[:3]), (15, 8, -10), atol=1e-6)
@@ -280,7 +333,7 @@ class TheModel(unittest.TestCase):
 
     def test_turning_the_wrist_turns_it_in_place(self):
         wrist = np.array((4.0, -6, 0))
-        local = np.linalg.inv(self.shop.matrix()) @ (4, 0, 0, 1.0)
+        local = np.linalg.inv(self.shop.pose.matrix()) @ (4, 0, 0, 1.0)
         for degrees in (0, 0, 15, 30, 45):  # the palm swings about the wrist
             turn = about("z", degrees)
             self.feed({"a": Hand(wrist + turn.apply((0, 6, 0)), turn, True, arm=wrist)})
@@ -533,6 +586,592 @@ class PalmTurn(unittest.TestCase):
         smooth = hand_rig.SmoothTurn()
         out = [smooth(about("x", 1.5 * math.sin(i)), i * DT) for i in range(60)]
         self.assertLess(max((turn * out[0].inv()).magnitude() for turn in out), 1e-9)
+
+
+class ThumbAndMiddleFinger(unittest.TestCase):
+    def pulls(self, *readings, down=0.0):
+        """Whether it pulls after each (index, middle), a hand having been there a while."""
+        hands = workshop.Hands()
+        for i in range(30):
+            hands._pulling("hand_0", 1.0, 1.0, (0, down), i * DT)
+        return [hands._pulling("hand_0", index, middle, (0, down), (30 + i) * DT)
+                for i, (index, middle) in enumerate(readings)]
+
+    def test_it_pulls_with_the_index_finger_clear_and_goes_on_when_that_droops(self):
+        self.assertEqual(self.pulls(*[(0.5, 0.1)] * 3, (0.15, 0.1), (None, None)), [False, True, True, True, True])
+
+    def test_a_pinch_with_every_finger_does_not(self):
+        self.assertFalse(any(self.pulls(*[(0.15, 0.1)] * 9)))
+        self.assertFalse(any(self.pulls(*[(0.26, 0.21)] * 9)))
+
+    def test_nor_does_a_lowered_hand(self):
+        self.assertFalse(any(self.pulls(*[(0.5, 0.1)] * 9, down=0.4)))
+
+
+class ItsParts(unittest.TestCase):
+    """Two parts, left and right, that go further left and right, seen straight on."""
+
+    def setUp(self):
+        self.shop, self.now = Workshop([box("left", (-4, 0, 0), (3, 3, 3), (-8, 0, 0)),
+                                        box("right", (4, 0, 0), (3, 3, 3), (8, 0, 0)),
+                                        box("case", (0, 0, 0), (12, 6, 4), shell=True)]), 0.0
+        self.shop.pose = Pose(np.zeros(3), Rotation.identity(), 1.0)
+
+    feed, wait = TheModel.feed, TheModel.wait
+
+    def pulled(self, name, *heights):
+        self.feed(*[{name: hand(0, y, pinched=False, pulling=True)} for y in heights])
+
+    def apart(self):
+        self.shop.pull(self.now)
+        self.wait(1)
+        return {name: self.shop.assembly.pose(name).position for name in ("left", "right")}
+
+    def test_one_hand_going_up_pulls_it_apart_and_down_puts_it_together(self):
+        self.pulled("a", 0, WORKSHOP_APART_CM / 2)
+        self.assertAlmostEqual(self.shop.assembly.apart, 0.5)
+        self.feed({})
+        self.wait(1)
+        self.assertAlmostEqual(self.shop.assembly.apart, 0.5)
+        self.pulled("a", 3, 3 - WORKSHOP_APART_CM)
+        self.assertEqual(self.shop.assembly.apart, 0)
+
+    def test_two_hands_going_apart_pull_it_apart(self):
+        for span in (6, 6 + WORKSHOP_APART_CM):
+            self.feed({"a": hand(-span / 2, 0, pinched=False, pulling=True),
+                       "b": hand(span / 2, 0, pinched=False, pulling=True)})
+        self.assertAlmostEqual(self.shop.assembly.apart, 1.0)
+
+    def test_a_second_pulling_hand_or_one_lost_for_a_moment_makes_no_jump(self):
+        self.pulled("a", 0, 6)
+        self.feed({"a": hand(0, 6, pinched=False, pulling=True), "b": hand(30, 6, pinched=False, pulling=True)})
+        self.assertAlmostEqual(self.shop.assembly.apart, 0.5)
+        self.feed({"b": Hand(np.array((30.0, 6, 0)), None, False, False, None, True)})
+        self.pulled("b", 14)
+        self.assertAlmostEqual(self.shop.assembly.apart, 0.5)
+
+    def test_together_a_pinch_takes_the_whole_and_apart_the_part_it_is_on(self):
+        self.feed({"a": hand(-4, 0)})
+        self.assertEqual((self.shop.mode, self.shop.part), ("hold", None))
+        self.feed({})
+        left = self.apart()["left"]
+        self.feed({"a": hand(*left)}, {"a": hand(left[0], 5, 0, about("z", 40))})
+        self.assertEqual(self.shop.part, "left")
+        moved = self.shop.assembly.pose("left")
+        np.testing.assert_allclose(moved.position, (left[0], 5, 0), atol=1e-6)
+        np.testing.assert_allclose(moved.turn.as_rotvec(degrees=True), (0, 0, 40), atol=1e-6)
+        self.assertEqual(set(self.shop.assembly.moved), {"left"})
+        np.testing.assert_allclose(self.shop.pose.position, 0)
+
+    def test_a_solid_part_goes_before_the_case_round_it(self):
+        self.apart()
+        self.assertEqual(self.shop.part_at(np.array((6.6, 0, 0))), "right")
+        self.assertEqual(self.shop.part_at(np.zeros(3)), "case")
+        self.assertIsNone(self.shop.part_at(np.array((0, 12, 0))))
+
+    def take_out(self):
+        left = self.apart()["left"]
+        self.feed(*[{"a": hand(left[0], y)} for y in (0, 4, 8, *[9] * 8)], {})
+        self.wait(0.3)
+        return left
+
+    def test_let_go_away_from_its_place_it_stays_there_and_goes_along_with_the_whole(self):
+        left = self.take_out()
+        np.testing.assert_allclose(self.shop.assembly.pose("left").position, (left[0], 9, 0), atol=1e-6)
+        before = self.shop.matrices()["left"]
+        self.shop.pose = Pose(np.array((1.0, 2, 3)), Rotation.identity(), 1.0)
+        np.testing.assert_allclose(self.shop.matrices()["left"][:3, 3] - before[:3, 3], (1, 2, 3), atol=1e-9)
+
+    def test_let_go_by_its_place_it_goes_back_in(self):
+        left = self.take_out()
+        self.feed(*[{"a": hand(left[0], y)} for y in (9, 5, *[1] * 8)])
+        self.assertTrue(self.shop.fits("left"))
+        self.feed({})
+        self.wait(0.3)
+        self.assertEqual(self.shop.assembly.moved, {})
+
+    def test_putting_it_together_brings_every_part_home(self):
+        self.take_out()
+        self.pulled("b", 9, 9 - 2 * WORKSHOP_APART_CM)
+        self.feed({})
+        self.wait(1)
+        self.assertEqual((self.shop.assembly.moved, self.shop.assembly.apart), ({}, 0))
+
+    def test_both_hands_at_about_once_take_the_whole_and_a_later_second_joins_the_part(self):
+        left = self.apart()["left"]
+        a, b = hand(*left), hand(12, 0)
+        self.feed({"a": a}, {"a": a, "b": b})
+        self.assertIsNone(self.shop.part)
+        self.assertEqual(self.shop.assembly.moved, {})
+        self.feed({})
+        self.feed(*[{"a": a}] * (round(WORKSHOP_BOTH_S / DT) + 2), {"a": a, "b": hand(left[0], 14)},
+                  {"a": a, "b": hand(left[0], 24)})
+        self.assertEqual(self.shop.held_parts(), ["left"])
+        self.assertGreater(self.shop.assembly.pose("left").scale, 1 - WORKSHOP_APART_SHRINK + 0.1)
+        self.assertEqual(self.shop.pose.scale, 1.0)
+
+    def both_held(self):
+        """A hand on each part, one taken after the other: where those hands are."""
+        places = self.apart()
+        a, b = (hand(*places[name]) for name in ("left", "right"))
+        self.feed(*[{"a": a}] * (round(WORKSHOP_BOTH_S / DT) + 2), {"a": a, "b": b})
+        self.assertEqual(self.shop.held_parts(), ["left", "right"])
+        return a, b
+
+    def test_each_hand_moves_its_own_part_one_back_and_one_forward_at_once(self):
+        a, b = self.both_held()
+        before, whole = self.shop.matrices(), self.shop.pose
+        self.feed({"a": hand(*a.point - (0, 0, 6)), "b": hand(*b.point + (0, 0, 5))})
+        after = self.shop.matrices()
+        np.testing.assert_allclose(after["left"][:3, 3] - before["left"][:3, 3], (0, 0, -6), atol=1e-6)
+        np.testing.assert_allclose(after["right"][:3, 3] - before["right"][:3, 3], (0, 0, 5), atol=1e-6)
+        self.assertIs(self.shop.pose, whole)
+        self.assertEqual((self.shop.part_of("a"), self.shop.part_of("b")), ("left", "right"))
+
+    def test_either_hand_lets_go_first_and_the_other_goes_on_without_a_jump(self):
+        for first, other, part in (("a", "b", "right"), ("b", "a", "left")):
+            with self.subTest(first=first):
+                self.setUp()
+                held = dict(zip("ab", self.both_held()))
+                held = {name: hand(*one.point + (0, 9, 0)) for name, one in held.items()}
+                self.feed(held)
+                before = self.shop.matrices()[part]
+                self.feed({other: held[other]}, {other: held[other]})
+                np.testing.assert_allclose(self.shop.matrices()[part], before, atol=1e-6)
+                self.assertEqual(self.shop.held_parts(), [part])
+                self.feed({other: hand(*held[other].point + (0, 3, 0))})
+                np.testing.assert_allclose(self.shop.matrices()[part][:3, 3] - before[:3, 3], (0, 3, 0), atol=1e-6)
+                self.feed({})
+                self.assertEqual((self.shop.mode, self.shop.held_parts()), ("idle", []))
+
+    def test_one_hand_out_of_sight_stops_only_its_own_part(self):
+        a, b = self.both_held()
+        before = self.shop.matrices()
+        self.feed({"a": hand(*a.point + (0, 4, 0)), "b": hand(*b.point, seen=False)})
+        after = self.shop.matrices()
+        np.testing.assert_allclose(after["left"][:3, 3] - before["left"][:3, 3], (0, 4, 0), atol=1e-6)
+        np.testing.assert_allclose(after["right"], before["right"], atol=1e-9)
+        self.feed({"a": hand(*a.point + (0, 4, 0)), "b": hand(*b.point + (0, 5, 0))})  # back, somewhere else
+        np.testing.assert_allclose(self.shop.matrices()["right"], before["right"], atol=1e-9)
+
+    def test_what_was_done_is_undone_one_at_a_time(self):
+        left = self.take_out()
+        self.feed({"a": hand(left[0], 9)}, {"a": hand(left[0], 9)}, {})  # taken and not moved: nothing to undo
+        self.wait(0.3)
+        self.shop.undo(self.now)
+        self.wait(1)
+        self.assertEqual((self.shop.assembly.moved, self.shop.assembly.apart), ({}, 1.0))
+        self.shop.undo(self.now)
+        self.wait(1)
+        self.assertEqual(self.shop.assembly.apart, 0)
+        self.shop.undo(self.now)
+        self.wait(1)
+        self.assertEqual(self.shop.assembly.apart, 0)
+
+    def test_taking_a_part_never_makes_it_jump_whatever_the_whole_is_like(self):
+        self.shop.pose = Pose(np.array((2.0, 1, -5)), about("xyz", (20, -30, 10)), 0.5)
+        self.apart()
+        before = self.shop.matrices()["right"]
+        at = self.shop.pose.of(self.shop.assembly.pose("right")).position
+        taken = hand(*at, turn=about("y", 33))
+        self.feed({"a": taken}, {"a": taken})
+        self.assertEqual(self.shop.part, "right")
+        np.testing.assert_allclose(self.shop.matrices()["right"], before, atol=1e-9)
+
+
+class Precisely(unittest.TestCase):
+    def setUp(self):
+        self.shop, self.t = Workshop([box("engine", (0, 0, 0), (6, 6, 6)), box("bolt", (4, 0, 0), (1, 1, 1))]), 0.0
+        self.shop.pose = Pose(np.zeros(3), Rotation.identity(), 1.0)
+
+    def hold(self, *hands):
+        for one in hands:
+            self.t += DT
+            self.shop.hands(self.t, DT, {} if one is None else {"a": one})
+            self.shop.advance(self.t, DT)
+
+    def turned(self):
+        return self.shop.pose.turn.as_rotvec(degrees=True)
+
+    def test_fine_lets_a_quarter_of_the_move_and_turn_through(self):
+        self.shop.precise(fine=True)
+        self.hold(hand(0, 0), hand(8, 4, turn=about("y", 40)))
+        np.testing.assert_allclose(self.shop.pose.position, (2, 1, 0), atol=1e-6)
+        np.testing.assert_allclose(self.turned(), (0, 10, 0), atol=1e-6)
+
+    def test_exact_turns_in_place_about_one_axis_by_whole_steps(self):
+        self.shop.precise(exact=True)
+        self.hold(hand(0, 0), hand(5, 3, turn=about("y", 8)))
+        np.testing.assert_allclose(self.turned(), 0, atol=1e-9)
+        self.hold(hand(5, 3, turn=about("xy", (9, 47))))
+        np.testing.assert_allclose(self.turned(), (0, 45, 0), atol=1e-6)
+        np.testing.assert_allclose(self.shop.pose.position, 0, atol=1e-9)
+        self.assertEqual(self.shop.stepped, 45)
+        self.hold(hand(5, 3, turn=about("x", 80)))  # it keeps to the axis it has
+        self.assertAlmostEqual(self.turned()[0], 0)
+
+    def test_an_exact_step_does_not_flicker_at_its_edge(self):
+        self.shop.precise(exact=True)
+        self.hold(hand(0, 0), hand(0, 0, turn=about("y", 24)))
+        seen = set()
+        for degrees in (21, 24, 22, 23, 21.5) * 3:
+            self.hold(hand(0, 0, turn=about("y", degrees)))
+            seen.add(self.shop.stepped)
+        self.assertEqual(len(seen), 1)
+
+    def test_switching_while_held_does_not_make_it_jump(self):
+        self.hold(hand(0, 0), hand(6, 0, turn=about("y", 30)))
+        before = self.shop.pose
+        for way in ({"fine": True}, {"exact": True}, {}):
+            self.shop.precise(**way)
+            self.hold(hand(6, 0, turn=about("y", 30)))
+            np.testing.assert_allclose(self.shop.pose.position, before.position, atol=1e-6)
+            self.assertLess((self.shop.pose.turn * before.turn.inv()).magnitude(), 1e-6)
+
+    def test_straighten_goes_the_nearest_way_square_and_can_be_undone(self):
+        tilted = about("xyz", (12, 80, -7))
+        self.shop.pose = Pose(np.zeros(3), tilted, 1.0)
+        self.shop.straighten(self.t)
+        self.hold(*[None] * 40)
+        self.assertLess((self.shop.pose.turn * about("y", 90).inv()).magnitude(), 1e-6)
+        self.shop.undo(self.t)
+        self.hold(*[None] * 40)
+        self.assertLess((self.shop.pose.turn * tilted.inv()).magnitude(), 1e-6)
+
+    def test_one_part_alone_is_all_there_is_to_see_and_hold(self):
+        self.shop = Workshop([box("sump", (-4, 0, 0), (1, 1, 1)), box("bolt", (4, 0, 0), (1, 1, 1))])
+        self.shop.pose = Pose(np.zeros(3), Rotation.identity(), 1.0)
+        self.assertEqual(workshop.act(self.shop, "isolate", 0.0, {"a": hand(4, 0, pinched=False)}), "Only the bolt")
+        self.assertEqual(set(self.shop.matrices()), {"bolt"})
+        self.assertFalse(self.shop.touches(np.array((-4.0, 0, 0))))
+        self.hold(hand(4, 0), hand(4, 0, turn=about("z", 90)))  # it turns about itself, not about the engine
+        middle = self.shop.pose.of(self.shop.assembly.pose("bolt")).position
+        np.testing.assert_allclose(middle, (4, 0, 0), atol=1e-6)
+        workshop.act(self.shop, "everything", 0.0, {})
+        self.assertEqual(len(self.shop.matrices()), 2)
+
+    def test_isolate_with_no_hand_on_anything_says_so(self):
+        self.assertIn("Put a hand", workshop.act(self.shop, "isolate", 0.0, {}))
+        self.assertIsNone(self.shop.alone)
+
+
+class AsItIsTold(unittest.TestCase):
+    def setUp(self):
+        self.shop, self.t = Workshop(workshop.PARTS), 0.0
+
+    def wait(self, seconds):
+        for _ in range(round(seconds / DT)):
+            self.t += DT
+            self.shop.advance(self.t, DT)
+
+    def say(self, words):
+        command, what = understood(words, set(self.shop.assembly.parts))
+        return workshop.act(self.shop, command, self.t, {}, what)
+
+    def test_it_turns_exactly_so_far_and_the_near_side_goes_the_way_that_was_said(self):
+        for words, way in (("right", (1, 0)), ("left", (-1, 0)), ("up", (0, 1)), ("down", (0, -1))):
+            before = self.shop.pose
+            self.say(f"Ruby, rotate it 30 degrees {words}")
+            self.wait(1)
+            turned = self.shop.pose.turn * before.turn.inv()
+            self.assertAlmostEqual(np.degrees(turned.magnitude()), 30, places=6)
+            np.testing.assert_allclose(turned.apply((0, 0, 1))[:2], np.array(way) * 0.5, atol=1e-9)
+            np.testing.assert_allclose(self.shop.pose.position, before.position, atol=1e-9)
+
+    def test_all_the_way_round_goes_all_the_way_round(self):
+        before, furthest = self.shop.pose.turn, 0.0
+        self.say("Turn it all the way around")
+        for _ in range(40):
+            self.wait(0.1)
+            furthest = max(furthest, (self.shop.pose.turn * before.inv()).magnitude())
+        self.assertGreater(np.degrees(furthest), 170)
+        self.assertLess((self.shop.pose.turn * before.inv()).magnitude(), 1e-6)
+
+    def test_it_keeps_turning_until_told_to_stop_or_taken(self):
+        self.say("Ruby, keep rotating")
+        self.wait(5)
+        self.assertFalse(self.shop.settled)
+        self.say("Ruby, stop")
+        still = self.shop.pose
+        self.wait(1)
+        self.assertIs(self.shop.pose, still)
+        self.say("Ruby, keep rotating")
+        self.shop.hands(self.t, DT, {"a": hand(0, 0)})
+        self.assertIsNone(self.shop._turning)
+        self.assertEqual(self.say("Ruby, rotate it left"), "Let go of it first")
+
+    def test_zooming_brings_the_part_to_the_middle_large_and_back_again(self):
+        home = self.shop.pose
+        for apart in ("Ruby, put it back together", "Ruby, give me an exploded view"):
+            self.say(apart)
+            self.wait(2)
+            for part in ("flywheel", "piston 2"):
+                self.say(f"Ruby, zoom into the {part}")
+                self.wait(2)
+                at = self.shop.pose.of(self.shop.assembly.pose(part))
+                np.testing.assert_allclose(at.position, 0, atol=1e-6)
+                self.assertGreater(self.shop.assembly.half(part).max() * at.scale, 5)
+                self.assertEqual(len(self.shop.matrices()), len(workshop.PARTS))
+                self.say("Rotate it 40 degrees to the left")  # about the part
+                self.wait(1)
+                np.testing.assert_allclose(self.shop.pose.of(self.shop.assembly.pose(part)).position, 0, atol=1e-6)
+            self.say("Ruby, zoom out")
+            self.wait(2)
+            np.testing.assert_allclose(self.shop.pose.position, home.position, atol=1e-6)
+            self.assertAlmostEqual(self.shop.pose.scale, home.scale)
+            self.assertIsNone(self.shop.alone)
+
+    def test_taking_it_while_zoomed_in_does_not_make_it_jump(self):
+        for part in self.shop.assembly.parts:
+            self.shop.zoom(self.t, part)
+            self.wait(2)
+            before = self.shop.pose
+            for _ in range(2):
+                self.t += DT
+                self.shop.hands(self.t, DT, {"a": hand(0, 0)})
+            np.testing.assert_allclose(self.shop.pose.position, before.position, atol=1e-6, err_msg=part)
+            self.shop.hands(self.t + DT, DT, {})
+            self.wait(1)
+
+    def test_the_exploded_view_is_of_all_of_it(self):
+        home = self.shop.pose
+        self.say("Ruby, zoom into the flywheel")
+        self.wait(2)
+        self.say("Ruby, give me an exploded view")
+        self.wait(2)
+        self.assertIsNone(self.shop.alone)
+        self.assertEqual(self.shop.assembly.apart, 1)
+        self.assertAlmostEqual(self.shop.pose.scale, home.scale)
+
+    def test_undo_leaves_the_zoom(self):
+        home = self.shop.pose
+        self.say("Ruby, zoom into the flywheel")
+        self.wait(2)
+        self.say("Undo that")
+        self.wait(2)
+        self.assertIsNone(self.shop.alone)
+        np.testing.assert_allclose(self.shop.pose.position, home.position, atol=1e-6)
+
+
+class ReachingIn(unittest.TestCase):
+    def setUp(self):
+        self.shop = Workshop([box("front", (0, 0, 8), (3, 3, 1)), box("behind", (0, 0, -8), (3, 3, 1))])
+        self.shop.pose, self.shop.assembly.apart = Pose(np.zeros(3), Rotation.identity(), 1.0), 1.0
+
+    def test_of_two_behind_one_another_the_hand_is_on_the_one_it_has_reached_to(self):
+        for z, part in ((20, "front"), (8, "front"), (3, "front"), (-3, "behind"), (-20, "behind")):
+            self.assertEqual(self.shop.part_at(np.array((0, 0, z))), part, z)
+
+    def test_a_hand_is_on_what_the_eye_sees_it_over(self):
+        hand_at = np.array((0, 0, 8.0))
+        self.shop.assembly.moved["front"] = Pose(np.array((20.0, 0, 0)), Rotation.identity(), 1.0)
+        self.assertEqual(self.shop.part_at(hand_at), "behind")
+        self.shop.eye = np.array((-35.0, 0, 62))
+        self.assertIsNone(self.shop.part_at(hand_at))
+
+
+class TheEngineInHisHands(unittest.TestCase):
+    """The whole engine, seen straight from its front unless a test turns it: x along the crank, z to the viewer."""
+
+    def setUp(self):
+        self.shop, self.now = Workshop(workshop.PARTS), 0.0
+        self.shop.pose = Pose(np.zeros(3), Rotation.identity(), 1.0)
+
+    def step(self, hands):
+        self.now += DT
+        self.shop.hands(self.now, DT, hands)
+        self.shop.advance(self.now, DT)
+
+    def at(self, name):
+        return self.shop.pose.of(self.shop.assembly.pose(name)).position
+
+    def over(self, name):
+        """In front of a part, as the viewer sees it, with nothing solid between."""
+        return np.array((*self.at(name)[:2] * (self.shop.eye[2] - 12) / (self.shop.eye[2] - self.at(name)[2]), 12))
+
+    def hold_and_take(self, name, whole=(0, -2, 0)):
+        self.a = hand(*whole)
+        for _ in range(round(WORKSHOP_BOTH_S / DT) + 3):
+            self.step({"a": self.a})
+        self.start = self.over(name)
+        self.move()
+        self.assertEqual((self.shop.part, self.shop.held_parts()), (None, [name]))
+
+    def move(self, by=(0, 0, 0), steps=1, a=True):
+        """The second hand goes `by` from where it last was, in so many steps."""
+        for _ in range(steps):
+            self.start = self.start + np.array(by, float) / steps
+            self.step({**({"a": self.a} if a else {}), "b": hand(*self.start)})
+
+    def own(self, name):
+        return self.shop.assembly.moved[name]
+
+    def test_one_hand_holds_the_engine_and_the_other_slides_a_piston_up_out_of_it(self):
+        self.hold_and_take("piston 4")
+        self.move((2, 5, 1), 10)
+        np.testing.assert_allclose(self.own("piston 4").position, (0, 5, 0), atol=1e-6)  # only along its cylinder
+        self.move((2, 6, 1), 20)
+        np.testing.assert_allclose(self.own("piston 4").position, (4, 11, 2), atol=1e-6)  # clear, and in the hand
+        self.move((3, -11, 0), 20)
+        np.testing.assert_allclose(self.own("piston 4").position, (7, 0, 2), atol=1e-6)  # and it stays free
+        self.assertEqual(set(self.shop.assembly.moved), {"piston 4"})
+
+    def test_coming_free_it_never_jumps(self):
+        self.hold_and_take("flywheel")
+        last = None
+        for _ in range(120):
+            self.move((0.06, 0.03, 0))
+            at = self.shop.matrices()["flywheel"][:3, 3]
+            if last is not None:
+                self.assertLess(np.linalg.norm(at - last), 0.9 if _ < 25 else 0.35)
+            last = at
+
+    def test_a_piston_does_not_go_down_through_the_crank_or_out_of_the_side(self):
+        self.hold_and_take("piston 1")
+        self.move((-6, -4, 5), 10)
+        np.testing.assert_allclose(self.own("piston 1").position, 0, atol=1e-6)
+
+    def test_the_part_follows_its_hand_while_the_other_moves_the_engine(self):
+        self.hold_and_take("piston 4")
+        self.move((0, 12, 0), 20)
+        before = self.at("piston 4")
+        self.a = hand(-5, -2, 0)
+        self.move((1, 0, 0))
+        np.testing.assert_allclose(self.shop.pose.position, (-5, 0, 0), atol=1e-6)
+        np.testing.assert_allclose(self.at("piston 4") - before, (1, 0, 0), atol=1e-6)
+
+    def test_let_go_over_its_cylinder_it_goes_home_and_elsewhere_it_stays(self):
+        for aside, home in ((1.5, True), (8, False)):
+            with self.subTest(aside=aside):
+                self.setUp()
+                self.hold_and_take("piston 4")
+                self.move((0, 12, 0), 20)
+                self.move((aside, 0, 0), 8)
+                self.move((0, -7, 0), 12)
+                self.move((0, 0, 0), 8)
+                self.assertEqual(self.shop.fits("piston 4"), home)
+                for _ in range(25):
+                    self.step({"a": self.a})
+                self.assertEqual("piston 4" not in self.shop.assembly.moved, home)
+
+    def test_with_a_part_out_one_hand_still_takes_the_whole(self):
+        self.hold_and_take("piston 4")
+        self.move((3, 14, 0), 20)
+        for _ in range(8):
+            self.move()
+        for _ in range(20):
+            self.step({})
+        self.step({"a": self.a})
+        self.assertEqual((self.shop.mode, self.shop.part), ("hold", None))
+        self.step({})
+        self.step({"b": hand(*self.over("piston 4"))})
+        self.assertEqual(self.shop.part, "piston 4")
+
+    def test_the_second_hand_beside_the_engine_still_resizes_it(self):
+        self.start = np.array((BESIDE, 0, 0))
+        self.a = hand(0, -2, 0)
+        for _ in range(round(WORKSHOP_BOTH_S / DT) + 3):
+            self.step({"a": self.a})
+        self.move()
+        self.move((10, 0, 0), 5)
+        self.assertEqual(self.shop.held_parts(), [])
+        self.assertGreater(self.shop.pose.scale, 1.2)
+
+    def test_in_practice_it_is_one_piece(self):
+        self.shop.solid = True
+        self.a = hand(0, -2, 0)
+        for _ in range(round(WORKSHOP_BOTH_S / DT) + 3):
+            self.step({"a": self.a})
+        self.step({"a": self.a, "b": hand(*self.over("piston 4"))})
+        self.assertEqual(self.shop.held_parts(), [])
+
+    def test_rolling_the_near_side_of_the_flywheel_turns_the_engine(self):
+        self.hold_and_take("flywheel")
+        piston = self.shop.matrices()["piston 1"][1, 3]
+        self.move((0.1, -1.2, 0), 4)
+        self.assertTrue(self.shop.cranking)
+        self.move((0, -0.1, 0))
+        before = self.shop.assembly.crank
+        self.move((0, -4, 0), 10)
+        turned = (self.shop.assembly.crank - before + 360) % 720 - 360
+        seen = 4 * 62 / 50  # on the wheel, 12 cm behind the hand. Down at the near side is from up towards him
+        self.assertAlmostEqual(turned, np.degrees(seen / 4.6), delta=2)
+        self.assertNotIn("flywheel", self.shop.assembly.moved)
+        self.assertLess(self.shop.matrices()["piston 1"][1, 3], piston - 0.3)
+
+    def test_seen_end_on_the_hand_goes_round_the_flywheel_and_it_with_the_hand(self):
+        self.shop.pose = Pose(np.zeros(3), about("y", -90), 1.0)
+        middle = self.at("flywheel")
+        self.assertGreater(middle[2], 10)  # it faces him
+        self.a = hand(0, 8, 0)
+        for _ in range(round(WORKSHOP_BOTH_S / DT) + 3):
+            self.step({"a": self.a})
+
+        def rim(degrees):
+            return hand(*middle + 3.5 * np.array((np.cos(np.radians(degrees)), np.sin(np.radians(degrees)), 0)))
+        for degrees in range(-40, 1, 4):
+            self.step({"a": self.a, "b": rim(degrees)})
+        self.assertTrue(self.shop.cranking)
+        spoke, before = np.array((0, 0, 1.0)), self.shop.matrices()["flywheel"][:3, :3]
+        for degrees in range(4, 121, 4):
+            self.step({"a": self.a, "b": rim(degrees)})
+        turn = Rotation.from_matrix(self.shop.matrices()["flywheel"][:3, :3] @ before.T).as_rotvec(degrees=True)
+        np.testing.assert_allclose(turn, 120 * spoke, atol=3)
+
+    def test_pulled_along_its_axle_a_wheel_comes_off_and_the_engine_does_not_turn(self):
+        self.hold_and_take("flywheel")
+        self.move((8, 0.5, 0), 20)
+        self.assertEqual(self.shop.assembly.crank, 0)
+        self.assertGreater(self.own("flywheel").position[0], 5)
+
+    def test_a_flicked_flywheel_goes_on_and_dies_away(self):
+        self.hold_and_take("flywheel")
+        self.move((0, -8, 0), 8)
+        self.step({"a": self.a})
+        self.assertGreater(self.shop.speed, 200)
+        for _ in range(round(8 / DT)):
+            self.step({"a": self.a})
+        self.assertEqual(self.shop.speed, 0)
+
+    def test_the_hand_that_turns_it_goes_on_when_the_other_lets_go(self):
+        self.hold_and_take("flywheel")
+        self.move((0, -3, 0), 6)
+        before = self.shop.assembly.crank
+        self.move((0, -3, 0), 6, a=False)
+        self.assertNotAlmostEqual(self.shop.assembly.crank, before)
+        self.step({})
+        self.assertEqual((self.shop.mode, self.shop.held_parts()), ("idle", []))
+
+    def test_it_runs_until_stopped_and_taking_a_part_stops_it(self):
+        workshop.act(self.shop, "run", 0.0, {})
+        for _ in range(90):
+            self.step({})
+        self.assertGreater(self.shop.speed, 150)
+        workshop.act(self.shop, "stop", 0.0, {})
+        for _ in range(round(8 / DT)):
+            self.step({})
+        self.assertEqual(self.shop.speed, 0)
+        workshop.act(self.shop, "run", 0.0, {})
+        self.hold_and_take("piston 4")
+        self.assertEqual((self.shop.rpm, self.shop.speed), (0, 0))
+
+    def test_hold_and_ask(self):
+        self.hold_and_take("piston 4")
+        hands = {"a": self.a, "b": hand(*self.start)}
+        self.assertIn("cylinder", workshop.act(self.shop, "what", self.now, hands))
+        self.assertEqual(workshop.act(self.shop, "isolate", self.now, hands), "Only the piston 4")
+        self.assertEqual(set(self.shop.matrices()), {"piston 4"})
+        workshop.act(self.shop, "everything", self.now, hands)
+        self.assertEqual(len(self.shop.matrices()), len(workshop.PARTS))
+        self.assertEqual(self.shop.held_parts(), ["piston 4"])
+
+    def test_what_is_hidden_is_not_drawn_or_taken(self):
+        for name in ("piston 4", "connecting rod 4"):
+            workshop.act(self.shop, "hide", self.now, {}, name)
+        self.assertNotIn("piston 4", self.shop.matrices())
+        self.assertNotIn(self.shop.under_hand({"a": hand(*self.over("piston 4"))}), ("piston 4", "connecting rod 4"))
+        self.shop.reset(self.now)
+        self.assertIn("piston 4", self.shop.matrices())
 
 
 class Engine(unittest.TestCase):

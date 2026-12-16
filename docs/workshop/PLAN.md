@@ -33,12 +33,13 @@ none of them gets a meaning here without settling that first.
 
 1. **Holding with one or two hands.** Built 14 December with the pinch as the grip (`manipulate.py`).
    Tried live the same night: it worked, but shook and lost its hold. Both worked on since, below.
-2. **A natural grab**, by curling the fingers, beside the pinch. Needs about 3 minutes of him taking,
+2. **A natural grab**, by curling the fingers, beside the pinch. The guided take is built (`--grab`). Needs about 3 minutes of him taking,
    holding and letting go, with relaxed, resting and waving hands between, to set it on.
-3. **Parts:** explode, take one out, put it back where it fits, undo.
-4. **Practice:** match a ghost engine. Measures time, slips, drops and unmeant holds, which then
+3. **Parts:** explode, take one out, put it back where it fits, undo. Built 16 December, before step 2
+   (`assembly.py`). Tried live the same day: "it was working good".
+4. **Practice:** built 16 December (`practice.py`, `--practice`), to be tried. Match a ghost engine. Measures time, slips, drops and unmeant holds, which then
    decide speeds and moves.
-5. **Precision and voice:** lock an axis, turn by exact steps, fine movement; "Ruby, isolate this".
+5. **Precision and voice:** built 16 December, to be tried. Lock an axis, turn by exact steps, fine movement; "Ruby, isolate this".
 
 Later, once holding is solid: each hand its own object, cutting planes, joints, bending, marks in
 the air. Cameras beyond two: docs/cameras/PLAN.md, C8.
@@ -177,3 +178,119 @@ is moved; only where the Kreo stands does, and a hand both cameras see says that
   Kreo saw.
 - The takes were made with the lenses only roughly known. How near it comes with them measured, and after a real
   move, is **still to be tried**.
+
+### The Kreo really moved (the take `moved`, 117 s, 16 December)
+
+He moved it about 18 s in, and said it was "way better". Replayed, though, the Kreo then served only 14% of his
+pinches: it took over a minute to be found, as only one hand at a time counted and the Kreo had to have it high in
+its picture, which from above it does not.
+
+- Both cameras call a hand left or right alike in over 99% of 20,000 pairs, so now **both hands count**, each with
+  its own, wherever it is in the Kreo's picture.
+- A place only a little out goes on being used until a clearly better one is found.
+- Replayed again, **99% of the pinches after the move** had the Kreo, and it was never without it.
+
+| Take begun 30 cm and 30 degrees out | Without the Kreo: before, now | First place: before, now |
+|---|---|---|
+| `third` | 8 s, 11 s | 19 cm, 6 cm |
+| `fourth` | 15 s, 8 s | 5 cm, 7 cm |
+| `wrist` | 17 s, 10 s | 23 cm, 4 cm |
+| `cup` | 11 s, 10 s | 2 cm, 3 cm |
+
+### Pulling it apart (16 December)
+
+- Thumb and middle finger with the index finger clear came up 5 times in 13 minutes of holding, so accidents are
+  rare. Of his scrolling pinches it catches three in five: in the rest the index finger was nearly closed
+  too, and reads as a hold. He has to keep the index finger up. **To be judged live.**
+
+### Depth from one picture, by a learned model (looked at 16 December, not used)
+
+He asked about Video Depth Anything, which gives every point in a picture a depth. Its makers' own speed, 7.5 ms,
+is for an A100 graphics card; one picture at a time they call it experimental and less accurate. It sees one view,
+so it estimates what two views measure. Only the small model is free for commercial use (Apache-2.0). It could
+help while only one camera sees a hand, and for scanning real things into the workshop. Before it is used
+it has to beat the hand's own size as a measure of depth, on a recording with pictures, with his consent.
+
+### Parts, tried live (the take `parts`, 270 s, 16 December)
+
+He pulled the engine apart and took out the flywheel, the crankshaft and connecting rods: "it was working good". The
+Kreo served 99% of his pinches. Depth in layers from each camera, with its error: docs/experiments/2026-12-16-depth-layers.md.
+
+### His head moves the view (16 December)
+
+`viewpoint.py`: the face model's distance and the nose's direction place the head 15 times a second, and the model is
+drawn as seen through the screen from there. Over 22 recordings the head's place trembled by 0.2 mm sideways and
+0.7 mm in distance. Display only: the head never takes, moves or lets go of anything. A part is now chosen by
+the line from his eye through his hand, and by how far the hand has reached among parts behind one another; replaying
+`parts`, 31 of 32 pinches took the same part as before.
+
+### Tried live (the take `depth2`, 227 s, 16 December), and the lid
+
+- "`h` and `d` don't work": `d` had switched five times in the recording. Nothing on the screen said so, and the two ways
+  differ little. Now a key says what it did, in large amber words, and takes keep whether the head view was on.
+- "It says the Kreo is not used": without the Kreo 21 s, and both cameras for only 75% of the time both saw a hand.
+  Not the Kreo: **the Mac's lid stood 11 degrees from where it ended.** His head jumps 11 cm in the Mac's picture at
+  the moment the cameras start to agree.
+- A lid turns on its hinge, so that is one unknown, not six. It is now tried first, from two seconds of hand at any
+  distance. Replayed: without the Kreo 0.1 s, both cameras 90%.
+- In two seconds a tilted lid can also pass for a moved Kreo (seven in ten made-up moves), and nothing in so short a
+  stretch tells them apart. So it is used at once but goes on being tested, and ten seconds later a full place goes
+  before it if that misses by 0.6 as much.
+- A tilted lid also moved the middle of the head view, 9 cm in that take. The middle is taken afresh when one is found.
+
+### Precision, practice and voice (16 December)
+
+- **Exact** steps are 15 degrees, as a still palm is read within 3.5 and at worst 10. **Fine** is a quarter.
+- **Practice** gives the two ways of measuring depth six rounds each, in mirrored pairs, not saying which is on. That
+  decides whether the new depth becomes the default. A lone practice of 12 rounds shows only a large difference.
+- **Voice** uses Ruby's hearing on this Mac. 44 of 45 phrases spoken by three of the Mac's voices were understood, about
+  0.7 s after the end of each ("exact turn" was once heard as "exact done"; "lock the axis" does the
+  same). Not yet tried with his voice, the room's noise or while Ruby's Terminal is open.
+- **Still to do:** set the grab on his take, and then measure by practice whether it beats the pinch.
+
+### Said and shown by him (16 December)
+
+- **Voice, his three:** an exploded view, zooming into a part, and turning by so many degrees either way. Built. "Right" is
+  the side that faces him going right; 45 degrees when no number is said, 15 for "a little"; "keep rotating" until "stop".
+  43 of 45 sentences in the Mac's voices were understood at first; the two misses were then allowed for.
+- **His own free-hand gestures:** he records each (`--teach NAME`, 15 times in three ways), and ordinary movement
+  (`--ordinary`). Then: how alike the repeats are, how far apart the gestures are, whether one runs into a sign that
+  is taken (fist, open palm, thumbs up, Signal for Help, pinch, thumb and middle finger), and how often it turns up
+  in ordinary movement. He says what each does after seeing that. First: the swipe, a quarter
+  turn (docs/experiments/2026-12-16-swipe.md). To be tried live.
+
+### A part in each hand (16 December)
+
+His idea: push the flywheel back with one hand while the other pulls a piston forward. Built in `manipulate.py`.
+
+- **When:** pulled apart, one hand already holds a part, and the other closes on a different part more than
+  `WORKSHOP_BOTH_S` later. In his takes the hands closed within 0.1 s of one another most of the time when he meant the
+  whole, so hands closing together still hold the whole. A late second hand on no part, or on the same one, resizes
+  the part as before. Not during an exact hold.
+- Each hand has its own hold: one lost from sight stops only its part, and either may let go first.
+- Shown on the program's own engine with made-up hands only: flywheel 8 cm back and each piston 8 cm forward, at once.
+  Over his takes it would have begun once (`depth3`, 128 s, two pistons). To be tried live.
+
+### The swipe, second look (16 December)
+
+`swipetest` and `swipe-down` are added to docs/experiments/2026-12-16-swipe.md. Down puts it together.
+
+### The engine in his hands (16 December)
+
+He tried a part in each hand live: "it works. Both hands work" (the take `twoparts`: pulley and flywheel, piston and rod,
+piston and manifold). Then he asked for four things at once, all built, to be tried live:
+
+- **Hold the whole and pull a part out.** One hand has the engine, the other takes a part more than `WORKSHOP_BOTH_S`
+  later. Beside the engine the second hand still resizes it. Over his older takes, 27 minutes, a late second hand
+  would now take a part or wheel 9 times where it used to resize.
+- **Parts come off as real ones do** (`Part.off`): along one way until clear, then over `WORKSHOP_CLEAR_CM` more into
+  the hand, with no jump. Only off the whole engine; pulled apart, parts are free as before. No part yet keeps
+  another from coming out: a piston passes through the head.
+- **Hold and ask:** what it is, aloud with `--voice`; show only it; hide it. The words are written in `engine_model.py`.
+  45 of 45 sentences in the Mac's voices were understood. An answer begins about a second and a half after.
+- **It runs** (`engine_motion.py`): one crank angle moves everything, firing 1, 3, 4, 2. Tests hold it to a real
+  engine: rods stay joined at both ends, lobes push the valves as far as they open, no valve meets a piston. The cams'
+  lobes were moved, and the valves divided by cylinder, to make that so. Turned by a hand on a wheel, or by itself.
+
+Not shown yet: whether his own hands tell sliding a wheel off from turning it well enough (`WORKSHOP_DECIDE_CM`), and
+whether a part comes free where he expects. A take with all four would settle both.

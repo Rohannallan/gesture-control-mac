@@ -23,15 +23,15 @@ from pathlib import Path
 from typing import Optional
 
 import numpy as np
-from scipy.optimize import least_squares
+from scipy.optimize import least_squares, minimize_scalar
 from scipy.spatial.transform import Rotation
 
 from gesture_control.config import (
-    DEPTH_BLEND_S, DRAG_GRACE_S, GESTURE_FRAMES, HAND_GONE_S, HAND_SETTLE_S, KREO_FOCAL, MAC_FOCAL, PINCH_ENTER,
-    PINCH_OPEN, RIG_CHECK_FRAMES, RIG_DISAGREE_CM, RIG_FACING_DEG, RIG_FIT, RIG_JUMP_CM, RIG_MATCHED, RIG_MISS,
-    RIG_PALM_CM, RIG_PALM_VARIES, RIG_REACH_CM, RIG_SETUP_RANGE_CM, RIG_TURN_JUMP_DEG, WORKSHOP_ARM, WORKSHOP_BETA,
-    WORKSHOP_MIN_CUTOFF, WORKSHOP_OPEN_FRAMES, WORKSHOP_SLACK, WORKSHOP_SLACK_S, WORKSHOP_TURN_BETA,
-    WORKSHOP_TURN_MAX_DEG_S, WORKSHOP_TURN_MIN_CUTOFF, WORKSHOP_TURN_SLACK_DEG,
+    DEPTH_BLEND_S, DRAG_GRACE_S, GESTURE_FRAMES, HAND_GONE_S, HAND_SETTLE_S, KREO_FOCAL, LID_HINGE_CM, LID_TILT_DEG,
+    MAC_FOCAL, PINCH_ENTER, PINCH_OPEN, RIG_CHECK_FRAMES, RIG_DISAGREE_CM, RIG_FACING_DEG, RIG_FIT, RIG_JUMP_CM,
+    RIG_MATCHED, RIG_MISS, RIG_PALM_CM, RIG_PALM_VARIES, RIG_REACH_CM, RIG_SETUP_RANGE_CM, RIG_TURN_JUMP_DEG,
+    WORKSHOP_ARM, WORKSHOP_BETA, WORKSHOP_MIN_CUTOFF, WORKSHOP_OPEN_FRAMES, WORKSHOP_SLACK, WORKSHOP_SLACK_S,
+    WORKSHOP_TURN_BETA, WORKSHOP_TURN_MAX_DEG_S, WORKSHOP_TURN_MIN_CUTOFF, WORKSHOP_TURN_SLACK_DEG,
 )
 from gesture_control.tracking import OneEuro
 
@@ -221,13 +221,27 @@ class Rig:
             missed.append(np.abs(self.focal * at[:, :2] / np.maximum(at[:, 2:], 5.0) - kreo).mean())
         return float(np.percentile(missed, 80))
 
-    def palm_turn(self, mac_points, kreo_points, world_landmarks):
+    def tilted(self, degrees):
+        """This place as it is once the Mac's lid, and the camera in it, has turned on its hinge."""
+        turn, hinge = Rotation.from_euler("x", degrees, degrees=True).as_matrix(), np.array((0.0, LID_HINGE_CM, 0.0))
+        return Rig(self.turn @ turn, self.turn @ (hinge - turn @ hinge) + self.shift, self.focal)
+
+    def with_the_lid_moved(self, samples):
+        """The tilt of the lid that fits these samples best."""
+        def off(degrees):
+            return self.tilted(degrees).off(samples)
+
+        near = min(np.arange(-LID_TILT_DEG, LID_TILT_DEG + 1, 2), key=off)
+        return self.tilted(minimize_scalar(off, bounds=(near - 2, near + 2), method="bounded").x)
+
+    def palm_turn(self, mac_points, kreo_points, world_landmarks, found=None):
         """`palm_turn` from both pictures' palm points, or None where they do not make up a palm. The hand
-        model's 3D hand gives the palm's shape, and the two lines of sight to each point how it lies."""
+        model's 3D hand gives the palm's shape, and the two lines of sight to each point how it lies, or
+        `found`, the palm's points in 3D where they are known already."""
         mac = palm_turn(world_landmarks)
         if mac is None:
             return None
-        found = self.points(mac_points, kreo_points) * (1, -1, 1)  # the scene's axes
+        found = (self.points(mac_points, kreo_points) if found is None else found) * (1, -1, 1)  # the scene's axes
         shape = np.array([(p.x, -p.y, p.z) for p in (world_landmarks[i] for i in PALM)]) * 100
         turn, off = Rotation.align_vectors(found - found.mean(axis=0), shape - shape.mean(axis=0))
         return turn * mac if off / math.sqrt(len(PALM)) <= RIG_PALM_CM else None
@@ -258,7 +272,7 @@ def fit(samples):
     distances = np.array([sample[1] for sample in samples])
     between_them = Rotation.concatenate([sample[3] for sample in samples])
     if np.ptp(np.percentile(distances, (5, 95))) < RIG_SETUP_RANGE_CM:
-        return None, "Push and pull further, then try again."
+        return None, "Reach closer and further away."
     mac, kreo = (np.concatenate([sample[i] for sample in samples]) for i in (0, 2))
     middle = np.mean([_ray(points.mean(axis=0)) * z for points, z, *_ in samples], axis=0)
 
@@ -299,7 +313,7 @@ def fit(samples):
     missed = np.abs(off).reshape(len(samples), -1).mean(axis=1)
     if (np.percentile(missed, 80) > RIG_FIT or spread > RIG_PALM_VARIES
             or math.degrees(np.median(turned)) > RIG_FACING_DEG):
-        return None, "The two cameras did not agree. Keep one open hand in both pictures and try again."
+        return None, "The two cameras did not agree. Keep an open hand where both see it."
     return rig(best.x), None
 
 
@@ -342,16 +356,20 @@ class HandSpace:
         """The Kreo sees hands that fit nowhere: it no longer stands where it was set up."""
         return len(self._fits) == RIG_CHECK_FRAMES and sum(self._fits) < RIG_MATCHED * RIG_CHECK_FRAMES
 
-    def step(self, now, hands, kreo_points, arms=None):
+    def step(self, now, hands, kreo_points, arms=None, distance=None):
         """{track: HandPoint} for `hands`, {track: (mac point, own distance)}, beside the palms the Kreo saw
         at the same moment. A hand with no distance from either camera is left out. `arms` is {track: its
-        arm_offset}."""
+        arm_offset}. `distance`, given a track and which Kreo hand it is, says a paired hand's distance in place
+        of where the two lines of sight cross, or None."""
         pairs = self._pair(hands, kreo_points)
         if self.rig is not None and hands and kreo_points:
             self._fits.append(bool(pairs))
         found = {}
         for name, (point, own) in hands.items():
             z, seen_by_kreo = pairs.get(name, (own, None))
+            if distance is not None and seen_by_kreo is not None:
+                better = distance(name, seen_by_kreo)
+                z = z if better is None else better
             if z is None:
                 continue
             track = self._tracks.get(name)

@@ -12,6 +12,8 @@ Nothing here posts input to macOS. No picture is saved or sent; --record keeps h
 
 import argparse
 import json
+import math
+import textwrap
 import threading
 import time
 from collections import deque
@@ -22,39 +24,66 @@ import cv2
 import numpy as np
 from AppKit import NSScreen
 
+from gesture_control import guided
 from gesture_control.capture import CameraUnavailable, LatestFrame, open_camera
 from gesture_control.config import (
-    CAMERA_GIVE_UP_S, CAMERA_STALL_S, CAMERAS, KREO_FRESH_S, KREO_LEAD_S, RIG_SETTLED, RIG_SETUP_S, RIG_SLIPPED,
-    RIG_SLIPPED_LOOKS, RIG_WATCH, WORKSHOP_LOWERED, WORKSHOP_NEAR_CM,
+    CAMERAS, CAMERA_GIVE_UP_S, CAMERA_STALL_S, ENGINE_GLOW, ENGINE_RPM, ENGINE_RPM_STEP, KREO_FRESH_S, KREO_LEAD_S,
+    MAC_FOCAL, RIG_BETTER, RIG_LOST, RIG_SETTLED, RIG_SETUP_S, RIG_SLIPPED, RIG_SLIPPED_LOOKS, RIG_WATCH,
+    SWIPE_TURN_DEG, WORKSHOP_LOWERED, WORKSHOP_NEAR_CM, WORKSHOP_NOTICE_S, WORKSHOP_PULL_CLEAR, WORKSHOP_PULL_INDEX,
+    WORKSHOP_READ_S,
 )
-from gesture_control.engine_model import engine
+from gesture_control.depth import layer, together
+from gesture_control.engine_model import CYLINDERS, engine
+from gesture_control.engine_motion import stroke
 from gesture_control.gestures import pinch_ratio
 from gesture_control.hand_rig import (
-    Grip, HandSpace, JoinedTurn, Rig, SmoothTurn, arm_offset, between, fit, own_distance, palm, palm_points, palm_turn,
+    PALM, Grip, HandSpace, JoinedTurn, Rig, SmoothTurn, arm_offset, between, fit, own_distance, palm, palm_points,
+    palm_turn,
 )
+from gesture_control.head import LatestHead
 from gesture_control.identity import TRACK_IDS, HandIdentities
 from gesture_control.lens import FOCALS, load as load_lenses
 from gesture_control.manipulate import Hand, Workshop, in_scene
-from gesture_control.perception import INDEX_TIP, HandLandmarker
+from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, FaceLandmarker, HandLandmarker
+from gesture_control.practice import Practice
 from gesture_control.signals import to_ns
+from gesture_control.swipe import Swipes
+from gesture_control.viewpoint import Viewpoint, head_place
+from gesture_control.workshop_voice import WAYS, Voice
 from gesture_control.workshop_view import WorkshopView
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
+FACE_MODEL_PATH = ROOT / "models" / "face_landmarker.task"
 TAKES = ROOT / "recordings" / "workshop"
+GESTURES = ROOT / "recordings" / "gestures"
 WINDOW = "Workshop"
 SETUP_SAMPLES = round(RIG_SETUP_S * CAMERAS["mac"][2][2])
-HINT = ("Pinch the engine: hold it    Both hands: hold and resize    Pinch well beside it: spin    "
-        "Two quick pinches: reset    C: set up the Kreo    Q: quit")
-_PLAIN = ("Two cameras", "Kreo not used for this hand", "Setting up the Kreo")  # the rest ask for something
+PARTS = engine()
+HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarter turn, down: together    "
+        "Thumb and middle finger, up or apart: pull it apart    "
+        "Two quick pinches: reset",
+        "Hold the engine with one hand: the other pulls a part out, or turns a wheel and the engine with it",
+        "E: apart    U: undo    F: fine    X: exact    S: straighten    I: this part alone    Z: zoom to it    "
+        "G: run it    W: what is this    "
+        "H: head view    D: new depth    C: set up the Kreo    Q: quit")
+_GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
+          "exhaust manifold"}  # enough to line up with
+KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
+        "z": "zoom", "g": "run", "w": "what"}
+_PLAIN = (
+    "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
+)  # the rest ask for something
+_SHORT = 60  # letters in a line
 _WHITE, _DIM, _AMBER = (245, 240, 235), (150, 140, 130), (70, 180, 255)
 
 
 class HandCamera:
     """One camera with a hand model of its own, on its own thread, keeping its last few readings."""
 
-    def __init__(self, choice):
+    def __init__(self, choice, head=None):
         self.error = self.picture = None
+        self.head = head  # a LatestHead to show the pictures to, or None
         self._readings = deque(maxlen=16)
         self._lock = threading.Lock()
         self._cap = open_camera(choice)
@@ -70,6 +99,8 @@ class HandCamera:
             if frame is None:
                 continue
             frame = cv2.flip(frame, 1)
+            if self.head is not None:
+                self.head.offer(frame, stamp)
             try:
                 hands = self._model.detect(frame, stamp)
             except Exception as error:  # kept for the workshop's loop, which says it
@@ -95,6 +126,8 @@ class HandCamera:
         self._thread.join(2.0)
         self._cap.release()
         self._model.close()
+        if self.head is not None:
+            self.head.close()
 
 
 class Hands:
@@ -102,9 +135,11 @@ class Hands:
 
     def __init__(self, rig=None):
         self.space = HandSpace(rig)
+        self.layered = False  # distance and turn from both cameras' layers (depth.py), not crossed lines of sight
         self.paired = False  # the last picture's hands all had their distance from both cameras
         self._identities = HandIdentities()
         self._grips = {name: Grip() for name in TRACK_IDS}
+        self._pulls = {name: Grip() for name in TRACK_IDS}  # thumb and middle finger
         self._ignored = set()  # pinches that began on a lowered hand
         self._joined = {name: JoinedTurn() for name in TRACK_IDS}
         self._turns = {name: SmoothTurn() for name in TRACK_IDS}
@@ -116,32 +151,54 @@ class Hands:
         seen = {hand.track_id: hand for hand in self._identities.assign(detections, width, height, to_ns(now))}
         kreo_points = [] if kreo is None else [palm(hand.image_landmarks, *kreo[2:]) for hand in kreo[1]]
         points = {name: palm(hand.image_landmarks, width, height) for name, hand in seen.items()}
+        solid = {}  # track -> its points in 3D from the layers
+
+        def distance(name, which):
+            layers = layer(seen[name], width, height, MAC_FOCAL, "mac"), layer(
+                kreo[1][which], *kreo[2:], self.space.rig.focal, "kreo", self.space.rig.turn, self.space.rig.shift)
+            if None in layers:
+                return None
+            solid[name] = together(layers).points[list(PALM)]
+            return float(solid[name][:, 2].mean())
+
         placed = self.space.step(now, {
             name: (points[name], own_distance(hand.image_landmarks, hand.world_landmarks, width, height))
             for name, hand in seen.items()}, kreo_points,
-            {name: arm_offset(hand.world_landmarks) for name, hand in seen.items()})
+            {name: arm_offset(hand.world_landmarks) for name, hand in seen.items()}, distance if self.layered else None)
         self.paired = bool(placed) and all(point.paired for point in placed.values())
         hands = {}
         for name, grip in self._grips.items():
-            held = grip.closed
-            closed = grip.update(pinch_ratio(seen[name].image_landmarks, width, height, INDEX_TIP)
-                                 if name in placed else None, now)
+            held, index, middle = grip.closed, None, None
+            if name in placed:
+                index, middle = (pinch_ratio(seen[name].image_landmarks, width, height, tip)
+                                 for tip in (INDEX_TIP, MIDDLE_TIP))
+            pulling = self._pulling(name, index, middle, points.get(name), now)
+            closed = grip.update(1.0 if pulling and index is not None else index, now)
             if not closed:
                 self._ignored.discard(name)
             elif not held and points[name][1] > WORKSHOP_LOWERED:
                 self._ignored.add(name)
             if name in placed:
-                turn = self._turn(name, seen[name], placed[name].kreo, kreo, now, width, height)
+                turn = self._turn(name, seen[name], placed[name].kreo, kreo, now, width, height, solid.get(name))
                 self._last[name] = (in_scene(placed[name].position),
                                     None if turn is None else self._turns[name](turn, now),
                                     in_scene(placed[name].arm))
-            elif not closed:  # a held hand lost for a moment stays where it was
+            elif not closed and not pulling:  # a held hand lost for a moment stays where it was
                 continue
             point, turn, arm = self._last[name]
-            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm)
+            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling)
         return hands
 
-    def _turn(self, name, hand, which, kreo, now, width, height):
+    def _pulling(self, name, index, middle, point, now):
+        """Whether thumb and middle finger are together with the index finger clear of them."""
+        pull = self._pulls[name]
+        if middle is not None and not pull.closed and (
+                self._grips[name].closed or index < WORKSHOP_PULL_INDEX or index - middle < WORKSHOP_PULL_CLEAR
+                or point[1] > WORKSHOP_LOWERED):
+            middle = 1.0
+        return pull.update(middle, now)
+
+    def _turn(self, name, hand, which, kreo, now, width, height, solid):
         """Which way a palm faces, or None: from both pictures where the Kreo's hand `which` is the same one."""
         mac, both = palm_turn(hand.world_landmarks), None
         if mac is None:
@@ -149,25 +206,26 @@ class Hands:
         if which is not None:
             both = self.space.rig.palm_turn(
                 palm_points(hand.image_landmarks, width, height),
-                palm_points(kreo[1][which].image_landmarks, *kreo[2:]), hand.world_landmarks)
+                palm_points(kreo[1][which].image_landmarks, *kreo[2:]), hand.world_landmarks, solid)
         return self._joined[name](mac, both, now)
 
 
-def _raised(reading):
-    """[(hand, its palm points)] of the hands in a reading that are not resting low in the picture."""
-    found = [(hand, palm_points(hand.image_landmarks, *reading[2:])) for hand in reading[1]]
-    return [(hand, points) for hand, points in found if points[:, 1].mean() < WORKSHOP_LOWERED]
+def _samples(reading, kreo):
+    """What one moment says about where the Kreo stands, for `fit`: one sample for each raised hand both see.
 
-
-def _sample(reading, kreo):
-    """What one moment says about where the Kreo stands, for `fit`, or None: one hand up in both pictures."""
-    mac, beside = _raised(reading), [] if kreo is None else _raised(kreo)
-    if not len(mac) == len(beside) == 1:  # with two up, each camera might take a different one
-        return None
-    (hand, points), (other, seen) = mac[0], beside[0]
-    own = own_distance(hand.image_landmarks, hand.world_landmarks, *reading[2:])
-    turns = palm_turn(hand.world_landmarks), palm_turn(other.world_landmarks)
-    return None if own is None or None in turns else (points, own, seen, between(*turns))
+    The two cameras call a hand left or right alike (over 99% of 20,000 pairs), so that tells which is which."""
+    samples, beside = [], [] if kreo is None else kreo[1]
+    for hand in reading[1]:
+        same = [other for other in beside if other.handedness_label == hand.handedness_label]
+        points = palm_points(hand.image_landmarks, *reading[2:])
+        if (len(same) != 1 or sum(h.handedness_label == hand.handedness_label for h in reading[1]) != 1
+                or points[:, 1].mean() >= WORKSHOP_LOWERED):
+            continue
+        own = own_distance(hand.image_landmarks, hand.world_landmarks, *reading[2:])
+        turns = palm_turn(hand.world_landmarks), palm_turn(same[0].world_landmarks)
+        if own is not None and None not in turns:
+            samples.append((points, own, palm_points(same[0].image_landmarks, *kreo[2:]), between(*turns)))
+    return samples
 
 
 class Setup:
@@ -179,8 +237,7 @@ class Setup:
 
     def step(self, reading, kreo):
         """A Rig once there is one, else None. On a poor take it starts over and `why` says so."""
-        if (sample := _sample(reading, kreo)) is not None:
-            self.samples.append(sample)
+        self.samples += _samples(reading, kreo)
         if len(self.samples) < SETUP_SAMPLES:
             return None
         rig, why = fit(self.samples)
@@ -190,15 +247,19 @@ class Setup:
 
 
 class Follow:
-    """Notices while he works that the Kreo, or the Mac's lid, was moved, and finds the Kreo again from his hand.
+    """Notices while he works that the Kreo, or the Mac's lid, was moved, and finds the Kreo again from his hands.
 
-    Ten seconds of one hand give a first place, and it is worked out again each time there is twice as much to go
-    by. A place loaded at the start is left alone until it stops being right. `samples`: what `rig` was just
-    found from, where it was, so that it goes on getting better."""
+    Ten seconds of one hand, or five of both, give a first place, and it is worked out again each time there is
+    twice as much to go by. A tilted lid is tried first, as it takes two seconds (`_place`). A place
+    loaded at the start is left alone until it stops being right. `samples`:
+    what `rig` was just found from, where it was, so that it goes on getting better."""
 
     def __init__(self, rig, samples=()):
         self.rig = rig
-        self.lost = False  # the Kreo is not where `rig` has it
+        self.lost = False  # the Kreo is too far from where `rig` has it to be of use
+        self.lid = False  # `rig` is the old place with the Mac's lid tilted: good here, but not yet proven
+        self.why = None  # why the last search found no place
+        self._searching = False  # `rig` does not fit what is seen
         self._samples = list(samples)  # since it last moved; the last few only once the place is settled
         self._next = 2 * SETUP_SAMPLES if samples else None  # so many, and the place is worked out again
         self._fresh = self._bad = 0  # samples since the last look, and looks in a row that did not fit
@@ -212,86 +273,136 @@ class Follow:
 
     def step(self, reading, kreo, free):
         """Whether `rig` or `lost` changed. A new place waits until nothing is held (`free`)."""
-        if (sample := _sample(reading, kreo)) is not None:
-            self._samples.append(sample)
-            self._fresh += 1
+        seen = _samples(reading, kreo)
+        self._samples += seen
+        self._fresh += len(seen)
         if self._finding is not None:
-            return free and self._finding.done() and self._found(self._finding.result())
+            return free and self._finding.done() and self._found(*self._finding.result())
         if self._fresh < RIG_WATCH // 2 or len(self._samples) < RIG_WATCH:
             return False
         self._fresh = 0
-        fits = self.rig.off(self._samples[-RIG_WATCH:]) <= RIG_SLIPPED
-        self._bad = 0 if fits else self._bad + 1
-        if self.lost:
-            if fits:  # it was put back
-                self.lost = False
-                return True
-            if len(self._samples) >= SETUP_SAMPLES:
+        off, was_lost = self.rig.off(self._samples[-RIG_WATCH:]), self.lost
+        self._bad = self._bad + 1 if off > RIG_SLIPPED else 0
+        if self._bad == 0:
+            self.lost = False
+            if self._searching:  # it was put back, or only misread for a while
+                self._searching, self._next = False, None
+            if self._next is None:
+                self._samples = self._samples[-RIG_WATCH:]
+            elif len(self._samples) >= self._next:
                 self._find()
         elif self._bad >= RIG_SLIPPED_LOOKS:
-            self.lost, self._next, self._samples = True, None, self._samples[-RIG_WATCH:]
-            return True
-        elif self._next is None:
-            self._samples = self._samples[-RIG_WATCH:]
-        elif len(self._samples) >= self._next:
+            if not self._searching:
+                self._searching, self.why = True, None
+                if not self.lid:  # else all of them are from after the move
+                    self._samples = self._samples[-RIG_WATCH:]
+            self.lost = off > RIG_LOST
             self._find()
-        return False
+        return self.lost != was_lost
 
     def _find(self):
-        self._finding = self._work.submit(_place, list(self._samples), self.rig, self.lost)
+        self._finding = self._work.submit(_place, list(self._samples), self.rig, self._searching, self.lid)
 
-    def _found(self, found):
+    def _found(self, rig, samples, why, lid):
         """Takes what `_place` came to. Whether it is a better place."""
-        rig, samples = found
-        self._finding, looked = None, len(samples)
-        self._next = 2 * looked if looked < RIG_SETTLED * SETUP_SAMPLES else None
+        self._finding, self.why, looked = None, why, len(samples)
+        self._next = SETUP_SAMPLES if lid else 2 * looked if looked < RIG_SETTLED * SETUP_SAMPLES else None
         if rig is None:
             return False
-        if self.lost:
+        if self._searching and not lid:
             self._samples = self._samples[-looked:]
-        self.rig, self.lost, self._bad = rig, False, 0
+        self.rig, self.lid, self.lost, self._searching, self._bad = rig, lid, False, False, 0
         return True
 
 
-def _place(samples, old, lost):
-    """(a Rig that fits these samples better than `old`, or None, the samples it is from). When the Kreo is lost
-    and they do not all agree, the latest of them may."""
-    tries = [samples, samples[-SETUP_SAMPLES:]] if lost else [samples]
-    for some in tries:
-        rig, _ = fit(some)
-        if rig is not None and rig.off(some) < min(old.off(some), RIG_SLIPPED):
-            return rig, some
-    return None, samples
+def _place(samples, old, searching, lid):
+    """(a Rig that fits these samples better than `old`, or None, the samples it is from, why there is none,
+    whether it is only `old` with the lid tilted). When a camera moved and they do not all agree, the latest may.
+
+    A tilted lid is one unknown and is had from the latest two seconds. But for so short a time it can also
+    pass for a moved Kreo, so with enough samples a place of its own goes before it if it fits clearly better."""
+    why = tilted = None
+    if searching:
+        latest = samples[-RIG_WATCH:]
+        tilted = old.with_the_lid_moved(latest)
+        if tilted.off(latest) >= min(RIG_SLIPPED, old.off(latest) * RIG_BETTER):
+            tilted = None
+    if len(samples) >= SETUP_SAMPLES:
+        for some in [samples, samples[-SETUP_SAMPLES:]] if searching else [samples]:
+            rig, refused = fit(some)
+            why = why or refused
+            clearly = RIG_BETTER if searching or lid else 1.0
+            if rig is not None and rig.off(some) < (tilted or old).off(some) * clearly:
+                return rig, some, None, False
+    return tilted, samples, why, tilted is not None
 
 
 def _words(picture, text, at, colour=_WHITE, size=0.55):
     cv2.putText(picture, text, at, cv2.FONT_HERSHEY_SIMPLEX, size, colour, 1, cv2.LINE_AA)
 
 
-def draw(view, workshop, hands, status, setup=None, cameras=()):
-    """The whole picture: the model, a ring at each hand, and the words."""
+def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost=None):
+    """The whole picture: the model, a ring at each hand, and the words. `notice`: what a key just
+    did. `ghost`: the Pose to bring it to, in practice."""
     near = {name for name, hand in hands.items() if workshop.touches(hand.point, WORKSHOP_NEAR_CM)}
-    picture = view.draw(workshop.matrix(), lit=1.0 if workshop.mode == "hold" else 0.4 if near else 0.0)
+    over = {name: workshop.part_at(hand.point) for name, hand in hands.items()}
+    if workshop.held_parts():
+        lit = dict.fromkeys(workshop.held_parts(), 1.0)
+    elif workshop.mode == "hold" and len(hands) == 1:
+        lit = dict.fromkeys(workshop.assembly.parts, 1.0)
+    elif any(over.values()):  # what a pinch would take
+        lit = {part: 0.7 for part in over.values() if part is not None}
+    else:
+        lit = dict.fromkeys(workshop.assembly.parts, 0.4 if near else 0.0)
+    if workshop.speed:  # each piston glows as its mixture burns
+        for number in range(1, len(CYLINDERS) + 1):
+            which, share = stroke(number, workshop.assembly.crank)
+            if which == "power":
+                lit[f"piston {number}"] = ENGINE_GLOW * (1 - share)
+    outlined = workshop.empty_place()
+    if ghost is not None:
+        outlined = {name: at for name, at in workshop.assembly.matrix(ghost).items() if name in _GHOST}
+    picture = view.draw(workshop.matrices(), lit, outlined, workshop.eye,
+                        workshop.alone if workshop.before_zoom else None)
     width, height = view.size
     rings = []
     for name, hand in hands.items():
-        at = view.place(hand.point)
+        at = view.place(hand.point, workshop.eye)
         if at is None:
             continue
         x, y, scale = at
         centre, radius = (round(x), round(y)), int(np.clip(0.8 * scale, 5, 60))
         cv2.circle(picture, centre, radius, _AMBER if hand.pinched else _WHITE,
                    2 if hand.pinched or name in near else 1, cv2.LINE_AA)
-        if hand.pinched:
+        if hand.pinched or hand.pulling:
             cv2.circle(picture, centre, max(radius // 3, 2), _AMBER, -1, cv2.LINE_AA)
             rings.append(centre)
-    if len(rings) == 2 and workshop.mode == "hold":
+        if hand.pinched and workshop.mode == "hold" and workshop.exact:
+            _words(picture, f"{workshop.stepped:+.0f} degrees", (centre[0] + radius + 12, centre[1] + 36), _AMBER, 0.9)
+        part = workshop.part_of(name) if hand.pinched else over[name]
+        if part is not None:
+            says = part
+            if hand.pinched and workshop.fits(part):
+                says = f"{part}: let go to put it back"
+            elif hand.pinched and workshop.cranking and workshop.held_parts()[-1] == part:
+                says = f"{part}: turning the engine"
+            elif part.startswith("piston") and part not in workshop.assembly.moved:
+                says = f"{part}: {stroke(int(part[-1]), workshop.assembly.crank)[0]}"
+            _words(picture, says, (centre[0] + radius + 12, centre[1] + 6), _AMBER if hand.pinched else _WHITE, 0.7)
+    if len(rings) == 2 and workshop.mode in ("hold", "pull") and workshop.second is None:
         cv2.line(picture, *rings, _AMBER, 1, cv2.LINE_AA)
+    said, _, more = notice.partition(": ") if len(notice) > _SHORT else (notice, "", "")
+    _words(picture, said, (28, 84), _AMBER, 1.0)
+    for line, text in enumerate(textwrap.wrap(more, _SHORT)):
+        _words(picture, text, (28, 120 + 30 * line), _WHITE, 0.7)
+    if workshop.speed:
+        _words(picture, f"{abs(workshop.speed) / 6:.0f} turns a minute", (width - 260, 40), _DIM, 0.6)
     plain = status in _PLAIN
     _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
         if not hands:  # out of the way while he works
-            _words(picture, HINT, (28, height - 28), _DIM, 0.5)
+            for line, text in enumerate(reversed(HINT)):
+                _words(picture, text, (28, height - 28 - 24 * line), _DIM, 0.5)
         return picture
     _words(picture, setup.why, (28, height - 60), _WHITE, 0.7)
     done = min(len(setup.samples) / SETUP_SAMPLES, 1.0)
@@ -310,10 +421,14 @@ def status_words(kreo, follow, hands):
     if follow is None:
         return "Setting up the Kreo"
     if follow.lost:
-        return f"The Kreo moved. Finding it: {follow.share:.0%}. One hand up, reach in and out."
+        if follow.why is not None:
+            return f"A camera moved. {follow.why}"
+        return f"A camera moved. Finding it: {follow.share:.0%}. Keep your hands where both cameras see them."
     if hands.space.moved:
-        return "The Kreo seems to have moved. Put one hand down for a moment."
-    return "Two cameras" if hands.paired else "Kreo not used for this hand"
+        return "A camera seems to have moved. Show both cameras one hand."
+    if hands.paired and hands.layered:
+        return "Two cameras, new depth"
+    return "Two cameras" if hands.paired else "This hand: Mac's camera only"
 
 
 def _row(camera, reading):
@@ -323,15 +438,89 @@ def _row(camera, reading):
          "world": [(p.x, p.y, p.z) for p in hand.world_landmarks]} for hand in hands]}
 
 
-def run(mac, kreo, view, rows=None):
-    """The loop, until q or Esc. `kreo` may be None. `rows` collects the readings used."""
+def act(workshop, command, now, hands, what=None):
+    """Does what a key or a word asks for. What to say about it, or None. `what`: the part, or for a turn its
+    (axis, degrees, words)."""
+    if command in ("turn", "keep turning", "zoom", "zoom out") and workshop.mode != "idle":
+        return "Let go of it first"
+    if command == "reset":
+        workshop.reset(now)
+    elif command == "pull":
+        workshop.pull(now)
+    elif command in ("apart", "together"):
+        workshop.apart(now, command == "apart")
+    elif command == "undo":
+        workshop.undo(now)
+    elif command == "straighten":
+        workshop.straighten(now)
+    elif command in ("fine", "exact", "free"):
+        workshop.precise(**({} if command == "free" else {command: True}))
+        return {"fine": "Fine: slow, small moves", "exact": "Exact: turns in place, 15 degrees at a time",
+                "free": "Normal"}[command]
+    elif command == "everything":
+        workshop.show_all(now)
+        return "All parts"
+    elif command == "zoom out":
+        workshop.show_all(now)
+    elif command == "stop":
+        workshop.stop()
+    elif command == "run":
+        workshop.run(ENGINE_RPM)
+        return "Running"
+    elif command in ("faster", "slower") and workshop.rpm:
+        workshop.run(workshop.rpm * ENGINE_RPM_STEP ** (1 if command == "faster" else -1))
+        return f"{workshop.rpm:.0f} turns a minute"
+    elif command == "faster":
+        return "The engine is not running"
+    elif command == "slower":
+        return act(workshop, "fine", now, hands)
+    elif command == "what":
+        part = what or workshop.under_hand(hands)
+        return "Put a hand on a part first" if part is None else (
+            f"{part.capitalize()}: {workshop.assembly.parts[part].about}")
+    elif command == "hide":
+        part = what or workshop.under_hand(hands)
+        if part is None:
+            return "Put a hand on a part first"
+        if part in workshop.held_parts():
+            return "Let go of it first"
+        workshop.hidden = workshop.hidden | {part}
+        return f"Hidden: {part}"
+    elif command in ("turn", "keep turning"):
+        axis, degrees, words = what
+        workshop.turn_by(axis, degrees)
+        return f"Turning {words}" + (": say stop" if degrees is None else f", {degrees:.0f} degrees")
+    elif command == "zoom":
+        part = what or workshop.under_hand(hands)
+        if part is None:
+            return "Put a hand on a part first"
+        workshop.zoom(now, part)
+        return part.capitalize()
+    elif command == "isolate":
+        part = what or workshop.under_hand(hands)
+        if workshop.held_parts():  # it stays in the hand
+            workshop.hidden = workshop.assembly.parts.keys() - {part, *workshop.held_parts()}
+            return f"Only the {part}"
+        workshop.show_all(now)
+        workshop.alone = part
+        return "Put a hand on a part first" if workshop.alone is None else f"Only the {workshop.alone}"
+    return None
+
+
+def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None):
+    """The loop, until q or Esc. `kreo` may be None. `rows` collects the readings used. `practice`: a Practice.
+    `voice`: a Voice. `script`: says what to ask for and when (guided.asked); the hands then move nothing."""
     rig = Rig.load() if kreo is not None else None
     lenses = load_lenses()
-    hands, workshop, shown = Hands(rig), Workshop(view.reach), {}
+    hands, workshop, shown = Hands(rig), Workshop(PARTS), {}
     setup = Setup() if kreo is not None and rig is None else None
     follow = Follow(rig) if rig is not None else None
-    last_seen, drawn = None, time.perf_counter()
+    workshop.solid = practice is not None
+    swipes = Swipes()
+    viewpoint, layered, notice = Viewpoint(), False, ("", -math.inf)
+    last_seen, place, drawn = None, None, time.perf_counter()
     stalled = opened = drawn
+    asking = began = None  # the script's (label, words, seconds left), and when it began
     while True:
         if mac.error is not None:
             raise RuntimeError(f"The hand model stopped: {mac.error}")
@@ -341,10 +530,19 @@ def run(mac, kreo, view, rows=None):
             kreo, follow, setup = None, None, None
             hands.space.rig = None
         reading, now = mac.newest(), time.perf_counter()
+        if mac.head is not None:
+            head, _ = mac.head.latest()
+            if head is not None:
+                place = head_place(head, *CAMERAS["mac"][2][:2])
+                viewpoint.see(place, head.source_timestamp_ns / 1e9)
+        workshop.eye = viewpoint.eye(now)
         if reading is not None and reading[0] != last_seen:
             beside = kreo.near(reading[0] - KREO_LEAD_S) if kreo is not None else None
             if rows is not None:  # as they were read
-                rows += [_row("mac", reading)] + ([_row("kreo", beside)] if beside is not None else [])
+                head_at = None if place is None else place.tolist()
+                rows.append({**_row("mac", reading), "layered": layered, "head": head_at, "view": viewpoint.on,
+                             **({} if asking is None else {"asked": asking[0]})})
+                rows += [_row("kreo", beside)] if beside is not None else []
             if lenses is not None:
                 reading = lenses["mac"].straight(reading, FOCALS["mac"])
                 beside = beside and lenses["kreo"].straight(beside, FOCALS["kreo"])
@@ -357,8 +555,19 @@ def run(mac, kreo, view, rows=None):
                     hands.space.place(None if follow.lost else follow.rig)  # meanwhile the Mac's camera alone
                     if not follow.lost:
                         follow.rig.save()
+                        if follow.lid:  # the head is elsewhere in the picture, though he did not move
+                            viewpoint.centre()
+                hands.layered = layered
                 shown = hands.step(reading, beside)
-                workshop.hands(reading[0], min(reading[0] - (last_seen or reading[0]), 0.1), shown)
+                if script is None:
+                    workshop.hands(reading[0], min(reading[0] - (last_seen or reading[0]), 0.1), shown)
+                    free = workshop.mode == "idle" and not any(hand.pinched or hand.pulling for hand in shown.values())
+                    way = swipes.step(*reading, free)
+                    if way == "down" and practice is None and workshop.assembly.apart > 0:
+                        act(workshop, "together", now, shown)
+                        notice = "Together", now
+                    elif way in WAYS and practice is None:
+                        notice = act(workshop, "turn", now, shown, (WAYS[way], SWIPE_TURN_DEG, way)), now
             last_seen = stalled = reading[0]
         elif now - stalled > CAMERA_STALL_S:  # no picture: the hands are taken to be gone
             if now - max(last_seen or 0.0, opened) > CAMERA_GIVE_UP_S:
@@ -368,13 +577,53 @@ def run(mac, kreo, view, rows=None):
             stalled = now
         workshop.advance(now, min(now - drawn, 0.1))
         drawn = now
+        if script is not None and setup is None:
+            began = began or now
+            asking = script(now - began)
+            if asking is None:
+                return
+            notice = f"{asking[1]}    {asking[2]:.0f}", now
+        if practice is not None and setup is None:
+            if practice.step(now, workshop.mode, workshop.pose, workshop.settled):
+                workshop.reset(now)
+            layered, notice = practice.layered, (practice.words(workshop.pose), now)
+        while voice is not None and (said := voice.next()) is not None:
+            notice = act(workshop, said[0], now, shown, said[1]) or said[0].capitalize(), now
+            if said[0] == "what":
+                voice.say(notice[0])
+        read = now - notice[1] > WORKSHOP_NOTICE_S + len(notice[0]) * WORKSHOP_READ_S
         cv2.imshow(WINDOW, draw(view, workshop, {} if setup else shown, status_words(kreo, follow, hands), setup,
-                                (mac, kreo)))
+                                (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal))
         key = cv2.waitKey(1) & 0xFF
+        if ord("A") <= key <= ord("Z"):  # caps lock
+            key += 32
         if key in (ord("q"), 27):
             return
-        if key == ord("r"):
+        command = KEYS.get(chr(key))
+        if practice is not None and (command is not None or key in (ord("d"), ord("c"))):
+            continue  # every round is to be done by hand, in the same way
+        if command is not None:
+            if command in ("isolate", "zoom") and (workshop.alone is not None or workshop.hidden):
+                command = "everything"
+            elif command == "run" and workshop.rpm:
+                command = "stop"
+            elif command in ("fine", "exact") and getattr(workshop, command):
+                command = "free"
+            said = act(workshop, command, now, shown)
+            notice = (said, now) if said else notice
+        elif key == ord("n") and practice is not None:
+            practice.skip(now, workshop.pose)
             workshop.reset(now)
+        elif key == ord("d"):
+            layered = not layered
+            notice = ("New depth on" if layered else "New depth off") + (
+                "" if hands.paired or not layered else ", once both cameras see the hand"), now
+        elif key == ord("h"):
+            viewpoint.on = not viewpoint.on
+            viewpoint.centre()
+            notice = "Head view on: this is the middle" if viewpoint.on else "Head view off", now
+            if mac.head is None or mac.head.error is not None:
+                notice = "No head view: the face model is not running", now
         elif key == ord("c") and kreo is not None:
             setup, follow, shown = Setup(), None, {}
             workshop.hands(now, 0.1, {})
@@ -383,39 +632,69 @@ def run(mac, kreo, view, rows=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--record", metavar="NAME", help="save the hand points to recordings/workshop/NAME.json")
+    what = parser.add_mutually_exclusive_group()
+    what.add_argument("--practice", action="store_true", help="bring the engine onto a ghost of it, 12 times, measured")
+    what.add_argument("--grab", metavar="NAME", help="a guided take of about 3 minutes, to teach it a natural grab")
+    what.add_argument("--teach", metavar="GESTURE", help="record a gesture of your own, 15 times (about 90 seconds)")
+    what.add_argument("--ordinary", action="store_true", help="record what hands do when no gesture is meant")
+    parser.add_argument("--voice", action="store_true", help="also listen for words such as \"isolate this\"")
     args = parser.parse_args()
-    take = None
-    if args.record:
-        take = TAKES / f"{args.record}.json"
-        if take.parent != TAKES or take.exists():
-            parser.error(f"{args.record!r} is not a new, plain name")
+    script = (guided.GRAB if args.grab else guided.ORDINARY if args.ordinary
+              else guided.gesture(args.teach) if args.teach else None)
+    if args.record and script:
+        parser.error("this one records already")
+    if args.voice and (args.practice or script):
+        parser.error("--voice is for working, not for --practice or a guided take")
+    take, name = None, args.record or args.grab or args.teach or (args.ordinary and time.strftime("ordinary-%d-%H%M"))
+    if name:
+        folder = GESTURES if args.teach or args.ordinary else TAKES
+        take = folder / f"{name}.json"
+        if take.parent != folder or take.exists():
+            parser.error(f"{name!r} is not a new, plain name")
+    practice = Practice(int(time.time())) if args.practice else None
     if not MODEL_PATH.exists():
         raise SystemExit(f"Missing model file: {MODEL_PATH}. See README.md (Setup).")
-    cameras, rows = [], [] if take else None
+    cameras, voice, rows = [], None, [] if take else None
     try:
         try:
-            cameras.append(HandCamera("mac"))
+            head = LatestHead(FaceLandmarker(FACE_MODEL_PATH)) if FACE_MODEL_PATH.exists() else None
+            cameras.append(HandCamera("mac", head))
         except CameraUnavailable as error:
             raise SystemExit(str(error))
         try:
             cameras.append(HandCamera("kreo"))
         except CameraUnavailable as error:
             print(f"{error} Going on with the Mac's camera alone.", flush=True)
+        if args.voice:
+            try:
+                voice = Voice({part.name for part in PARTS})
+            except OSError as error:
+                print(f"No voice: {error}. Going on without it.", flush=True)
         screen = NSScreen.mainScreen().frame().size
-        view = WorkshopView((int(screen.width) // 4 * 4, int(screen.height) // 4 * 4), engine())
+        view = WorkshopView((int(screen.width) // 4 * 4, int(screen.height) // 4 * 4), PARTS)
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
         cv2.setWindowProperty(WINDOW, cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
-        run(cameras[0], cameras[1] if len(cameras) > 1 else None, view, rows)
+        run(cameras[0], cameras[1] if len(cameras) > 1 else None, view, rows, practice, voice,
+            None if script is None else lambda seconds: guided.asked(script, seconds))
     finally:
+        if voice is not None:
+            voice.close()
         for camera in cameras:
             camera.close()
         cv2.destroyAllWindows()
         if rows:
-            TAKES.mkdir(parents=True, exist_ok=True)
+            take.parent.mkdir(parents=True, exist_ok=True)
             rig = Rig.load()
             take.write_text(json.dumps({"size": CAMERAS["mac"][2][:2], "frames": rows, "rig": rig and {
                 "turn": rig.turn.tolist(), "shift": rig.shift.tolist(), "focal": rig.focal}}), encoding="utf-8")
             print(f"Saved {take}")
+            if args.teach:
+                print("Asked {} times. A hand was seen in {}, by both cameras in {}.".format(*guided.seen(rows)))
+        if practice is not None and practice.done:
+            TAKES.mkdir(parents=True, exist_ok=True)
+            with open(TAKES / "practice.jsonl", "a", encoding="utf-8") as log:
+                log.write(json.dumps({"when": time.strftime("%Y-%m-%d %H:%M"), "rounds": practice.rows()}) + "\n")
+            print(*practice.summary(), sep="\n")
 
 
 if __name__ == "__main__":

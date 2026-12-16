@@ -624,7 +624,7 @@ RIG_DISAGREE_CM = 18.0
 RIG_REACH_CM = (12.0, 110.0)
 # Setting up the Kreo: this long with one open hand, covering at least this much distance.
 RIG_SETUP_S = 10.0
-RIG_SETUP_RANGE_CM = 12.0
+RIG_SETUP_RANGE_CM = 8.0
 # A set-up is kept only if it fits. Over 39 stretches of ten seconds in the workshop's takes, the 34 good ones:
 # four pictures in five within 0.010 Kreo picture heights, the palm's length within 12% (its middle half), and
 # the palm facing within 39 degrees of what each camera reads alone. The 5 bad ones each broke one of these.
@@ -637,7 +637,15 @@ RIG_FACING_DEG = 45.0
 # One look in ten misses with nothing moved, so it takes RIG_SLIPPED_LOOKS in a row.
 RIG_WATCH = 60
 RIG_SLIPPED = 0.025
-RIG_SLIPPED_LOOKS = 3
+RIG_SLIPPED_LOOKS = 4
+# The Mac's lid turns on its hinge, some LID_HINGE_CM below the camera, so a tilted lid is one unknown: two seconds
+# of hand give it, where a moved Kreo takes ten and reaching in and out. In the take `depth2` the lid stood 11
+# degrees from where it ended, and with that one angle the miss fell from 0.10 to 0.01.
+LID_HINGE_CM = 21.0
+LID_TILT_DEG = 30.0  # looked for this far either way
+# Past this the old place is no use at all. Nearer, it still serves until a new one misses by half as much.
+RIG_LOST = 0.05
+RIG_BETTER = 0.6
 # A place found from ten seconds was up to 20 cm out, and from a whole take 2 or 3: it is worked out again at
 # twice the samples each time, until there are this many times as many.
 RIG_SETTLED = 8
@@ -651,6 +659,11 @@ RIG_JUMP_CM = 3.0
 # this (0.67 cm in the middle, 1.02 for nine in ten), and its leaps beyond the Mac's own turn are taken out.
 RIG_PALM_CM = 1.2
 RIG_TURN_JUMP_DEG = 15.0
+# What a camera's own reading of a hand is out by (depth.py): across its lines of sight in picture heights, and along
+# them in cm, what the whole hand shares and what is each point's own. Found by maximum likelihood over the takes
+# `third`, `fourth` and `wrist`; over `cup`, `moved` and `parts` the layers then disagreed by 0.84, 1.26 and
+# 0.67 times what these say (1 is right). The lenses are not measured yet, and that is in these numbers.
+DEPTH_ERRORS = {"mac": (0.0152, 4.4, 1.0), "kreo": (0.0181, 8.8, 1.0)}
 DEPTH_BLEND_S = 0.5  # a change between one camera and two is faded in over about this long
 # A lowered hand sat 0.40 to 0.45 picture heights below the middle, raised hands at most 0.21.
 WORKSHOP_LOWERED = 0.33
@@ -676,6 +689,54 @@ WORKSHOP_TURN_MAX_DEG_S = 240.0
 WORKSHOP_REST_CM = (0.0, 5.0, 46.0)
 WORKSHOP_REACH = 0.8
 WORKSHOP_EYE_CM = 62.0  # how far in front of the middle of the scene the viewer is
+# The head moves the eye (viewpoint.py). The screen's half height, about 9.8 cm, shows 19 cm of scene, and the eye is
+# nearer in the scene than he is in life (62 cm for some 106), so for things behind the glass to shift as real
+# ones would it moves 19 / 9.8 * 62 / 106 = 1.1 cm for each cm of his. The first second says where the middle is.
+WORKSHOP_HEAD_GAIN = 1.1
+WORKSHOP_HEAD_SAMPLES = 12
+WORKSHOP_HEAD_EASE_S = 0.07  # about one head reading: it comes 15 times a second and the picture 90
+WORKSHOP_HEAD_HOME_S = 0.8
+WORKSHOP_EYE_LIMITS_CM = ((-40.0, -25.0, 48.0), (40.0, 25.0, 100.0))
+# Precision. Fine: so much of the hand's move and turn comes through. Exact: the model stays in place and turns
+# about one axis of the screen, the first the hand turns WORKSHOP_LOCK_DEG about, in steps. A still palm reads
+# within 3.5 degrees and at worst 10, so a step of 15 is the smallest a hand can aim at, and the next one
+# starts WORKSHOP_STEP_PAST of a step on.
+WORKSHOP_FINE = 0.25
+WORKSHOP_STEP_DEG = 15.0
+WORKSHOP_STEP_PAST = 0.65
+WORKSHOP_LOCK_DEG = 10.0
+# Said to it: turned at this speed, or slowly until told to stop, and by this much when no number was said. A part
+# zoomed into fills this much of the scene's height, half of it.
+WORKSHOP_TURN_DEG_S = 120.0
+WORKSHOP_KEEP_DEG_S = 30.0
+WORKSHOP_SAID_DEG = 45.0
+WORKSHOP_ECHO_S = 0.4  # after it has spoken it goes on not listening, for the sound to die away
+WORKSHOP_ZOOM_CM = 9.0
+# His swipe (swipe.py). Distances in picture heights. In his take the ten sideways ones went 0.57 to 0.98 across at 1.5
+# to 5.8 a second, with no more than a fifth of that up or down; all ten are found with SWIPE_FAR from 0.4 to 0.55.
+SWIPE_FAR = 0.45
+SWIPE_FAST = 1.2
+SWIPE_FASTEST = 7.0  # faster than this is two hands taken for one another
+SWIPE_LEVEL = 0.5  # at most this much up or down for each bit across
+SWIPE_S = 0.45  # within this long
+SWIPE_GAP_S = 0.3  # a blurred hand is missed for this long at most
+SWIPE_STRAIGHT = 1.15  # a finger is straight with its tip this much further from the wrist than its joint
+SWIPE_OPEN = 2  # straight fingers, in the middle picture of the sweep: blurred ones read as closed
+SWIPE_SAME = 0.1  # two hands this near each other are one hand found twice
+SWIPE_REST_S = 1.0  # the next one counts this long after
+SWIPE_TURN_DEG = 90.0
+# Downwards (the take `swipe-down`): from the upper half of the picture to near its edge, where the hand is often lost.
+SWIPE_DOWN_FAR = 0.4
+SWIPE_DOWN_S = 0.5
+SWIPE_DOWN_GAP_S = 0.45
+SWIPE_DOWN_FROM = -0.05  # it begins no lower than this, from the middle of the picture
+SWIPE_DOWN_LEVEL = 0.35  # at most this much across for each bit down
+# Practice (practice.py): a round is done when it is let go this near the ghost: cm, degrees, share of size.
+WORKSHOP_MATCH = (2.0, 10.0, 0.12)
+WORKSHOP_ROUNDS = 12
+WORKSHOP_DROPPED_S = 0.7  # taken again this soon after letting go: the hold broke
+WORKSHOP_NOTICE_S = 2.5  # how long the words stay that say what a key did
+WORKSHOP_READ_S = 0.05  # and so much longer for each letter
 WORKSHOP_TOUCH_CM = 1.5  # a hand this close beside the model, as seen on the screen, is on it
 # and a pinch this close takes it. In the take `second` 9 of 11 pinches beside the model were 2.5 to 8 cm
 # off it, and most of them went on to tilt the hand by 45 to 110 degrees: they were meant to hold it.
@@ -696,6 +757,33 @@ WORKSHOP_SCALE = (0.3, 4.0)
 # model grown larger may go further across and up by as much, so that any part of it can be looked at.
 # At (18, 11) it was stopped for 15 of the 86 seconds of holding in `first` and `second`.
 WORKSHOP_BOUNDS_CM = (24.0, 15.0, 40.0)
+# Pulled apart: thumb and middle finger together with the index finger held clear of them, by this much and at least
+# this far from the thumb. Over 13 minutes of holding in the takes it came up 5 times, never by a hand that then
+# moved; of his scrolling pinches in `accept_scroll` it catches three in five, the index being nearly closed in
+# the rest. One hand going up, or two going apart, by WORKSHOP_APART_CM in the scene opens the model fully.
+WORKSHOP_PULL_INDEX = 0.25
+WORKSHOP_PULL_CLEAR = 0.10
+WORKSHOP_APART_CM = 12.0
+WORKSHOP_APART_SHRINK = 0.32
+WORKSHOP_APART_S = 0.8  # by itself, with the key
+# Nearly together is together. Past WORKSHOP_PARTS_APART a hand takes the part it is on, not the whole.
+WORKSHOP_TOGETHER = 0.06
+WORKSHOP_PARTS_APART = 0.2
+WORKSHOP_SEAT_CM = 3.0  # a part let go this near its place goes back into it
+# A second pinch this soon after a part was taken: both hands were meant for the whole model.
+WORKSHOP_BOTH_S = 0.4
+# A part slides off the whole model along its own way, and over this much more it comes free into the hand.
+WORKSHOP_CLEAR_CM = 2.0
+# A hand on a wheel of the engine: the way it goes in its first bit says whether it slides the wheel off or turns it.
+# Looked at from within about 45 degrees of its axle it is turned by going round, else by rolling its near side.
+WORKSHOP_DECIDE_CM = 1.0
+WORKSHOP_ROUND = 0.7
+# Running by itself, in turns a minute: slow, as it is to be looked at. It speeds up and dies away over ENGINE_EASE_S.
+ENGINE_RPM = 30.0
+ENGINE_RPM_STEP = 1.6
+ENGINE_RPM_LIMITS = (8.0, 130.0)
+ENGINE_EASE_S = 0.9
+ENGINE_GLOW = 3.0  # how much brighter a piston is as its mixture is lit, against one that is held
 # A throw: let go while turning faster than this. The spin fades to a third in WORKSHOP_SPIN_S.
 WORKSHOP_THROW_DEG_S = 60.0
 WORKSHOP_SPIN_S = 2.0
