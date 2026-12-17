@@ -859,11 +859,13 @@ CIRCUIT_REWIND_S = 5.0
 CIRCUIT_LIT_A = 0.0005  # an LED with more than this through it is seen to be lit, when its blinks are counted
 # One hand reaches the whole bench (reach.py). In five takes a still or careful hand went at up to 5 cm/s, the middle
 # of all holding, and one on its way at 10 to 30.
-REACH_SLOW_CM_S = 5.0  # up to this the part goes as the hand does
-REACH_FAST_CM_S = 16.0  # and from this so many times as far, away from where the hand came up and back towards it
-REACH_AWAY, REACH_BACK = 3.2, 2.4
+REACH_GAIN = 2.0  # the screen goes this many times as far as the hand
+REACH_MIDDLE_CM = (0.0, -2.0)  # the hand that is at the middle of the screen; in the takes the two kept about this
+REACH_SLOW_CM_S = 5.0  # up to this it goes as the hand does
+REACH_FAST_CM_S = 16.0  # and from this the whole of REACH_GAIN
+REACH_OFF_CM = 3.0  # the most that slow moves put it off its place
+REACH_HOME_CM = 4.0  # a quick hand makes up for that over about this much of its way
 REACH_SPEED_S = 0.08
-REACH_JUMP_CM_S = 200.0  # no hand is this quick: the camera found it elsewhere, and that goes no further than it is
 REACH_KEEP_S = 1.5  # a hand not seen for this long begins anew, where it is
 REACH_LIMITS_CM = ((-29.0, -18.0), (29.0, 18.0))  # the screen
 REACH_SLACK_CM = 0.08  # a still hand trembles by 0.03, at times 0.1: it is followed from this far behind

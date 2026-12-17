@@ -63,6 +63,7 @@ class Hand:
     arm: Optional[np.ndarray] = None  # the point near the wrist, in the scene; None: not known, `point` serves
     pulling: bool = False  # thumb and middle finger together
     own: Optional[np.ndarray] = None  # where on the glass the hand itself is, when `point` is taken further (reach.py)
+    side: str = ""  # "L" or "R", his own, or not known
 
 
 @dataclass

@@ -1005,10 +1005,6 @@ class CircuitShop(Workshop):
             return key
         return (DRAWERS[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
 
-    def holding(self):
-        """The hands that move the view."""
-        return self._moving.keys()
-
     def part_of(self, track):
         return self._in_hand[track].key[0] if track in self._in_hand else None
 

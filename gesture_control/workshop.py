@@ -16,7 +16,7 @@ import math
 import textwrap
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -104,6 +104,7 @@ _PLAIN = (
     "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
 )  # the rest ask for something
 _SHORT = 60  # letters in a line
+_SIDE = {"Left": "R", "Right": "L"}  # the model takes the mirrored picture for a plain one: so in 5,057 of 5,072
 _WHITE, _DIM, _AMBER, _INK = (245, 240, 235), (186, 180, 174), (70, 180, 255), (34, 32, 30)
 
 
@@ -174,6 +175,7 @@ class Hands:
         self._joined = {name: JoinedTurn() for name in TRACK_IDS}
         self._turns = {name: SmoothTurn() for name in TRACK_IDS}
         self._last = {}  # track -> its last (point, turn, arm)
+        self._sides = {name: Counter() for name in TRACK_IDS}  # which hand it was called, since it came up
 
     def step(self, reading, kreo):
         """{track: Hand} for one Mac reading beside the Kreo's of the same moment, or None."""
@@ -214,10 +216,13 @@ class Hands:
                 self._last[name] = (in_scene(placed[name].position),
                                     None if turn is None else self._turns[name](turn, now),
                                     in_scene(placed[name].arm))
+                self._sides[name][_SIDE.get(seen[name].handedness_label, "")] += 1
             elif not closed and not pulling:  # a held hand lost for a moment stays where it was
+                self._sides[name].clear()
                 continue
             point, turn, arm = self._last[name]
-            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling)
+            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling,
+                               side=max(self._sides[name], key=self._sides[name].get, default=""))
         return hands
 
     def _pulling(self, name, index, middle, point, now):
@@ -424,6 +429,9 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         cv2.circle(picture, centre, radius, _INK, 4, cv2.LINE_AA)
         cv2.circle(picture, centre, radius, _AMBER if hand.pinched else _WHITE,
                    2 if hand.pinched or name in near else 1, cv2.LINE_AA)
+        if hand.side:
+            _words(picture, hand.side, (centre[0] - radius - 20, centre[1] + 6),
+                   _AMBER if hand.pinched else _WHITE, 0.6)
         if hand.pinched or hand.pulling:
             cv2.circle(picture, centre, max(radius // 3, 2), _AMBER, -1, cv2.LINE_AA)
             rings.append(centre)
@@ -585,7 +593,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
         if setup is None and script is None:
             shown = lead.at(now)
             if isinstance(workshop, CircuitShop):
-                shown = reach.step(now, shown, workshop.holding())
+                shown = reach.step(now, shown)
             workshop.hands(now, min(now - drawn, 0.1), shown)
         workshop.advance(now, min(now - drawn, 0.1))
         drawn = now

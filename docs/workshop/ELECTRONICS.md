@@ -101,6 +101,10 @@ designs, and to be told what is missing against real electronics and robotics.
   nothing slides the table. A hand goes by its direction alone, not its distance, so one camera does as well as two:
   a slow hand is then within 2.5 mm at 95% of the time (3.5 with distance), and 79 of 80 wires find their hole.
   More steadying on top found 78, so there is none.
+- **Reach.** Each place of a hand is a place on the screen, the same for both hands, twice as far from the middle
+  (`reach.py`). The first try went further the quicker the hand moved, with no place of its own: in five takes the two
+  cursors were then on each other's side for 58% of the time, and the tracker had mixed the hands up 0 times. Now 0%.
+  Each cursor has its hand's letter, L or R.
 - **Ruby designs.** Typed, with the live model: "I want an LED that blinks about once a second" became a 555 circuit she worked out, wired
   and switched on, and "twice as fast" the right smaller capacitor. First tries found two faults of ours: only four things were
   taken in one sentence, and "47k resistor 2" was taken for the first one. She is now told how often an LED really blinks, as
