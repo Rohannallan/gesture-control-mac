@@ -64,6 +64,7 @@ GESTURES = ROOT / "recordings" / "gestures"
 WINDOW = "Workshop"
 SETUP_SAMPLES = round(RIG_SETUP_S * CAMERAS["mac"][2][2])
 MODELS = ROOT / "models" / "workshop"  # his own: STL, OBJ and GLB files
+PROJECTS = ROOT / "projects"  # what he builds on the electronics bench
 HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarter turn, down: together    "
         "Thumb and middle finger, up or apart: pull it apart    "
         "Two quick pinches: reset",
@@ -76,19 +77,25 @@ HINT_CIRCUIT = ("Pinch: take a leg, a wire's end or a part    Turn your wrist: t
                 "Quick pinch on the battery: power    Pinch the board: hold it",
                 "Space: next    N: hint    L: learner or expert    V: inside the board    G: power    U: undo    "
                 "R: clear    M: next model    Q: quit")
+HINT_EXPERT = ("Pinch in the box: take a part, or open a drawer    Drop it there: put it away    "
+               "Turn your wrist: turn a part or a dial    Hand over a sensor: shade or warm it",
+               "T: slow motion    Y: rewind    P: pause    K: keep it    X: export    N: hint    L: learner    "
+               "V: inside the board    G: power    U: undo    R: clear    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
           "exhaust manifold"}  # enough to line up with
 KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
         "z": "zoom", "g": "run", "w": "what", "o": "ordered", "k": "cut", "b": "build", "n": "hint",
         "m": "next model", "j": "sound off"}
-KEYS_CIRCUIT = {" ": "next", "l": "lesson", "v": "inside", "1": "answer", "2": "answer", "3": "answer"}
+KEYS_CIRCUIT = {" ": "next", "l": "lesson", "v": "inside", "1": "answer", "2": "answer", "3": "answer", "t": "slow",
+                "y": "rewind", "p": "pause", "k": "save", "x": "export"}
 # A key pressed again: whether that is on -> what turns it off.
 _OFF = {"ordered": (lambda bench: bench.workshop.ordered and bench.build is None, "any order"),
         "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build"),
         "sound off": (lambda bench: not bench.sound, "sound on")}
-ALOUD = ("what", "hint", "commands", "open", "next model", "build")  # what is asked for to be answered, not only done
+ALOUD = ("what", "hint", "commands", "open", "next model", "build", "measure", "projects", "export",
+         "open project")  # what is asked for to be answered, not only done
 _REFUSALS = ("I could not", "There is no", "Nothing in", "Put a hand", "Let go", "No build", "The build is on",
-             "It is ")
+             "It is ", "There is ", "Those ", "Say which", "Say what", "Nothing", "In the lesson", "They are joined")
 _PLAIN = (
     "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
 )  # the rest ask for something
@@ -385,6 +392,8 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         lit[hint] = ENGINE_GLOW
     electronics = isinstance(workshop, CircuitShop)
     if electronics:
+        if view.parts is not workshop.drawn:  # something came out of the box, or went back
+            view.load(workshop.drawn)
         lit = workshop.glow(now, hands)
         for name, (skin, _) in workshop.cables().items():
             view.reshape(name, skin)
@@ -444,7 +453,8 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
         if not hands and not caption:  # out of the way while he works
-            for line, text in enumerate(reversed(HINT_CIRCUIT if electronics else HINT)):
+            for line, text in enumerate(reversed(
+                    HINT if not electronics else HINT_EXPERT if workshop.lesson is None else HINT_CIRCUIT)):
                 _words(picture, text, (28, height - 28 - 24 * line), _DIM, 0.5)
         return picture
     _words(picture, setup.why, (28, height - 60), _WHITE, 0.7)
@@ -599,9 +609,12 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             workshop = bench.workshop
             view.load(bench.parts)
         read = now - notice[1] > WORKSHOP_NOTICE_S + len(notice[0]) * WORKSHOP_READ_S
-        cv2.imshow(WINDOW, draw(view, workshop, {} if setup else shown, status_words(kreo, follow, hands), setup,
-                                (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal,
-                                bench, now))
+        picture = draw(view, workshop, {} if setup else shown, status_words(kreo, follow, hands), setup,
+                       (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal, bench, now)
+        if bench.picture_to is not None:
+            cv2.imwrite(str(bench.picture_to), draw(view, workshop, {}, _PLAIN[0], bench=bench, now=now))
+            bench.picture_to = None
+        cv2.imshow(WINDOW, picture)
         key = cv2.waitKey(1) & 0xFF
         if ord("A") <= key <= ord("Z"):  # caps lock
             key += 32
@@ -613,6 +626,8 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             what = chr(key) if command == "answer" else None
             if command == "lesson" and workshop.lesson is not None:
                 command = "expert"
+            elif command == "pause" and workshop.pace == 0.0:
+                command = "normal speed"
         if practice is not None and (command is not None or key in (ord("d"), ord("c"))):
             continue  # every round is to be done by hand, in the same way
         if command is not None:
@@ -664,7 +679,7 @@ def main():
         parser.error("this one records already")
     if args.voice and (args.practice or script):
         parser.error("--voice is for working, not for --practice or a guided take")
-    bench = Bench(MODELS, TAKES / "builds.jsonl")
+    bench = Bench(MODELS, TAKES / "builds.jsonl", PROJECTS)
     if args.model != "engine":
         if args.practice or script:
             parser.error("--model is for working: practice and the guided takes have the engine")

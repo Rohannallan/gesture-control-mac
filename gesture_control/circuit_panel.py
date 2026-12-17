@@ -8,13 +8,16 @@ import numpy as np
 
 from gesture_control.circuit import LED_MOST_A, RESISTOR_MOST_W
 from gesture_control.circuit_lesson import STEPS, TITLE
-from gesture_control.circuit_parts import BY_NAME
+from gesture_control.circuit_parts import label
+from gesture_control.circuit_sense import turns
 from gesture_control.circuit_shop import BUTTONS
 
 _PLACE = -0.98, 0.43, 0.98, 0.96  # left, low, right, high, in halves of the screen's height from its middle
 _CARD, _EDGE, _FAINT = (244, 248, 249), (186, 190, 192), (216, 220, 222)  # BGR
 _INK, _SOFT, _DO, _RED = (34, 32, 30), (84, 80, 76), (150, 84, 20), (40, 40, 200)
-_NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode"}
+_NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "slow": "Slow motion",
+          "rewind": "Rewind 5 s"}
+_ROWS, _COLUMNS = 5, 3
 
 
 class Panel:
@@ -31,7 +34,7 @@ class Panel:
         taught = shop.lesson is not None
         what = h, w, tuple(sorted(pointed)), taught, (_lesson if taught else _instruments)(shop)
         if not taught:  # no taller than what is on it
-            low = top + round((104 + 28 * min(max(len(what[-1][1]), 1), 5)) * h / 980)
+            low = top + round((104 + 28 * min(max(len(what[-1][1]), 1), _ROWS)) * h / 980)
         if what != self._made:
             self._made, self._unit = what, h / 980
             self._card = np.zeros((low - top, right - left, 3), np.uint8)
@@ -40,7 +43,8 @@ class Panel:
             for name in shop.buttons():
                 x, y, x2, y2 = _box(BUTTONS[name], w, h)
                 answer = name.startswith("answer")
-                words = f"{name[-1]}   {shop.lesson.step.asks[int(name[-1]) - 1]}" if answer else _NAMES[name]
+                words = f"{name[-1]}   {shop.lesson.step.asks[int(name[-1]) - 1]}" if answer else (
+                    "Normal speed" if name == "slow" and shop.pace != 1.0 else _NAMES[name])
                 self._button(words, (x - left, y - top, x2 - left, y2 - top), name in pointed,
                              strong=answer or name == "next")
             cv2.rectangle(self._card, (0, 0), (right - left - 1, low - top - 1), _EDGE, 1, cv2.LINE_AA)
@@ -61,17 +65,17 @@ class Panel:
         else:
             self._several(why, 24, y + 6, 15.5, _SOFT, 400, 740)
 
-    def _draw_instruments(self, power, rows):
-        self._words("Instruments", 24, 34, 15, _DO, 500)
+    def _draw_instruments(self, power, rows, head, _):
+        self._words(head, 24, 34, 15, _DO, 500)
         self._words(power, 24, 72, 27, _INK, 600)
         if not rows:
-            self._words("Nothing is on the board yet. What you put in shows its volts, current and heat here.",
-                        24, 112, 16, _SOFT)
+            self._words("Take a part out of the box with a pinch, or ask for it. "
+                        "What is in the board shows its numbers here.", 24, 112, 16, _SOFT)
         for i, (name, volts, amps, watts, share) in enumerate(rows):
-            x, y = 24 + 306 * (i // 5), 108 + 28 * (i % 5)
+            x, y = 24 + 306 * (i // _ROWS), 108 + 28 * (i % _ROWS)
             colour = _RED if share is not None and share > 1 else _SOFT
             self._words(name, x, y, 14.5, colour, 500)
-            self._words(f"{volts}   {amps}   {watts}", x + 136, y, 14.5, colour)
+            self._words(f"{volts}   {amps}   {watts}", x + 106, y, 14.5, colour)
             if share is not None:  # how much of what it can take
                 cv2.line(self._card, self._at(x, y + 7), self._at(x + 270, y + 7), _FAINT, 1)
                 cv2.line(self._card, self._at(x, y + 7), self._at(x + 270 * min(share, 1), y + 7),
@@ -121,17 +125,24 @@ def _lesson(shop):
 
 def _instruments(shop):
     rows = []
-    for name, device in BY_NAME.items():
-        if device.kind == "battery" or not shop.placed(name):
+    for name, device in shop.devices.items():
+        if device.kind in ("battery", "wire", "meter") or not shop.placed(name):
             continue
-        reading = shop.readings[name]
+        reading = shop.reading(name)
         share = (reading.amps / LED_MOST_A if device.kind == "led" else reading.watts / RESISTOR_MOST_W
                  if device.kind == "resistor" else None)
-        read = f"{reading.volts:.2f} V", f"{reading.amps * 1000:.1f} mA", f"{reading.watts * 1000:.0f} mW"
+        read = (f"{abs(reading.volts):.2f} V", f"{abs(reading.amps) * 1000:.1f} mA",
+                f"{abs(reading.watts) * 1000:.0f} mW")
+        if device.kind == "motor":
+            read = *read[:2], f"{turns(shop, name):.0f} rpm"
+        elif device.kind == "display":
+            read = f"{sum(bar.startswith(name) for bar in shop.bars())} bars lit", "", ""
         if name in shop.state.burnt:
             read = "burnt out", "", ""
-        rows.append((name.replace(" resistor", "").replace("led", "LED"), *read,
-                     share and round(max(share, 0.0), 2)))
-    out = shop.readings["battery"]
+        rows.append((label(name), *read, share and round(max(share, 0.0), 2)))
+    out, most = shop.readings["battery"], _ROWS * _COLUMNS
+    if len(rows) > most:
+        rows = [*rows[:most - 1], (f"and {len(rows) - most + 1} more", "", "", "", None)]
     power = f"{out.volts:.2f} V    {out.amps * 1000:.1f} mA    {out.watts:.2f} W" if shop.state.on else "Power off"
-    return power, tuple(rows)
+    pace = {1.0: "", 0.0: "   time stands still"}.get(shop.pace, f"   slow motion, {1 / (shop.pace or 1):.0f} times")
+    return power, tuple(rows), f"{shop.project or 'Instruments'}{pace}", shop.pace

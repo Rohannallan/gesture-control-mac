@@ -7,19 +7,48 @@ model, in workshop_words.py, and what neither knows goes to Ruby's conversation 
 
 import re
 
+from gesture_control.circuit_library import KINDS, WIRES, kind_of, resistor
 from gesture_control.circuit_parts import BOARD
 
+_NUMBER = r"\d+(?:\.\d+)?"
 _SAME = (  # what is heard -> what it is called here
     (r"\bl\.? ?e\.? ?d\.?\b|\blead light\b", "led"),
-    (r"\b(?:four seventy|four hundred (?:and )?seventy|470)(?: ohms?)?\b", "470 ohm"),
-    (r"\b(?:a hundred|one hundred|100)(?: ohms?)?\b", "100 ohm"),
-    (r"\b(?:ten k|10 k|10k|ten thousand|10 ?000|10 kilo|ten kilo)(?: ?ohms?)?\b", "10k"),
     (r"(?<!let)['’]s\b", ""),
+    (r"(\d),(?=\d{3}\b)", r"\1"),
+    (r"\b(?:four seventy|four hundred (?:and )?seventy|470)(?: ohms?)?\b", "470 ohm"),
+    (r"\b(?:a hundred|one hundred|100) ohms?\b|\b(?:a hundred|one hundred|100)(?= (?:one|resistor)\b|$)", "100 ohm"),
+    (r"\b(?:ten k|ten kilo|ten thousand)\b", "10k"),
+    (rf"\b({_NUMBER}) ?(?:k|kilo)(?: ?ohms?)?\b", r"\1k"),
+    (r"\b(\d+)k(\d)\b", r"\1.\2k"),
+    (rf"\b({_NUMBER}) ?(?:m|meg|mega)(?: ?ohms?)?\b", r"\1m"),
+    (rf"\b({_NUMBER}) ?(?:micro ?farads?|microfarads?|uf|mike)\b", r"\1 uf"),
+    (rf"\b({_NUMBER}) ?(?:nano ?farads?|nanofarads?|nf)\b", r"\1 nf"),
+    (r"\b(?:plus|positive|red) (?:rail|line)\b", "plus rail"),
+    (r"\b(?:minus|negative|ground|black|blue) (?:rail|line)\b", "minus rail"),
     (r"\b(?:positive|plus side|plus lead|red lead)\b", "plus"),
-    (r"\b(?:negative|minus side|minus lead|black lead|ground)\b", "minus"),
-    (r"\b(470 ohm|100 ohm|10k) one\b", r"\1"),
-    (r"\b(470 ohm|100 ohm|10k)\b(?! resistor)", r"\1 resistor"),
-    (r"\blight\b", "led"),
+    (r"\b(?:negative|minus side|minus lead|black lead)\b", "minus"),
+    (rf"\b({_NUMBER}(?: ohm|k|m)) one\b", r"\1"),
+    (rf"\b({_NUMBER}(?: ohm|k|m))\b(?! resistor)", r"\1 resistor"),
+    (rf"\b({_NUMBER} (?:uf|nf))\b(?! capacitor)(?: cap\b)?", r"\1 capacitor"),
+    (r"\bphoto ?(?:resistor|cell)\b|\bl ?d ?r\b|\blight dependent resistor\b", "light sensor"),
+    (r"\bthermistor\b|\b(?:heat|warmth|temp) sensor\b", "temperature sensor"),
+    (r"\blight\b(?! sensor)", "led"),
+    (r"\b(?:potentiometer|pot|knob)\b", "dial"),
+    (r"\b(?:push ?)button\b", "button"),
+    (r"\b(?:multi ?meter|volt ?meter)\b", "meter"),
+    (r"\bvoltage regulator\b", "regulator"),
+    (r"\b(?:ne ?)?(?:555|triple five|five five five|five fifty five)(?: (?:timer|chip))*\b|\btimer(?! chip)\b",
+     "timer chip"),
+    (r"\b(?:operational amplifier|opamp|amplifier)\b", "op amp"),
+    (r"\bn ?p ?n\b(?: transistor)?", "npn transistor"),
+    (r"\bp ?n ?p\b(?: transistor)?", "pnp transistor"),
+    (r"\bmos ?fet(?: transistor)?\b", "mosfet"),
+    (r"\b(nand|nor|xor|and|or|not) (?:gate|gates)\b", r"\1 chip"),
+    (r"\binverter\b", "not chip"),
+    (r"\bflip ?flop\b(?! chip)", "flip flop chip"),
+    (r"\b(?:decade )?counter\b(?! chip)", "counter chip"),
+    (r"\b(?:seven|7) segment(?: display)?\b|\b(?<!number )display\b", "number display"),
+    (r"\binductor\b", "coil"),
     (r"\blong (?:side|lead|pin)\b", "long leg"),
     (r"\bshort (?:side|lead|pin)\b", "short leg"),
     (r"\b(?:bread ?)?board\b", BOARD),
@@ -27,13 +56,62 @@ _SAME = (  # what is heard -> what it is called here
 _FILLER = re.compile(
     r"\b(?:the|a|an|please|can you|could you|would you|now|just|my|me|one of|okay|ok|so|then|first|up)\b"
 )
-_KIND = r"(?:red |green )?led|(?:470 ohm |100 ohm |10k )?resistor|switch|(?:yellow |blue |white |orange )?wire|battery"
-_END = r"long leg|short leg|left leg|right leg|left pin|middle pin|right pin|plus|minus|one end|other end"
-_THING = rf"(?:(?:{_END}) (?:end )?(?:of |on |from )?(?:{_KIND})|(?:{_KIND})(?: (?:{_END}))?|plus|minus|{BOARD})"
+_FIXED = "|".join(sorted((re.escape(name) for name in KINDS if not name.endswith((" led", " wire"))),
+                         key=len, reverse=True))
+_KIND = (rf"(?:(?:red|green|yellow|blue|white) )?led|(?:{_NUMBER}(?: ohm|k|m) )?resistor|"
+         rf"(?:{_NUMBER} (?:uf|nf) )?capacitor|"
+         rf"(?:(?:{'|'.join(WIRES)}) )?wire|{_FIXED}|diode|transistor")
+# The ends that a sentence can name without doubt. Any pin has its number too.
+_ENDS = {end for kind in KINDS.values() for end in kind.device.ends
+         if len(end) > 2 and end not in ("out", "dot", "common", "supply", "ground")}
+_END = "|".join(["left leg", "right leg", r"pin \d+", "ground", "supply", "common",
+                 *sorted(map(re.escape, _ENDS), key=len, reverse=True)])
+_ONE = rf"(?:{_KIND})(?: \d+)?"
+_THING = (rf"(?:plus rail|minus rail|(?:{_END}) (?:end )?(?:of |on |from )?(?:{_ONE})|(?:{_ONE})(?: (?:{_END}))?|"
+          rf"plus|minus|ground|{BOARD})")
 _IT = r"(?:it|this|that|this one|that one)"
+_ORDER = {"second": "2", "third": "3", "fourth": "4", "fifth": "5", "other": "2"}
+_COUNT = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+          "ten": "10", "fifteen": "15", "twenty": "20"}
+_SHARES = {"all way": "100", "full": "100", "maximum": "100", "max": "100", "all way down": "0", "zero": "0",
+           "minimum": "0", "all way to zero": "0", "halfway": "50", "half "
+           "way": "50", "half": "50", "middle": "50", "down": "down", "": "up"}
+_DRAWER_WORDS = (r"basics|leds?|wires?", r"resistors?", r"capacitors?|sensors?|diodes?|store|stores|sense",
+                 r"switch(?:es|ing)?|power|transistors?|timers?|switch and power", r"logic|gates?|chips?|displays?")
+_SECONDS = r"(\d+|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty)"
 _WAYS = [
     (re.compile(way), command)
     for way, command in (
+        (r"(?:slow motion|slow (?:time|it|everything)(?: down)?|slow down(?: time)?|slower)", "slow"),
+        (r"(?:pause|freeze|stop)(?: time)|pause|freeze(?: it)?", "pause"),
+        (r"(?:normal|full|real) (?:speed|time)|resume|play|unfreeze|unpause|speed(?: it)?|real time", "normal speed"),
+        (rf"rewind(?: (?:by |last )?{_SECONDS} seconds?)?|(?:go )?back {_SECONDS} seconds?|go back in time", "rewind"),
+        (r"save(?: (?:it|this|project|build|circuit|this project|this build))*(?: (?:as|called|under) (.+))?", "save"),
+        (r"(?:open|load|bring back) (?:project|build|saved project) (?:called )?(.+)|(?:open|load) (last build)",
+         "open project"),
+        (r"(?:show|list|what are|which)?(?: saved)? ?(?:projects|builds)(?: do i have| have i saved| are there)?"
+         r"|what have i (?:saved|built)", "projects"),
+        (r"export(?: (?:it|this|everything|project|build|circuit|this project|as reference|for real))*"
+         r"|(?:make|give|write|get)(?: (?:parts list|shopping list|build guide|reference))+", "export"),
+        *((rf"(?:(?:open|show|go to|pull|get)(?: (?:out|to))? )?(?:drawer (?:with|of|for) )?(?:{words})(?: drawer)?"
+           if i != 0 else rf"(?:open|show|go to)(?: to)? (?:{words})(?: drawer)", f"drawer {i}")
+          for i, words in enumerate(_DRAWER_WORDS)),
+        (rf"(?:measure|read|check)(?: (?:volts?|voltage))?(?: (?:across|on|over|of|between|at|from))? ({_THING})"
+         rf"(?: (?:and|to) ({_THING}))?", "measure"),
+        (rf"(?:set|switch|change|put|turn)?(?: ?(?:{_ONE}))? ?(?:to )?(?:measure "
+        rf")?(volts|voltage|amps|current|ohms|resistance)",
+         "meter"),
+        (rf"(?:turn|set|put|move)(?: ({_THING}))?(?: ?to)? (\d+) ?percent", "dial"),
+        (rf"(?:turn|set|put) (dial(?: \d+)?)(?: ?to)? ?({'|'.join(filter(None, _SHARES))}|)(?: way)?", "dial"),
+        (r"(?:hold|keep)(?: down)? ((?:button|motor)(?: \d+)?)(?: (?:down|still|pressed))?", "hold"),
+        (rf"(?:let go of|release|free) ({_THING})", "let go"),
+        (rf"(?:uncover|light) ({_THING})|(?:take|lift) hand off (light sensor(?: \d+)?)|make it light|lights "
+        rf"on", "uncover"),
+        (rf"(?:cover|shade|darken|block) ({_THING})|make it dark|lights off", "cover"),
+        (rf"(?:warm|heat) ({_THING})|make it (?:warm|hot)|warm it|heat it", "warm"),
+        (rf"cool(?: down)? ({_THING})(?: down)?|cool it(?: down)?|make it cool", "cool"),
+        (rf"(?:put away|throw away|bin|delete) ({_THING}|{_IT})|(?:put|throw) ({_THING}|{_IT}) (?:away|back in "
+        rf"box)", "away"),
         (r"next(?: step)?|go on|continue|carry on|got it|i understand|i am ready|i m ready|ready", "next"),
         (r"go back(?: a step| to last step)?|step back|previous(?: step)?|last step", "back"),
         (r"do (?:it|this|that|this one|this step|this bit|that one)(?: for)?|show how(?: to do it)?", "help"),
@@ -75,14 +153,16 @@ _WAYS = [
         ),
         (rf"turn ({_THING}) (?:round|around|the other way|other way)(?: round| around)?", "flip"),
         (rf"put ({_THING}) (?:in )?(?:the other way|other way|backwards|the wrong way)(?: round| around)?", "flip"),
-        (rf"(?:give|get|bring|i need) (?:new|another|fresh) ({_THING})|(?:replace|renew|fix) ({_THING})", "on"),
+        (rf"(?:replace|renew|fix) ({_THING})", "on"),
+        (rf"(?:give|get|bring|i need|i want|grab|fetch)(?: (?:new|another|fresh|more))? ({_ONE})", "new"),
         (
             rf"(?:take|pull|lift|get) (?:(?:out|off|away) ({_THING})|({_THING}|{_IT}) (?:out|off|away))(?: of {BOARD})?"
             rf"|(?:remove|unplug|disconnect) ({_THING}|{_IT})",
             "off",
         ),
         (
-            rf"(?:put|plug|place|add|push|stick|insert) (?:in )?({_THING}|{_IT})(?: (?:in|on|there|back"
+            rf"(?:put|plug|place|add|push|stick|insert) (?:in )?(?:(?:another|new) )?({_THING}|{_IT})(?: "
+            rf"(?:in|on|there|back"
             rf"|back in|in {BOARD}"
             rf"|on {BOARD}|into {BOARD}))?",
             "put",
@@ -99,7 +179,8 @@ _WAYS = [
             r"|(?:switch|turn) off (?:battery|power|circuit|it)",
             "stop",
         ),
-        (r"(?:flick|press|throw|push|slide|toggle|use|hit) (switch)|(?:close|open) (switch)", "throw"),
+        (r"(?:flick|press|throw|push|slide|toggle|use|hit) ((?:switch|button|relay)(?: \d+)?)"
+         r"|(?:close|open) (switch(?: \d+)?)", "throw"),
         (rf"(?:where is|find|which is|which one is|show me where) ({_THING})(?: is)?", "find"),
         (rf"(?:what is|what does|explain|describe|tell about|what are) ({_THING})s?(?: (?:do|for))?", "what"),
         (
@@ -130,38 +211,71 @@ def opens(text):
 
 def understood(text):
     """(command, what or None) for a sentence that asks for one thing on the bench, or None. `what`: a name, "red led
-    long
-    leg" for an end of one, or a list of two."""
+    long leg" for an end of one, a list of two, or for what can be set the thing and how."""
     said = _plain(text)
     for way, command in _WAYS:
         if (found := way.fullmatch(said)) is not None:
-            what = [_name(thing) for thing in found.groups() if thing and not re.fullmatch(_IT, thing)] if (
-                command != "answer"
-            ) else []
-            if command in ("connect", "swap"):
-                if command == "connect" and BOARD == what[1]:
-                    return "put", what[0]
-                return command, what
+            groups = [group for group in found.groups() if group is not None]
+            if command.startswith("drawer"):
+                return "drawer", command.split()[1]
+            if command in ("slow", "pause", "normal speed", "projects", "export"):
+                return command, None
+            if command == "rewind":
+                return command, _COUNT.get(groups[0], groups[0]) if groups else None
+            if command in ("save", "open project"):
+                called = way.fullmatch(_bare(text))  # what he calls it, in his own words
+                return command, next(filter(None, called.groups()), None) if called else None
             if command == "answer":
-                return command, _NUMBERS.get(found[1], found[1])
+                return command, _NUMBERS.get(groups[0], groups[0])
+            if command == "meter":
+                how = {"voltage": "volts", "current": "amps", "resistance": "ohms"}.get(groups[0], groups[0])
+                return command, ["meter", how]
+            if command == "dial":
+                name = _name(groups[0]) if len(groups) > 1 else "dial"
+                return command, [name, _SHARES.get(groups[-1], groups[-1])]
+            what = [_name(thing) for thing in groups if thing and not re.fullmatch(_IT, thing)]
+            if not what and command in _OF_ONE_KIND:
+                return command, _OF_ONE_KIND[command]
+            if command == "connect" and BOARD == what[1]:
+                return "put", what[0]
+            if command in ("connect", "swap") or command == "measure" and len(what) > 1:
+                return command, what
             return command, what[0] if what else None
     return None
 
 
+_OF_ONE_KIND = {"cover": "light sensor", "uncover": "light sensor", "warm": "temperature sensor",
+                "cool": "temperature sensor"}
+
+
+def _bare(text):
+    said = re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+    return " ".join(_FILLER.sub(" ", re.sub(r"^\W*ruby\b", " ", said)).split())
+
+
 def _plain(text):
-    said = re.sub(r"[^a-z0-9'’. ]+", " ", text.lower())
+    said = re.sub(r"[^a-z0-9'’., ]+", " ", text.lower())
     said = re.sub(r"^\W*ruby\b", " ", said)
     for heard, name in _SAME:
         said = re.sub(heard, name, said)
-    return " ".join(_FILLER.sub(" ", said.replace(".", " ").replace("'", " ")).split())
+    said = re.sub(r"\.(?!\d)|[,']", " ", said)
+    said = " ".join(_FILLER.sub(" ", said).split())
+    said = re.sub(rf"\b({'|'.join(_ORDER)}) ({_KIND})\b", lambda m: f"{m[2]} {_ORDER[m[1]]}", said)
+    return re.sub(rf"\b({_KIND}) (two|three|four|five)\b", lambda m: f"{m[1]} {_COUNT[m[2]]}", said)
 
 
 def _name(thing):
-    """ "long leg of red led" -> "red led long leg"; "plus" -> "battery plus"; "led" -> "led", for the shop to
+    """ "long leg of red led" -> "red led long leg"; "plus" -> "battery plus"; "led" -> "led", for the bench to
     choose."""
-    end = re.search(rf"\b(?:{_END})\b", thing)
-    kind = re.search(rf"\b(?:{_KIND}|{BOARD})\b", thing)
-    if end is None:
-        return kind[0]
-    name = kind[0] if kind is not None else "battery"
-    return f"{name} {end[0]}"
+    if thing in ("plus rail", "minus rail", BOARD):
+        return thing
+    if thing in ("plus", "minus", "ground"):
+        return f"battery {'plus' if thing == 'plus' else 'minus'}"
+    kind = re.search(rf"^(?:{_ONE})(?!\S)", thing) or re.search(rf"(?:{_ONE})$", thing)
+    rest = thing.replace(kind[0], "", 1)
+    end = re.search(rf"\b(?:{_END})\b", rest)
+    name = kind[0]
+    if (ohms := re.match(rf"({_NUMBER})( ohm|k|m) resistor", name)) is not None and kind_of(name) is None:
+        size = float(ohms[1]) * {" ohm": 1, "k": 1e3, "m": 1e6}[ohms[2]]
+        name = resistor(size) + name[ohms.end():]  # "1000 ohm" is "1k"
+    return name if end is None else f"{name} {end[0]}"

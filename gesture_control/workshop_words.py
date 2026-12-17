@@ -256,7 +256,7 @@ _ASIDES = re.compile(r"^\s*(?:i|that|this|we|oh|oops|no|sorry|wait|great|nice|pe
 _SPLIT = re.compile(r"\b(?:and then|after that|and after that|and also|then|and)\b|[,;.!?]+")
 # "This and that" may be two parts of one thing, so it is first tried whole.
 _THEN = re.compile(r"\b(?:and then|after that|and after that|then)\b|[;.!?]+")
-_STEPS = 4  # so many things in one sentence
+_STEPS = 8  # so many things in one sentence
 
 
 def steps(text, parts, models=(), alone=True):

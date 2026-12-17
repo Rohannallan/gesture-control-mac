@@ -11,21 +11,32 @@ import numpy as np
 
 from gesture_control.circuit import LED_SEEN_A
 from gesture_control.circuit_panel import Panel
-from gesture_control.circuit_parts import BY_NAME, HOLES, MAT, TRAY, legs, strip
+from gesture_control.circuit_parts import HOLES, KIT, MAT, METER_FACE, legs, strip
+from gesture_control.circuit_sense import levels
 
 _PALE, _MARK, _FLOW = (226, 228, 226), (0, 108, 240), (20, 150, 245)  # BGR
-_GLOWS = {"red led": (40, 40, 230), "green led": (60, 210, 80)}
 _DOT_EVERY = 1.6  # cm
-_LAMPS = {"red led": (1.0, 0.10, 0.07), "green led": (0.10, 1.0, 0.25)}  # RGB of the light they give
-_BESIDE = {"470 ohm resistor": "470 ohm", "100 ohm resistor": "100 ohm", "10k resistor": "10k ohm",
-           "red led": "red LED", "green led": "green LED", "switch": "switch"}
+_LIGHTS = {"red": (1.0, 0.10, 0.07), "green": (0.10, 1.0, 0.25), "yellow": (1.0, 0.75, 0.10), "blue": (0.12, 0.30, 1.0),
+           "white": (0.95, 0.97, 1.0)}  # RGB of the light they give
+_KIND_WORDS = {"470 ohm resistor": "470 ohm", "100 ohm resistor": "100 ohm", "10k resistor": "10k ohm",
+               "red led": "red LED", "green led": "green LED", "switch": "switch"}
+_TRACE_S, _TRACE_HIGH = 4.0, 3.6  # how much of time a meter's graph shows, and how high it is, in cm
 _panel = Panel()
+_font = cv2.FontFace("sans")
+_panel = Panel()
+
+
+def _leds(shop):
+    """(name, RGB, how bright) of the LEDs that shine, the brightest first."""
+    found = [(name, _LIGHTS[name.split()[0]], shop.light(name)) for name, device in shop.devices.items()
+             if device.kind == "led" and shop.light(name) > 0]
+    return sorted(found, key=lambda one: -one[2])
 
 
 def lamps(shop):
     """(where in the scene, RGB) of what shines on the bench."""
     return [(shop.in_scene((*shop.middle(name), 4.5)), np.array(colour) * 0.8 * light)
-            for name, colour in _LAMPS.items() if (light := shop.light(name)) > 0]
+            for name, colour, light in _leds(shop)]
 
 
 def _move(shop, holes):
@@ -57,13 +68,14 @@ def over(picture, view, shop, hands, now):
             )
 
     if shop.inside and shop.state.on:  # what a meter would read on each strip, beside its outer end
-        for node, volts in shop.levels().items():
-            x, y = HOLES[strip(node)[0 if node[1] == "a" else -1]]
-            words(f"{volts:.1f}", see((x, y + (-1.75 if node[1] == "a" else 1.75), 0.1))[0], (40, 40, 40), 0.45)
+        for node, volts in levels(shop).items():
+            x, y = HOLES[strip(node)[2 if len(strip(node)) == 5 else 0]]
+            words(f"{volts:.1f}", see((x, y, 0.1))[0], (20, 20, 20), 0.42)
     if shop.lesson is not None and not shop.lesson.step.alone:
-        for name, text in _BESIDE.items():
-            if (name, None) in shop.lying():
-                x, y = TRAY[name, None]
+        lying = shop.lying()
+        for name, text in _KIND_WORDS.items():
+            if (name, None) in lying:
+                x, y = KIT[name]
                 across, up = (7.6, 0.75) if "resistor" in name else (1.2, -2.4) if name == "switch" else (0.6, -4.7)
                 words(text, see((x + across, y + up, MAT))[0], _PALE, 0.5)
 
@@ -96,9 +108,12 @@ def over(picture, view, shop, hands, now):
             for x, y, cm in filter(None, see(dots) if len(dots) else ()):
                 cv2.circle(picture, (x, y), max(round(0.13 * cm), 2), _FLOW, -1, cv2.LINE_AA)
 
-    for name, colour in _GLOWS.items():
-        if (light := shop.light(name)) > 0:
-            _halo(picture, see((*shop.middle(name), 3.0))[0], colour, 2.0 + 2.5 * light, 0.2 + 0.4 * light)
+    for name, colour, light in _leds(shop):
+        _halo(picture, see((*shop.middle(name), 3.0))[0], [255 * c for c in colour[::-1]], 2.0 + 2.5 * light,
+              0.2 + 0.4 * light)
+    for name, device in shop.devices.items():
+        if device.kind == "meter":
+            _meter(picture, shop, name, see)
     for name, thick in shop.smoke(now).items():
         for i in range(7):
             age = (now * 0.45 + i / 7) % 1.0
@@ -113,19 +128,68 @@ def over(picture, view, shop, hands, now):
 def _ways(shop):
     """(the points along it from its first end, the amps that way) of every thing that current can run in."""
     cables = shop.cables()
-    out = shop.readings["battery"].amps
-    yield cables["battery/plus"][1], out
-    yield cables["battery/minus"][1][::-1], out
-    for name, device in BY_NAME.items():
-        amps = shop.readings[name].amps
-        if device.kind == "wire":
+    for name, device in shop.devices.items():
+        amps = shop.reading(name).amps
+        if name in shop.bodies:  # out of the battery's plus; into a motor's first end
+            way = 1 if device.kind == "battery" else -1
+            yield cables[f"{name}/{device.ends[0]}"][1][::way], amps
+            yield cables[f"{name}/{device.ends[1]}"][1][::-way], amps
+        elif device.kind == "wire":
             yield cables[name][1], amps
-        elif device.kind != "battery" and shop.placed(name):
+        elif shop.placed(name) and len(device.ends) < 4:
             ends = list(legs(name))
             if device.kind == "switch":
                 thrown = shop.state.thrown.get(name, ends[0])
                 ends = [ends[0], ends[1]] if thrown == ends[0] else [ends[1], ends[-1]]
             yield np.array([shop.end_at(name, end) for end in (ends[0], ends[-1])]) + (0, 0, 0.8), amps
+
+
+def _meter(picture, shop, name, see):
+    """What a meter says, in its window, and over it how that went on in the last seconds."""
+    x, y = shop.bodies[name]
+    at = see((x + METER_FACE[0], y + METER_FACE[1], METER_FACE[2]))[0]
+    if at is None:
+        return
+    cm, how, read = at[2], shop.state.turned.get(name, "volts"), shop.meter(name)
+    text = "fuse" if name in shop.state.burnt else "----" if read is None else _scaled(*read)
+    size = round(1.9 * cm)
+    wide = cv2.getTextSize((9999, 99), text, (0, 50), _font, size, 600)[2]
+    cv2.putText(picture, text, (at[0] - wide // 2, at[1] + round(0.45 * cm)), (30, 34, 30), _font, size, 600)
+    under = see((x, y - 2.4, METER_FACE[2]))[0]
+    wide = cv2.getTextSize((9999, 99), how, (0, 50), _font, round(1.2 * cm), 500)[2]
+    cv2.putText(picture, how, (under[0] - wide // 2, under[1] + round(0.3 * cm)), (30, 34, 30), _font,
+                round(1.2 * cm), 500)
+    trace = shop.trace.get(name, ())
+    if len(trace) < 2 or how == "ohms":
+        return
+    seconds, values = np.array(trace).T
+    seen = seconds > seconds[-1] - _TRACE_S
+    seconds, values = seconds[seen], values[seen]
+    low, high = min(values.min(), 0.0), max(values.max(), 0.0)
+    if high - low < 1e-4:
+        return
+    left, right, down = at[0] - round(5.2 * cm), at[0] + round(5.2 * cm), at[1] - round(4.6 * cm)
+    up = down - round(_TRACE_HIGH * cm)
+    if up < 0 or left < 0 or right >= picture.shape[1]:
+        return
+    piece = picture[up:down, left:right]
+    piece[:] = (38, 34, 30)
+    across = (1 + (seconds - seconds[-1]) / _TRACE_S) * (right - left - 9) + 4
+    heights = (down - up - 8 - round(1.2 * cm)) * (1 - (values - low) / (high - low)) + 4 + round(1.2 * cm)
+    cv2.polylines(piece, [np.column_stack((across, heights)).round().astype(np.int32)], False, (120, 220, 130), 1,
+                  cv2.LINE_AA)
+    unit = read[1] if read else ""
+    cv2.putText(piece, _scaled(high, unit), (6, round(1.1 * cm)), (200, 200, 196), _font, round(0.9 * cm), 400)
+
+
+def _scaled(value, unit):
+    """A reading as a meter shows it."""
+    if unit == "ohm":
+        return "open" if value > 2e7 else f"{value / 1e6:.2f} M" if value >= 1e6 else (
+            f"{value / 1e3:.2f} k" if value >= 1e3 else f"{value:.0f} \u03a9")
+    if unit == "A":
+        return f"{value:.2f} A" if abs(value) >= 0.5 else f"{value * 1000:.2f} mA"
+    return f"{value:.2f} {unit}"
 
 
 def _halo(picture, at, colour, reach, strength):

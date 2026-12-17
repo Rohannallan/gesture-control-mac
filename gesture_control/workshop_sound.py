@@ -8,9 +8,10 @@ import threading
 
 import numpy as np
 
-from gesture_control.config import SOUND_ENGINE, SOUND_LEVEL
+from gesture_control.config import SOUND_BUZZER, SOUND_ENGINE, SOUND_LEVEL
 
 RATE = 24000
+_BUZZ = 2300  # Hz, as a small buzzer
 _FIRING_DEG = 180  # a four-cylinder four-stroke engine fires every half turn
 
 
@@ -39,8 +40,8 @@ class Mixer:
     """Adds up what is to be heard, a block at a time. `speed`: degrees of crank a second."""
 
     def __init__(self):
-        self.on, self.speed = True, 0.0
-        self._lock, self._playing, self._crank = threading.Lock(), [], 0.0
+        self.on, self.speed, self.buzzing = True, 0.0, False
+        self._lock, self._playing, self._crank, self._beep = threading.Lock(), [], 0.0, 0
 
     def play(self, name):
         with self._lock:
@@ -65,6 +66,10 @@ class Mixer:
                 if sound[1] < len(wave):
                     going.append(sound)
             self._playing = going
+            if self.buzzing:
+                at = np.arange(self._beep, self._beep + frames) % RATE
+                out += (SOUND_BUZZER * np.sign(np.sin(2 * np.pi * _BUZZ * at / RATE))).astype(np.float32)
+                self._beep = (self._beep + frames) % RATE
         return np.tanh(out) if self.on else np.zeros(frames, np.float32)
 
 
@@ -94,6 +99,7 @@ class Sounds:
         self._shop, self._held, self._out, self._stuck, self._building = shop, held, out, stuck, building
         self._gone = set(getattr(shop, "gone", ()))
         self.mixer.on = bench.sound
+        self.mixer.buzzing = getattr(shop, "buzzing", False)
         self.mixer.speed = shop.speed if bench.name == "engine" else 0.0
 
 

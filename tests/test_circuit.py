@@ -9,7 +9,9 @@ from scipy.spatial.transform import Rotation
 from gesture_control import circuit
 from gesture_control.bench import Bench
 from gesture_control.circuit import Device, Heat, State, solve
-from gesture_control.circuit_parts import BY_NAME, DEVICES, HOLES, legs, parts, strip
+from gesture_control.circuit_library import DRAWERS, make
+from gesture_control.circuit_parts import BATTERY_AT, HOLES, legs, strip
+from gesture_control.circuit_sense import advice, levels
 from gesture_control.circuit_lesson import STEPS
 from gesture_control.circuit_shop import BUTTONS
 from gesture_control.circuit_words import BENCH, understood
@@ -19,13 +21,13 @@ from gesture_control.workshop_words import steps
 
 DT = 1 / 60
 try:
-    solve(DEVICES, {}, State())
+    solve((make("battery"),), {}, State())
     INSTALLED = True
 except OSError:
     INSTALLED = False
 needs_spice = unittest.skipUnless(INSTALLED, "ngspice is not installed (brew install libngspice)")
 
-BATTERY, LED = BY_NAME["battery"], BY_NAME["red led"]
+BATTERY, LED = make("battery"), make("red led")
 ROUND = {
     ("battery", "plus"): 1,
     ("r", "a"): 1,
@@ -34,6 +36,9 @@ ROUND = {
     ("red led", "short leg"): 3,
     ("battery", "minus"): 3,
 }
+
+
+ON_BATTERY = BATTERY_AT[0], BATTERY_AT[1] - 5
 
 
 def resistor(ohms):
@@ -62,7 +67,7 @@ class Physics(unittest.TestCase):
             self.assertLess(abs(found["red led"].amps), 1e-6)
 
     def test_the_switch_joins_its_middle_to_one_side(self):
-        switch = BY_NAME["switch"]
+        switch = make("switch")
         nodes = {
             ("battery", "plus"): 1,
             ("switch", "middle pin"): 1,
@@ -177,7 +182,7 @@ class Lessons(_Bench):
             self.follow()
         self.assertEqual(self.title(), "Before you switch it on")
         self.press("answer 3")
-        self.tap(-20.5, -4.0)
+        self.tap(*ON_BATTERY)
         self.assertEqual(self.title(), "You made light")
         self.assertIn("15 milliamps", self.said[-1])
         self.assertIn('You said "Nothing happens". Now you know', self.said[-1])
@@ -187,13 +192,13 @@ class Lessons(_Bench):
         self.assertEqual(self.title(), "What killed it?")
         self.assertIn("Right. 1.5 amps went through it", self.said[-1])
         self.press("next")
-        self.tap(-20.5, -4.0)
+        self.tap(*ON_BATTERY)
         self.assertEqual(self.title(), "Put the bodyguard back")
         self.follow()
         self.assertEqual(self.title(), "A new LED")
         self.tap(*self.shop.middle("red led"))
         self.assertEqual(self.title(), "And on again")
-        self.tap(-20.5, -4.0)
+        self.tap(*ON_BATTERY)
         self.assertEqual(self.title(), "Now you, alone")
         self.assertEqual((self.shop.holes, self.shop.state.on), ({}, False))
         self.assertIsNone(self.shop.lesson.target())
@@ -270,15 +275,21 @@ class OnTheBench(_Bench):
         super().setUp()
         self.ask("expert mode")
 
+    def lay(self, *names):
+        """Has these parts on the mat, out of the box."""
+        for name in names:
+            self.ask(f"give me a {name}")
+
     def test_volts_are_known_wherever_the_battery_reaches(self):
         self.light_it()
         self.ask("switch it on")
-        volts = sorted(self.shop.levels().values())
+        volts = sorted(levels(self.shop).values())
         self.assertAlmostEqual(volts[0], 0.0)
         self.assertAlmostEqual(volts[1], self.shop.readings["red led"].volts, 4)
         self.assertAlmostEqual(volts[2], self.shop.readings["battery"].volts, 4)
 
     def test_a_circuit_wired_by_hand_lights_whatever_the_depth(self):
+        self.lay("470 ohm resistor", "red led")
         self.carry(self.lies("470 ohm resistor", None), HOLES[3, "c"], depth=0.2)
         self.carry(self.lies("red led", None), HOLES[7, "d"], depth=-0.2)
         self.carry(self.lies("battery", "plus"), HOLES[3, "e"], depth=0.1)
@@ -286,7 +297,7 @@ class OnTheBench(_Bench):
         self.assertEqual(self.shop.holes["470 ohm resistor", "right leg"], (7, "c"))
         self.assertEqual(self.shop.holes["red led", "short leg"], (8, "d"))
         self.assertEqual(self.shop.light("red led"), 0.0)
-        x, y = -20.5, -4.0
+        x, y = ON_BATTERY
         self.see({"Right": Hand(self.at(x, y), None, True)}, 0.1)  # a short pinch on the battery
         self.see({"Right": Hand(self.at(x, y), None, False)}, 0.5)
         self.assertTrue(self.shop.state.on)
@@ -296,8 +307,9 @@ class OnTheBench(_Bench):
     def test_shaking_hands_still_find_the_hole(self):
         random = np.random.default_rng(4)
         right = 0
+        self.lay("yellow wire")
         for _ in range(40):
-            column, row = int(random.integers(1, 18)), "abcdefghij"[random.integers(10)]
+            column, row = int(random.integers(1, 31)), "abcdefghij"[random.integers(10)]
             start = self.lies("yellow wire", "one end")
             # As far off as a hand was measured to be while it moves slowly: 3.6 mm.
             self.carry(start, HOLES[column, row], shake=lambda: random.normal(0, 0.36 / 3**0.5, 3))
@@ -305,11 +317,13 @@ class OnTheBench(_Bench):
         self.assertGreaterEqual(right, 38)
 
     def test_the_wrist_turns_a_part_a_quarter(self):
+        self.lay("red led")
         self.carry(self.lies("red led", None), HOLES[9, "b"], turn=70)
         self.assertEqual(self.shop.holes, {("red led", "long leg"): (9, "b"), ("red led", "short leg"): (9, "c")})
         self.assertTrue(any("same five holes" in said for said in self.said))
 
     def test_each_hand_has_one_and_a_hand_can_hold_the_board(self):
+        self.lay("wire", "wire", "red led")
         wire = {end: self.lies("blue wire", end) for end in ("one end", "other end")}
         for share in np.r_[np.linspace(0, 1, 30), np.ones(15)]:
             self.see(
@@ -327,21 +341,23 @@ class OnTheBench(_Bench):
         self.assertIn(("red led", "long leg"), self.shop.holes)
 
     def test_taken_holes_are_not_taken_twice_and_beside_the_board_it_lies_down(self):
+        self.lay("wire", "wire")
         self.carry(self.lies("yellow wire", "one end"), HOLES[5, "c"])
         self.carry(self.lies("blue wire", "one end"), HOLES[5, "c"])
         self.assertNotEqual(self.shop.holes["blue wire", "one end"], (5, "c"))
-        self.carry(self.lies("yellow wire", "one end"), (0.0, 13.0))
+        self.carry(self.lies("yellow wire", "one end"), (0.0, -19.0))
         self.assertNotIn(("yellow wire", "one end"), self.shop.holes)
         self.assertEqual(self.ask("undo"), ["Undone"])
         self.assertEqual(self.shop.holes["yellow wire", "one end"], (5, "c"))
 
     def test_what_is_put_beside_the_board_lies_on_the_mat_where_it_was_let_go(self):
-        self.carry(self.lies("red led", None), (-6.0, -11.0))
+        self.lay("red led")
+        self.carry(self.lies("red led", None), (-6.0, -17.0))
         self.see({}, 0.5)
         *_, up, _, side = self.shop._shown["red led", None]
         self.assertLess(up, -2.0)
         self.assertAlmostEqual(side, 1.0, 2)
-        np.testing.assert_allclose(self.lies("red led", None), (-6.0, -11.0), atol=0.1)
+        np.testing.assert_allclose(self.lies("red led", None), (-6.0, -17.0), atol=0.1)
         self.carry(self.lies("red led", None) + (0.6, 3.0), HOLES[9, "b"] + np.array((0.6, 0.0)))  # by its body
         self.assertEqual(self.shop.holes["red led", "long leg"], (9, "b"))
         self.see({}, 0.5)
@@ -357,7 +373,7 @@ class OnTheBench(_Bench):
 
     def test_by_voice_a_light_then_too_much_then_a_new_one(self):
         self.light_it()
-        self.assertIn("say what you think will happen", self.shop.advice())
+        self.assertIn("say what you think will happen", advice(self.shop))
         self.assertEqual(self.ask("switch it on"), ["Power on"])
         self.assertGreater(self.shop.light("red led"), 0.8)
         self.ask("swap the 470 ohm resistor for the 100 ohm resistor")
@@ -391,15 +407,15 @@ class OnTheBench(_Bench):
         self.assertIn("red lead", self.ask("give me a hint")[0])
         self.ask("put the battery plus in")
         self.ask("put the battery minus in")
-        self.assertIn("the way stops", self.shop.advice())
+        self.assertIn("the way stops", advice(self.shop))
         self.ask("connect the battery plus to the 470 ohm resistor")
-        self.assertIn("right leg of the 470 ohm resistor", self.shop.advice())
+        self.assertIn("right leg of the 470 ohm resistor", advice(self.shop))
 
     def test_it_is_refused_in_words_and_what_belongs_to_machines_too(self):
         for text, part in (
             ("swap the red led for the battery", "not on the board"),
-            ("take the switch out", "out already"),
-            ("flip the yellow wire", "no right way"),
+            ("take the switch out", "no switch on this bench"),
+            ("flip the battery", "no right way"),
         ):
             self.assertIn(part, self.ask(text)[0])
         self.assertIn("for the machines", self.bench.do("cut", self.t, {}))
@@ -407,13 +423,18 @@ class OnTheBench(_Bench):
         self.assertIn("The engine", self.bench.open("engine"))
 
     def test_every_drawn_part_has_its_place(self):
-        strips = {part.name for part in parts() if "/strip " in part.name}
-        self.assertEqual(len(strips), 34)
-        self.assertEqual({part.name for part in parts()} - strips, self.shop.matrices().keys())
+        for drawer, (_, kinds) in enumerate(DRAWERS):  # every kind there is, on the bench at once
+            for kind in kinds:
+                self.assertIsNotNone(self.shop.add(kind), kind)
         self.ask("look inside the board")
-        self.assertEqual({part.name for part in parts()}, self.shop.matrices().keys())
-        self.assertEqual({part.name for part in parts()}, self.shop.glow(0.0, {}).keys())
-        skins = {part.name: len(part.vertices) for part in parts()}
+        for self.shop.drawer in range(len(DRAWERS)):
+            drawn = {part.name for part in self.shop.drawn}
+            placed = self.shop.matrices().keys()
+            self.assertLessEqual(placed, drawn)
+            others = {name for name in drawn - placed if not name.startswith("box ")}
+            self.assertEqual(others, set())
+        self.assertEqual(len([name for name in placed if "/strip " in name]), 64)
+        skins = {part.name: len(part.vertices) for part in self.shop.drawn}
         for name, (skin, _) in self.shop.cables().items():
             self.assertEqual(len(skin), skins[name])
 
@@ -439,7 +460,7 @@ class Words(unittest.TestCase):
             ("turn the power off", ("stop", None)),
             ("flick the switch", ("throw", "switch")),
             ("switch it on", ("run", None)),
-            ("give me a new LED", ("on", "led")),
+            ("give me a new LED", ("new", "led")),
             ("take out the yellow wire", ("off", "yellow wire")),
             ("put the switch on the board", ("put", "switch")),
             ("the LED looks nice on your desk", None),
@@ -455,7 +476,7 @@ class Words(unittest.TestCase):
 
     def test_strips_and_legs(self):
         self.assertEqual(strip((3, "c")), tuple((3, row) for row in "abcde"))
-        self.assertEqual(len(HOLES), 170)
+        self.assertEqual(len(HOLES), 400)
         self.assertEqual(list(legs("switch")), ["left pin", "middle pin", "right pin"])
 
 

@@ -34,3 +34,6 @@ datasets/
 models/medical_layer/
 runs/
 .venv-train/
+
+# What he builds on the electronics bench (gesture_control/circuit_project.py)
+projects/

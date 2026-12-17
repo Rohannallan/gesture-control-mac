@@ -25,6 +25,8 @@ uniform mat4 shade;
 uniform vec3 eye;
 in vec3 position;
 in vec3 normal;
+in vec4 tint;
+out vec4 tinted;
 out vec3 at;
 out vec3 up;
 out vec3 from_lamp;
@@ -32,6 +34,7 @@ out vec3 local;
 flat out float front;
 void main() {
     local = position;
+    tinted = tint;
     front = step(0.9, normal.z);
     vec4 world = model * vec4(position, 1.0);
     at = world.xyz - eye;
@@ -45,7 +48,7 @@ _SURFACE = """
 uniform vec3 colour;
 uniform float alpha;
 uniform float lit;
-uniform float metal;
+uniform float metal_;
 uniform bool glass;
 uniform vec4 cut;  // a direction, and how far along it from the eye is cut away
 uniform vec3 eye;
@@ -55,9 +58,11 @@ uniform vec3 lamps_colour[3];
 uniform bool shaded;
 uniform sampler2DShadow shadows;
 uniform bool printed;
+uniform bool many;  // each point has a colour and a metal of its own
 uniform sampler2D print_;
 uniform vec4 spread;  // the corner of what is printed, and one over its size
 in vec3 local;
+in vec4 tinted;
 flat in float front;
 in vec3 at;
 in vec3 up;
@@ -70,7 +75,8 @@ vec3 room(vec3 way) {  // what a shiny surface shows: a pale ceiling, and a wind
 }
 void main() {
     if (dot(cut.xyz, at) > cut.w) discard;
-    vec3 base = pow(colour, vec3(2.2));
+    vec3 base = pow(many ? tinted.rgb : colour, vec3(2.2));
+    float metal = many ? tinted.a : metal_;
     if (printed && front > 0.5) base = pow(texture(print_, (local.xy - spread.xy) * spread.zw).rgb, vec3(2.2));
     if (cut.w < 0.0 && !gl_FrontFacing) {  // the inside of a surface, seen through the cut: it is solid there
         float hatch = step(mod(gl_FragCoord.x + gl_FragCoord.y, 14.0), 2.0);
@@ -185,22 +191,28 @@ class WorkshopView:
         self.load(parts)
 
     def load(self, parts):
-        """Another model's parts, in place of those it had."""
-        ctx = self._ctx
-        for _, *drawn in self._parts:
-            for made in drawn:
+        """What there is to draw, in place of what it had. Parts that it has already are not made again."""
+        had = {id(part): (part, *drawn) for part, *drawn in self._parts}
+        self.parts, self._parts = parts, [had.pop(id(part), None) or self._made(part) for part in parts]
+        self._points = {part.name: points for part, *_, points in self._parts}
+        for _, *drawn, (_, *buffers) in had.values():
+            for made in (*drawn, *buffers):
                 if made is not None:
                     made.release()
-        self.parts, self._parts, self._points = parts, [], {}
-        for part in parts:
-            corners = Corners(part.vertices, part.triangles)
-            skin, points = ctx.buffer(corners.at(part.vertices)), ctx.buffer(part.vertices.astype("f4").tobytes())
-            self._points[part.name] = corners, skin, points
-            edges = ctx.buffer(feature_edges(part.vertices, part.triangles).astype("i4").tobytes())
-            self._parts.append((part, ctx.vertex_array(self._surface, [(skin, "3f 3f", "position", "normal")]),
-                                ctx.vertex_array(self._line, [(points, "3f", "position")], index_buffer=edges),
-                                ctx.vertex_array(self._shade, [(skin, "3f 12x", "position")]),
-                                self._print(part)))
+
+    def _made(self, part):
+        ctx = self._ctx
+        corners = Corners(part.vertices, part.triangles)
+        skin, points = ctx.buffer(corners.at(part.vertices)), ctx.buffer(part.vertices.astype("f4").tobytes())
+        edges = ctx.buffer(feature_edges(part.vertices, part.triangles).astype("i4").tobytes())
+        surface, tints = [(skin, "3f 3f", "position", "normal")], None
+        if part.tints is not None:
+            tints = ctx.buffer(part.tints[part.triangles].astype("f4").tobytes())
+            surface.append((tints, "4f", "tint"))
+        return (part, ctx.vertex_array(self._surface, surface),
+                ctx.vertex_array(self._line, [(points, "3f", "position")], index_buffer=edges),
+                ctx.vertex_array(self._shade, [(skin, "3f 12x", "position")]),
+                self._print(part), (corners, skin, points, edges, tints))
 
     def _print(self, part):
         """What is printed on a part, for the graphics card, or None."""
@@ -215,7 +227,7 @@ class WorkshopView:
 
     def reshape(self, name, vertices):
         """Moves the points of a part that is loaded; there are as many as before."""
-        corners, skin, points = self._points[name]
+        corners, skin, points, *_ = self._points[name]
         skin.write(corners.at(vertices))
         points.write(vertices.astype("f4").tobytes())
 
@@ -251,7 +263,7 @@ class WorkshopView:
         for shells in (False, True):
             # The solid parts first, hiding what is behind them; then the shells, like tinted glass.
             self._target.depth_mask = not shells
-            for part, surface, lines, _, print_ in self._parts:
+            for part, surface, lines, _, print_, _ in self._parts:
                 faint = clear is not None and part.name != clear
                 if (part.shell and cut is None or faint) != shells or part.name not in placed:
                     continue
@@ -260,7 +272,8 @@ class WorkshopView:
                     program["model"].write(matrices[part.name])
                     program["cut"].value = _WHOLE if part.name in whole else away
                 self._surface["lit"].value = glow
-                self._surface["metal"].value = part.metal
+                self._surface["metal_"].value = part.metal
+                self._surface["many"].value = part.tints is not None and part.name not in colours
                 self._surface["glass"].value = shells
                 self._surface["printed"].value = print_ is not None
                 if print_ is not None:
@@ -297,7 +310,7 @@ class WorkshopView:
         self._dark.use()
         self._dark.clear(depth=1.0)
         self._ctx.enable(moderngl.DEPTH_TEST)
-        for part, _, _, dark, _ in self._parts:
+        for part, _, _, dark, *_ in self._parts:
             if part.name in matrices and not part.shell and clear in (None, part.name):
                 self._shade["model"].write(matrices[part.name])
                 dark.render(moderngl.TRIANGLES)

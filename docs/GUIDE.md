@@ -299,12 +299,34 @@ again", "do this one for me" or "give me a hint". It goes on by itself when the 
 it alone. **Expert mode** (key `l`, or say it) has no lesson, only the instruments. "Look inside the board" (key `v`) shows the
 metal strips in it and, with the power on in expert mode, the volts on each.
 
-There is a breadboard, a 9 volt battery, two LEDs, three resistors, a switch and four wires.
-Pinch a leg, a wire's end or a part and take it over a hole. The ring shows the hole it will go into, and the small rings the
-four others joined to it. Turn your wrist to turn the part. A quick pinch on the battery or the switch throws it. Dots show the
-current, and a simulator works out every volt and amp: give a part too much and it gets hot, smokes and burns out. Say "give me
-a new LED" for a fresh one. You can also say "connect the battery's plus to the resistor", "flip the LED", "swap the 470 for the
-100 ohm", "what if I used the 10k?", "why did it burn?" or "give me a hint".
+Pinch a leg, a wire's end or a part and take it over a hole; the board comes nearer while you carry something over it.
+The ring shows the hole it will go into, and the small rings the four others joined to it. Turn your wrist to turn the part.
+A quick pinch on the battery or a switch throws it. Dots show the current, and a simulator works out every volt and amp:
+give a part too much and it gets hot, smokes and burns out. You can also say "connect the battery's plus to the resistor",
+"flip the LED", "swap the 470 for the 100 ohm", "what if I used the 10k?", "why did it burn?" or "give me a hint".
+
+In expert mode there is a **parts box** on the table, with five drawers and 53 kinds of part: LEDs, resistors, capacitors, sensors,
+transistors, a relay, a regulator, a motor, a 555 timer, logic chips, a number display and a meter.
+
+| Do | Say | Key |
+|---|---|---|
+| Take a part out of the box: pinch it, carry it to the board. Drop it on the box to put it away | "Give me a 4.7k resistor", "put a 555 timer in", "put the motor away" | |
+| Open a drawer: a quick pinch on its name | "Open the logic drawer" | |
+| Join things, by hand or by name. The long rails take the supply along | "Connect pin 3 of the timer chip to the red LED", "connect the battery's plus to the plus rail" | |
+| Press a button: pinch it and hold. Turn a dial: pinch it and turn your wrist | "Press the button", "hold the button down", "turn the dial to 30 percent" | |
+| Shade a light sensor or warm a temperature sensor: an open hand over it | "Cover the light sensor", "warm the temperature sensor" | |
+| Measure. It draws what it read over the last seconds. Set to amps and put across a battery, its fuse goes | "Measure the LED", "measure from pin 3 to ground", "switch the meter to amps" | |
+| Slow motion, 20 times slower; stop time; go back 5 seconds, also from a burnt part | "Slow motion", "pause", "rewind", "normal speed" | `t` `p` `y` |
+| Keep a project and open it again. What you build is also kept by itself, as "last build" | "Save this as night light", "show my projects", "open the project night light" | `k` |
+| Write everything out | "Export it" | `x` |
+
+Any resistor from 1 ohm to 10M and any capacitor from 1 nF to 10,000 uF can be asked for by its value. The second of a kind is "red LED 2".
+You can also ask Ruby for a result: "Ruby, I want an LED that blinks once a second, design it with me." She picks the
+values, says why, and wires it in steps.
+
+**Export** writes a folder in `projects/` (git leaves it out): `build.md`, hole by hole, to build the real one from;
+`parts.csv`, what to buy; `wiring.csv`; `circuit.net` for KiCad; `circuit.cir` for a SPICE simulator; `bench.glb`, the bench in
+3D; and a picture. Check each part's own data sheet before you build: the simulator uses typical values.
 
 `j`, or "sound off", silences the clicks and the engine.
 

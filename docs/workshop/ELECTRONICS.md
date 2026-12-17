@@ -1,6 +1,6 @@
 # Electronics and robotics on the workshop bench
 
-Owner, 17 December 2026. The first bench is built (step 1 below); he has not tried it yet. This is the aim, what was found and tried, and the order proposed.
+Owner, 17 December 2026. The first bench and its parts library are built (step 1 below); he has not tried the library yet. This is the aim, what was found and tried, and the order proposed.
 
 ## The aim
 
@@ -83,4 +83,49 @@ Each step is used by him before the next is begun.
   in daylight, with no photo: a cutting mat with real centimetres, a white breadboard, and parts that lie on the mat and stand up
   when they are taken. A hand takes a part where it is seen to lie. What is drawn over it is only what helps him build: the
   card, a ring at the hole, the names of the parts, and the current as small dots in the lesson or when the board is looked into.
-- **Left out:** a parts library to open, a meter to hold, slowing time, a shelf of finished projects, any resistor value, more of each part, capacitors, saving a circuit, two changes at once in "what if".
+
+## The library, and what can be done with it (17 December 2026)
+
+He asked to "complete the component library, and everything", to export it all as a reference, to keep it ready for an AI that guides and
+designs, and to be told what is missing against real electronics and robotics.
+
+- **Parts.** `circuit_library.py`: 53 in five drawers, any resistor or capacitor value, as many of each as the board holds. Each
+  works in the simulator, has its real pins by number and a real part's name. The board is a half-size one with 400 holes and rails.
+- **Time.** Capacitors, coils, motors and chips go on in steps of 2 ms or less. Checked: an RC charge within 0.1 % of the formula, a 555's
+  period within 1 %, a motor's stall and free current, every gate's truth table. A 4000 chip's output gives 10 mA at most, as a
+  real one about does. Not followed at normal speed: anything faster than about a hundredth of a second.
+- **Hands.** The whole bench is drawn smaller, to make room for the box, and comes nearer to a hand that brings something: without that 34 of 40 wires found
+  their hole with made-up shaking hands, with it at least 38, as before.
+- **Ruby designs.** Typed, with the live model: "I want an LED that blinks about once a second" became a 555 circuit she worked out, wired
+  and switched on, and "twice as fast" the right smaller capacitor. First tries found two faults of ours: only four things were
+  taken in one sentence, and "47k resistor 2" was taken for the first one. She is now told how often an LED really blinks, as
+  the simulator counts it, so she need not guess. Two runs after the repair worked; that is not a measured success rate.
+- **Speed.** 15 ms a picture with a running 555 and the box; 101 pictures a second in the whole program on his recorded hands,
+  with the lesson and the engine.
+- **Not tried:** his own hands or voice on any of this; a build made for real from an export; KiCad opening `circuit.net`.
+
+## Against real electronics and robotics: what is missing
+
+In the order in which it holds him back. The first four are what stands between this bench and a robot.
+
+| | Missing | Why it matters | With |
+|---|---|---|---|
+| 1 | **A programmable board** (Arduino, then Pico), its code and its serial monitor | Nearly every robot is sensors, a program and motors. Today's bench has no program | `avr8js`, `rp2040js` (MIT) |
+| 2 | **Real power**: 5 V USB, AA and lithium packs with their inner resistance and charge, a bench supply with a current limit | Most first robots fail here: motors pull the supply down and the board restarts. There is only one 9 V battery now | ngspice |
+| 3 | **Motors as robots use them**: driver (H-bridge), gear motor, servo, stepper, encoder | One plain motor that turns one way cannot steer, hold a place or know where it is | ngspice and MuJoCo |
+| 4 | **The body**: wheels, frame, joints, gears, weight, friction, and a motor too weak for them | This is the robot. The circuit and the body must run in the same time | MuJoCo (tried) |
+| 5 | **Sensors that talk in data**: distance, motion (IMU), line, I2C, SPI, 3.3 against 5 V | Robots sense with these. A wrong level here damages real boards | with 1 |
+| 6 | **Control**: PID, filtering, states | What makes a robot balance, follow a line and stop in the right place | with 1, 3, 4 |
+| 7 | **An oscilloscope and a logic analyser** | The meter's line is too slow for motor drive signals and data | ngspice |
+| 8 | **Faults to find**: loose wires, a bad part, tolerance, noise | Real work is mostly finding out why it does not work. Everything here is perfect until it burns | ours |
+| 9 | **The way to a real product**: a schematic drawing, a circuit board layout, soldering points, limits from data sheets | A breadboard is where a design starts. The export to KiCad begins this | KiCad |
+| 10 | **Making the body**: our own parts, 3D printing files | The bench exports how it looks, not parts to make | later |
+
+Also not here: radio (Wi-Fi, Bluetooth), mains voltage, high frequencies, cameras on the robot. Mains is better left out than half right.
+
+**Proposed next:** 1 and 2 together with a servo and a distance sensor. That is the smallest thing that behaves like a robot: it
+sees something and moves. Then 3 and 4 as a two-wheeled robot that avoids a wall, with the same program on the bench
+and on the real one. The export must then also hold the program, and it is done when the real one, built from it, does the same.
+
+**For the AI:** Ruby is told the whole circuit, what each part does and what the simulator says, and can do all that he can.
+What she lacks is trying several designs by herself and comparing them before she proposes one, and data sheets to look things up in.

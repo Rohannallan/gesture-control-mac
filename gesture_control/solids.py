@@ -39,6 +39,7 @@ class Part:
     origin: tuple = (0.0, 0.0, 0.0)  # where `runs` counts its places from
     now: Optional[Callable] = None  # degrees round -> (what it is doing, in a word, how hot it is from 0 to 1)
     metal: float = 0.4  # how much it shines like metal, 0 to 1
+    tints: Optional[np.ndarray] = None  # n x 4: the colour and the metal of each point, where it has several
     printed: Optional[np.ndarray] = None  # RGB, height x width x 3: what is printed over its whole front
 
 

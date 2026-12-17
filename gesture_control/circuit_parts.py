@@ -1,49 +1,32 @@
-"""The electronics bench's parts and their shapes: a small breadboard, a battery, LEDs, resistors, a switch and wires.
+"""The electronics bench's parts and their shapes: the breadboard, the parts box, and everything in the library.
 
 Real sizes, drawn 4.7 times as large: holes 2.54 mm apart are PITCH cm apart. x goes along the columns, y across
 them and z up from the board's face, which is at 0. A part is drawn from its first leg. What is not on the board lies on
 the mat that the board stands on.
 """
 
+import re
+from dataclasses import replace
+from functools import lru_cache
+
 import cv2
 import numpy as np
 
-from gesture_control.circuit import Device
-from gesture_control.solids import Part, box, join, lathe, rod, slab
+from gesture_control.circuit_library import DRAWERS, base_of, kind_of
+from gesture_control.solids import Part, box, circle, join, lathe, prism, rod, slab
 
 PITCH = 1.2
-COLUMNS, ROWS = 17, "abcdefghij"
+COLUMNS, ROWS = 30, "abcdefghij"
 MM = PITCH / 2.54
-_ROW_Y = {row: (i - 5.5 + (1 if i > 4 else 0)) * PITCH for i, row in enumerate(ROWS)}  # the gap is three holes wide
-_ROPE, _ROUND = 25, 10  # rings along a wire, and points round each
 BOARD = "breadboard"
+WIDE, HIGH = 82.0 * MM, 55.0 * MM  # of the board
 MAT = -8.5 * MM  # how far below the board's face the mat is
-
-DEVICES = (
-    Device("battery", "battery", ("plus", "minus")),
-    Device("red led", "led", ("long leg", "short leg"), diode="IS=1e-18 N=1.8 RS=3"),  # 1.8 V at 15 mA
-    Device("green led", "led", ("long leg", "short leg"), diode="IS=1e-20 N=1.9 RS=3"),  # 2.1 V
-    Device("470 ohm resistor", "resistor", ("left leg", "right leg"), 470),
-    Device("100 ohm resistor", "resistor", ("left leg", "right leg"), 100),
-    Device("10k resistor", "resistor", ("left leg", "right leg"), 10_000),
-    Device("switch", "switch", ("left pin", "middle pin", "right pin")),
-    *(Device(f"{colour} wire", "wire", ("one end", "other end")) for colour in ("yellow", "blue", "white", "orange")),
-)
-BY_NAME = {device.name: device for device in DEVICES}
-ABOUT = {
-    BOARD: "Holes to build in without soldering. The five holes of a half column are joined inside, so two legs in the "
-    "same five are connected. The gap down the middle joins nothing.",
-    "battery": "A 9 volt block. It pushes current out of its plus, the red lead, round to its minus, the black one.",
-    "led": "A light that lets current through one way only, in at its long leg. It wants about 15 milliamps and does "
-    "not limit them itself, so something else has to.",
-    "resistor": "It holds the current back: the more ohms, the less flows. The coloured bands say how many.",
-    "switch": "Its middle pin is joined to the left pin or to the right one, whichever side the slider is on.",
-    "wire": "It joins the two places its ends are in.",
-}
-
-
-def about(name):
-    return ABOUT.get(name) or ABOUT[BY_NAME[name].kind]
+_ROPE, _ROUND = 25, 10  # rings along a wire, and points round each
+# The long lines along the edges: (what it is called, pitches from the middle). Only every sixth hole is missing there.
+RAILS = {"T+": ("plus rail", 8.5), "T-": ("minus rail", 7.5), "B+": ("lower plus rail", -7.5),
+         "B-": ("lower minus rail", -8.5)}
+_ROW_Y = {row: (i - 4.5 + (1 if i > 4 else -1)) * PITCH for i, row in enumerate(ROWS)}  # a chip sits over the gap
+_ROW_Y.update({row: away * PITCH for row, (_, away) in RAILS.items()})
 
 
 def hole_at(column, row):
@@ -51,54 +34,85 @@ def hole_at(column, row):
     return (column - (COLUMNS + 1) / 2) * PITCH, _ROW_Y[row]
 
 
+_RAILED = [column for column in range(1, COLUMNS + 1) if column % 6]
 HOLES = {(column, row): hole_at(column, row) for column in range(1, COLUMNS + 1) for row in ROWS}
+HOLES.update({(column, row): hole_at(column, row) for row in RAILS for column in _RAILED})
 
 
 def strip(hole):
-    """The five holes that are joined to this one, itself with them."""
+    """The holes that are joined to this one, itself with them: five, or all of a rail."""
     column, row = hole
+    if row in RAILS:
+        return tuple((other, row) for other in _RAILED)
     return tuple((column, other) for other in (ROWS[:5] if row in ROWS[:5] else ROWS[5:]))
 
 
-_LEGS = {"led": (0, 1), "resistor": (0, 4), "switch": (0, 1, 2)}  # how many holes along from its first leg each one is
+BODIES = {"battery", "motor", "meter"}  # these stay on the mat, and reach the board with wires of their own
+_IN_LINE = {"led": (0, 1), "resistor": (0, 4), "switch": (0, 1, 2), "button": (0, 2), "dial": (0, 2, 4),
+            "buzzer": (0, 3), "electrolytic": (0, 1), "capacitor": (0, 2), "light sensor": (0, 2),
+            "temperature sensor": (0, 1),
+            "diode": (0, 3), "inductor": (0, 3), "npn": (0, 1, 2), "pnp": (0, 1, 2), "nmos": (0, 1, 2),
+            "regulator": (0, 1, 2)}
+_IN_HOLES = {"relay": ((0, 0), (0, 3), (2, 0), (4, 0), (4, 3))}
+
+
+@lru_cache(maxsize=None)
+def _legs(base):
+    device = kind_of(base).device
+    if device.kind in _IN_LINE:
+        at = [(x, 0) for x in _IN_LINE[device.kind]]
+    elif device.kind in _IN_HOLES:
+        at = _IN_HOLES[device.kind]
+    else:  # two rows, numbered round from the lower left: a chip
+        half, across = len(device.ends) // 2, 6 if device.kind == "display" else 3
+        at = [(x, 0) for x in range(half)] + [(x, across) for x in reversed(range(half))]
+    return {end: (x * PITCH, y * PITCH) for end, (x, y) in zip(device.ends, at)}
 
 
 def legs(name):
     """{end: (x, y) from the first leg} of a part that goes in as one piece."""
-    device = BY_NAME[name]
-    return {end: (at * PITCH, 0.0) for end, at in zip(device.ends, _LEGS[device.kind])}
+    return _legs(base_of(name))
 
 
-_METAL, _INK = (0.80, 0.80, 0.78), (0.05, 0.05, 0.05)
-_BANDS = {
-    "black": (0.03, 0.03, 0.04),
-    "brown": (0.40, 0.18, 0.06),
-    "yellow": (1.0, 0.85, 0.1),
-    "violet": (0.55, 0.2, 0.85),
-    "orange": (1.0, 0.45, 0.05),
-    "gold": (0.8, 0.62, 0.2),
+def loose(name):
+    """Whether each end of it goes its own way: a wire, or what stays on the mat."""
+    return kind_of(name).device.kind in BODIES | {"wire"}
+
+
+_METAL, _INK, _BLACK = (0.80, 0.80, 0.78), (0.05, 0.05, 0.05), (0.10, 0.10, 0.11)
+_DIGITS = ((0.03, 0.03, 0.04), (0.40, 0.18, 0.06), (0.78, 0.08, 0.06), (0.92, 0.40, 0.05), (0.95, 0.80, 0.1),
+           (0.10, 0.45, 0.16), (0.10, 0.22, 0.70), (0.50, 0.2, 0.75), (0.45, 0.45, 0.45), (0.92, 0.92, 0.9))
+STRIPES = "black", "brown", "red", "orange", "yellow", "green", "blue", "violet", "grey", "white"
+_GOLD = (0.72, 0.54, 0.18)
+PAINT = {
+    "red": (0.86, 0.10, 0.08), "green": (0.12, 0.62, 0.22), "yellow": (0.93, 0.74, 0.08), "blue": (0.10, 0.30, 0.72),
+    "white": (0.88, 0.88, 0.86), "orange": (0.90, 0.38, 0.06), "black": (0.07, 0.07, 0.08),
 }
-_CODES = {
-    "470 ohm resistor": ("yellow", "violet", "brown", "gold"),
-    "100 ohm resistor": ("brown", "black", "brown", "gold"),
-    "10k resistor": ("brown", "black", "orange", "gold"),
-}
-_PAINT = {
-    "red led": (0.86, 0.10, 0.08),
-    "green led": (0.12, 0.62, 0.22),
-    "yellow wire": (0.93, 0.74, 0.08),
-    "blue wire": (0.10, 0.30, 0.72),
-    "white wire": (0.88, 0.88, 0.86),
-    "orange wire": (0.90, 0.38, 0.06),
-    "battery/plus": (0.78, 0.07, 0.06),
-    "battery/minus": (0.07, 0.07, 0.08),
-}
-BATTERY_AT = -20.0, -4.0  # the middle of its body, beside the board
+_LEADS = {"plus": PAINT["red"], "minus": PAINT["black"], "red probe": PAINT["red"], "black probe": PAINT["black"],
+          "one end": PAINT["red"], "other end": PAINT["black"]}
+
+
+def stripes(ohms):
+    """The numbers of a resistor's first three bands: two digits, and how many noughts."""
+    power = len(str(int(round(ohms)))) - 2
+    digits = round(ohms / 10**power)
+    return digits // 10, digits % 10, power
+
+
+BATTERY_AT = -27.6, 1.0  # the middle of its body, beside the board
 BATTERY_TOP = MAT + 17.5 * MM
-CLIPS = {end: (BATTERY_AT[0] + x, BATTERY_AT[1] + 12.0, MAT + 8.5 * MM) for end, x in (("plus", 3.0), ("minus", -3.0))}
-# How a part lies on the mat: whether on its side, how high its first leg is, and how far its body is from its legs.
-LIES = {"led": (True, MAT + 2.9 * MM, 3.0), "resistor": (True, MAT + 1.4 * MM, 0.75), "switch": (False, MAT + 0.9, 0.0),
-        "wire": (False, MAT + 0.25, 0.0), "battery": (False, MAT + 0.25, 0.0)}
+BATTERY_HALF = 13.3 * MM, 24.3 * MM
+PLACES = (-27.0, -19.5), (-13.5, -20.5), (0.0, -20.5), (13.5, -20.5)  # on the mat, for motors and meters
+BODY_HALF = {"battery": BATTERY_HALF, "motor": (5.6, 3.6), "meter": (5.6, 3.6)}
+BODY_TOP = {"battery": BATTERY_TOP, "motor": MAT + 4.0, "meter": MAT + 3.0}
+
+
+def clips(kind, at):
+    """Where the wires of a thing on the mat come out of it, in the order of its ends."""
+    x, y = at
+    if kind == "battery":
+        return (x + 3.0, y + 12.0, MAT + 8.5 * MM), (x - 3.0, y + 12.0, MAT + 8.5 * MM)
+    return (x - 2.5, y + BODY_HALF[kind][1], MAT + 2.0), (x + 2.5, y + BODY_HALF[kind][1], MAT + 2.0)
 
 
 def cable(start, end, high=None, flat=False):
@@ -143,7 +157,7 @@ def _write(picture, text, at, size, colour, weight=500):
 
 def _bench():
     """The table, and the cutting mat on it. Its squares are a real centimetre."""
-    wide, high, fine = 170.0, 120.0, 16  # cm as drawn, and pixels for each
+    wide, high, fine = 230.0, 160.0, 13  # cm as drawn, and pixels for each
     w, h = round(wide * fine), round(high * fine)
     grain = np.random.default_rng(3)
     long = cv2.resize(grain.normal(0, 1, (h // 3, 14)).astype("f4"), (w, h), interpolation=cv2.INTER_CUBIC)
@@ -151,105 +165,140 @@ def _bench():
     picture = np.array((181, 146, 106), "f4") * (1 + 0.045 * long + 0.025 * short)[:, :, None]
     picture = np.clip(picture, 0, 255).astype(np.uint8)
     square = 10 * MM * fine
-    half = round(5.5 * square), round(3.6 * square)
-    x, y = round(w / 2 - 2.0 * fine), round(h / 2)
+    half = round(8.6 * square), round(6.2 * square)
+    x, y = round(w / 2 + 1.5 * fine), round(h / 2 + 3.0 * fine)
     left, top, right, low = x - half[0], y - half[1], x + half[0], y + half[1]
     cv2.rectangle(picture, (left, top), (right, low), (46, 78, 74), -1)
     speck = grain.normal(0, 2.2, (low - top, right - left, 1))
     picture[top:low, left:right] = np.clip(picture[top:low, left:right] + speck, 0, 255)
     inner = round(0.25 * square)
-    for i in range(-5, 6):
+    for i in range(-8, 9):
         at = round(x + i * square)
-        cv2.line(picture, (at, top + inner), (at, low - inner), (74, 108, 103), 1, cv2.LINE_AA)
-    for i in range(-3, 4):
+        cv2.line(picture, (at, top + inner), (at, low - inner), (66, 99, 94), 1, cv2.LINE_AA)
+    for i in range(-5, 6):
         at = round(y + i * square)
-        cv2.line(picture, (left + inner, at), (right - inner, at), (74, 108, 103), 1, cv2.LINE_AA)
+        cv2.line(picture, (left + inner, at), (right - inner, at), (66, 99, 94), 1, cv2.LINE_AA)
     cv2.rectangle(picture, (left + inner, top + inner), (right - inner, low - inner), (112, 142, 136), 2, cv2.LINE_AA)
     return Part("bench", *box((wide, high, 0.4), (0, 0, MAT - 0.2)), (0.7, 0.57, 0.42), metal=0.0, printed=picture)
 
 
 def _board():
-    wide, high, thick = 47 * MM, 35 * MM, 8.5 * MM
-    fine = 40  # pixels for each cm as drawn
-    face = np.full((round(high * fine), round(wide * fine), 3), 236, np.uint8)
+    thick, fine = 8.5 * MM, 36  # pixels for each cm as drawn
+    face = np.full((round(HIGH * fine), round(WIDE * fine), 3), 236, np.uint8)
     face[:, :, 2] = 228
+    grey = 120, 120, 116
 
     def on_face(x, y):
-        return round((x + wide / 2) * fine), round((high / 2 - y) * fine)
+        return round((x + WIDE / 2) * fine), round((HIGH / 2 - y) * fine)
 
-    for (x, y) in HOLES.values():  # each hole is a little funnel
+    for x, y in HOLES.values():  # each hole is a little funnel
         px, py = on_face(x, y)
-        cv2.rectangle(face, (px - 13, py - 13), (px + 13, py + 13), (206, 205, 199), -1, cv2.LINE_AA)
-    cv2.rectangle(face, on_face(-wide / 2, 0.42), on_face(wide / 2, -0.42), (204, 203, 197), -1)
-    cv2.line(face, on_face(-wide / 2, 0.42), on_face(wide / 2, 0.42), (164, 163, 158), 3)
+        cv2.rectangle(face, (px - 12, py - 12), (px + 12, py + 12), (206, 205, 199), -1, cv2.LINE_AA)
+    cv2.rectangle(face, on_face(-WIDE / 2, 0.7), on_face(WIDE / 2, -0.7), (204, 203, 197), -1)
+    cv2.line(face, on_face(-WIDE / 2, 0.7), on_face(WIDE / 2, 0.7), (164, 163, 158), 3)
+    ends = HOLES[1, "a"][0], HOLES[COLUMNS, "a"][0]
     for row in ROWS:
-        for side in (-1, 1):
-            _write(face, row, on_face(side * (HOLES[COLUMNS, row][0] + 0.95), _ROW_Y[row]), 24, (120, 120, 116))
+        for x in (ends[0] - 0.95, ends[1] + 0.95):
+            _write(face, row, on_face(x, _ROW_Y[row]), 24, grey)
     for column in (1, *range(5, COLUMNS + 1, 5)):
         for side, row in ((-1, "a"), (1, "j")):
-            _write(face, str(column), on_face(HOLES[column, row][0], _ROW_Y[row] + side * 0.95), 24, (120, 120, 116))
+            _write(face, str(column), on_face(HOLES[column, row][0], _ROW_Y[row] + side * 0.95), 22, grey)
+    for row in RAILS:
+        paint, side = ((196, 40, 34) if "+" in row else (36, 60, 160)), (1 if "+" in row else -1)
+        y = _ROW_Y[row] + side * 0.75
+        cv2.line(face, on_face(ends[0], y), on_face(ends[1], y), paint, 4, cv2.LINE_AA)
+        for x in (ends[0] - 0.95, ends[1] + 0.95):
+            _write(face, "+" if "+" in row else "\u2212", on_face(x, _ROW_Y[row]), 34, paint)
     holes = join(*(box((0.42, 0.42, 0.05), (x, y, 0.0)) for x, y in HOLES.values()))
     return (
-        Part(BOARD, *slab((wide, high, thick), (0, 0, -thick / 2 - 0.05), 0.35), (0.92, 0.92, 0.89), about=ABOUT[BOARD],
+        Part(BOARD, *slab((WIDE, HIGH, thick), (0, 0, -thick / 2 - 0.05), 0.35), (0.92, 0.92, 0.89), about=ABOUT[BOARD],
              metal=0.0, printed=face),
         Part(f"{BOARD}/holes", *holes, _INK, metal=0.0),
     )
 
 
+ABOUT = {
+    BOARD: "Holes to build in without soldering. The five holes of a half column are joined inside, so two legs in the "
+    "same five are connected. The long red and blue lines are each joined from end to end, to take the supply "
+    "along. The "
+    "gap down the middle joins nothing: chips sit across it.",
+    "box": "Every part there is. Pinch one and take it out. What you drop in it goes back. Its drawers are opened by "
+    "their names.",
+}
+
+
 def _strips():
-    """The metal in the board, one for each five holes that are joined. Seen when the board is looked into."""
+    """The metal in the board, one for all the holes that are joined. Seen when the board is looked into."""
     for row in "af":
         for column in range(1, COLUMNS + 1):
             (x, low), (_, high) = HOLES[column, row], HOLES[strip((column, row))[-1]]
             yield Part(strip_name((column, row)), *box((0.62, high - low + 0.8, 0.06), (x, (low + high) / 2, -0.03)),
                        (0.72, 0.60, 0.36), metal=0.6)
+    for row in RAILS:
+        (left, y), (right, _) = HOLES[_RAILED[0], row], HOLES[_RAILED[-1], row]
+        yield Part(strip_name((_RAILED[0], row)), *box((right - left + 0.8, 0.62, 0.06), (0, y, -0.03)),
+                   (0.72, 0.60, 0.36), metal=0.6)
 
 
 def strip_name(hole):
-    """What is drawn for the five holes that this is the first of."""
+    """What is drawn for the holes that this is the first of."""
     return f"{BOARD}/strip {hole[0]}{hole[1]}"
 
 
-def _battery():
-    x, y = BATTERY_AT
+# The shapes of what is in the library. Each is (a solid, its colour, how much it shines like metal) and so on.
+
+
+def _made(name, *pieces, **more):
+    """One part of several solids that each have a colour of their own."""
+    tints = np.vstack([np.tile((*colour, metal), (len(solid[0]), 1)) for solid, colour, metal in pieces])
+    return Part(name, *join(*(solid for solid, _, _ in pieces)), pieces[0][1], tints=tints, **more)
+
+
+def _pins(*at, up=0.6, down=-1.2):
+    return join(*(rod(0.11, up - down, "z", (x, y, (up + down) / 2), 8) for x, y in at)), _METAL, 0.9
+
+
+def _standing(profile, middle, n=24):
+    """A closed profile of (radius, height) turned about a line that stands up."""
+    v, t = lathe(profile, (0, 0, 0), n)
+    return v[:, [2, 0, 1]] + (*middle, 0), t
+
+
+def _can(radius, low, high, middle, n=24):
+    return _standing([(0, low), (radius, low), (radius, high), (0, high)], middle, n)
+
+
+def _battery(name, kind):
     wide, high, deep = 26.5 * MM, 48.5 * MM, 17.5 * MM
     fine = 30
     face = np.full((round(high * fine), round(wide * fine), 3), 30, np.uint8)
     h, w = face.shape[:2]
+    pale = 214, 210, 204
     face[: round(0.27 * h)] = (190, 112, 58)
     _write(face, "9 V", (w / 2, 0.145 * h), 92, (250, 246, 240), 700)
-    _write(face, "+", (0.74 * w, 0.335 * h), 60, (214, 210, 204))
-    _write(face, "\u2212", (0.26 * w, 0.335 * h), 60, (214, 210, 204))
-    switch = h / 2 + 2.0 * fine
-    _write(face, "OFF", (0.16 * w, switch), 34, (214, 210, 204))
-    _write(face, "ON", (0.85 * w, switch), 34, (214, 210, 204))
-    clips = join(*(rod(0.75, 0.9, "y", (cx, cy - 0.5, cz), 16) for cx, cy, cz in CLIPS.values()))
+    _write(face, "+", (0.74 * w, 0.335 * h), 60, pale)
+    _write(face, "\u2212", (0.26 * w, 0.335 * h), 60, pale)
+    _write(face, "OFF", (0.16 * w, h / 2 + 2.0 * fine), 34, pale)
+    _write(face, "ON", (0.85 * w, h / 2 + 2.0 * fine), 34, pale)
     return (
-        Part("battery", *slab((wide, high, deep), (x, y, MAT + deep / 2), 0.9), (0.12, 0.12, 0.12),
-             about=ABOUT["battery"], metal=0.1, printed=face),
-        Part("battery/clips", *clips, _METAL, metal=0.9),
-        Part("battery/slot", *box((4.4, 2.0, 0.1), (x, y - 2.0, BATTERY_TOP + 0.02)), _INK, metal=0.0),
-        Part("battery/slider", *box((1.9, 1.6, 0.8), (x, y - 2.0, BATTERY_TOP + 0.45)), (0.74, 0.74, 0.72), metal=0.0),
+        Part(name, *slab((wide, high, deep), (0, 0, MAT + deep / 2), 0.9), (0.12, 0.12, 0.12), metal=0.1, printed=face),
+        _made(f"{name}/clips", *((rod(0.75, 0.9, "y", (x, y - 0.5, z), 16), _METAL, 0.9)
+                                 for x, y, z in clips("battery", (0, 0))),
+              (box((4.4, 2.0, 0.1), (0, -2.0, BATTERY_TOP + 0.02)), _INK, 0.0)),
+        Part(f"{name}/slider", *box((1.9, 1.6, 0.8), (0, -2.0, BATTERY_TOP + 0.45)), (0.74, 0.74, 0.72), metal=0.0),
     )
 
 
-def _led(name):
+def _led(name, kind):
     """Its first leg, the long one, is at 0. The rim is flat on the side of the short leg, as on a real one."""
     middle = PITCH / 2
     wide, rim = 2.5 * MM, 2.9 * MM
     angles = np.linspace(0, np.pi / 2, 8)
-    dome = [
-        (0, 1.0),
-        (wide, 1.0),
-        (wide, 1.0 + 6.1 * MM),
-        *((wide * np.cos(a), 1.0 + 6.1 * MM + wide * np.sin(a)) for a in angles[1:-1]),
-        (0, 1.0 + 8.6 * MM),
-    ]
-    v, t = lathe(dome, (0, 0, 0), 24)
-    v = v[:, [2, 0, 1]] + (middle, 0, 0)  # made about y, stood up along z
-    base, u = lathe([(0, 0.75), (rim, 0.75), (rim, 1.2), (0, 1.2)], (0, 0, 0), 24)
-    base = base[:, [2, 0, 1]]
+    dome = [(0, 1.0), (wide, 1.0), (wide, 1.0 + 6.1 * MM),
+            *((wide * np.cos(a), 1.0 + 6.1 * MM + wide * np.sin(a)) for a in angles[1:-1]), (0, 1.0 + 8.6 * MM)]
+    base, u = _standing([(0, 0.75), (rim, 0.75), (rim, 1.2), (0, 1.2)], (0, 0))
     base[:, 0] = np.minimum(base[:, 0], wide) + middle
+    paint = PAINT[name.split()[0]]
     pins = join(
         rod(0.11, 5.0, "z", (0, 0, -1.2), 10),  # the long one
         rod(0.11, 3.8, "z", (PITCH, 0, -0.6), 10),
@@ -257,83 +306,405 @@ def _led(name):
         box((0.2, 0.3, 1.2), (PITCH - 0.3, 0, 2.0)),
     )
     return (
-        Part(name, v, t, _PAINT[name], shell=True, about=ABOUT["led"]),
-        Part(f"{name}/rim", base, u, tuple(0.5 * c for c in _PAINT[name]), metal=0.1),
-        Part(f"{name}/legs", *pins, _METAL, metal=0.9),
+        Part(name, *_standing(dome, (middle, 0)), paint, shell=True),
+        _made(f"{name}/rim", ((base, u), tuple(0.5 * c for c in paint), 0.1), (pins, _METAL, 0.9)),
     )
 
 
-def _resistor(name):
-    far, high, low = 4 * PITCH, 0.75, -1.2
-    half, thick = 3.15 * MM, 1.15 * MM
-    body = join(
-        rod(thick, 2 * half, "x", (far / 2, 0, high), 20),
-        *(rod(thick * 1.14, 0.7, "x", (far / 2 + side * (half - 0.35), 0, high), 20) for side in (-1, 1)),
-    )
-    wires = join(
-        *(rod(0.11, high - low, "z", (x, 0, (high + low) / 2), 10) for x in (0, far)),
-        rod(0.11, far + 0.2, "x", (far / 2, 0, high), 10),
-    )
-    bands = [
-        Part(f"{name}/band {i + 1}", *rod(thick * 1.2, 0.26, "x", (far / 2 + x, 0, high), 20), _BANDS[colour])
-        for i, (colour, x) in enumerate(zip(_CODES[name], (-1.1, -0.5, 0.0, 1.1)))
-    ]
+def _axial(name, far, half, thick, body, bands, metal=0.0, bone=False):
+    """A body on a wire that is bent down at both ends. `bands`: (where along it, colour)."""
+    high, low, middle = max(0.75, thick + 0.1), -1.2, far / 2
+    pieces = [(rod(thick, 2 * half, "x", (middle, 0, high), 20), body, metal)]
+    if bone:
+        pieces += [(rod(thick * 1.14, 0.7, "x", (middle + side * (half - 0.35), 0, high), 20), body, metal)
+                   for side in (-1, 1)]
+    pieces += [(rod(thick * 1.2, 0.26, "x", (middle + x, 0, high), 20), colour, 0.1) for x, colour in bands]
+    pieces.append((join(*(rod(0.11, high - low, "z", (x, 0, (high + low) / 2), 8) for x in (0, far)),
+                        rod(0.11, far + 0.2, "x", (middle, 0, high), 8)), _METAL, 0.9))
+    return (_made(name, *pieces),)
+
+
+def _resistor(name, kind):
+    one, two, noughts = stripes(kind.device.value)
+    colours = (_DIGITS[one], _DIGITS[two], _DIGITS[noughts] if noughts >= 0 else _GOLD, _GOLD)
+    return _axial(name, 4 * PITCH, 3.15 * MM, 1.15 * MM, (0.78, 0.66, 0.48), list(zip((-1.1, -0.5, 0.0, 1.1), colours)),
+                  bone=True)
+
+
+def _diode(name, kind):
+    if "power" in name:
+        return _axial(name, 3 * PITCH, 2.6 * MM, 1.35 * MM, _BLACK, [(0.85, (0.75, 0.75, 0.75))])
+    return _axial(name, 3 * PITCH, 2.0 * MM, 0.95 * MM, (0.75, 0.36, 0.16), [(0.6, _BLACK)], 0.3)
+
+
+def _coil(name, kind):
+    return _axial(name, 3 * PITCH, 3.3 * MM, 1.6 * MM, (0.20, 0.42, 0.24),
+                  [(-0.8, _DIGITS[1]), (-0.2, _DIGITS[0]), (0.4, _DIGITS[3])])
+
+
+def _button(name, kind):
+    x = PITCH
     return (
-        Part(name, *body, (0.78, 0.66, 0.48), about=ABOUT["resistor"], metal=0.0),
-        Part(f"{name}/legs", *wires, _METAL, metal=0.9),
-        *bands,
+        _made(name, (slab((6 * MM, 6 * MM, 1.5), (x, 0, 0.95), 0.2), (0.12, 0.12, 0.13), 0.1),
+              (box((5.4 * MM, 5.4 * MM, 0.12), (x, 0, 1.74)), _METAL, 0.8), _pins((0, 0), (2 * PITCH, 0))),
+        Part(f"{name}/cap", *_can(1.7 * MM, 1.7, 2.6, (x, 0)), (0.72, 0.12, 0.10), metal=0.0),
     )
 
 
-def _switch():
-    pins = join(*(box((0.25, 0.25, 1.1), (i * PITCH, 0, 0.2)) for i in range(3)))
+def _switch(name, kind):
     return (
-        Part(
-            "switch",
-            *box((8.6 * MM, 4.4 * MM, 4.3 * MM), (PITCH, 0, 0.7 + 2.15 * MM)),
-            (0.14, 0.14, 0.15),
-            about=ABOUT["switch"],
-            metal=0.1,
-        ),
-        Part("switch/legs", *pins, _METAL, metal=0.9),
-        Part("switch/slider", *box((0.8, 0.9, 1.2), (PITCH, 0, 0.7 + 4.3 * MM + 0.5)), (0.80, 0.80, 0.78), metal=0.0),
+        _made(name, (box((8.6 * MM, 4.4 * MM, 4.3 * MM), (PITCH, 0, 0.5 + 2.15 * MM)), (0.14, 0.14, 0.15), 0.1),
+              _pins(*((i * PITCH, 0) for i in range(3)))),
+        Part(f"{name}/slider", *box((0.8, 0.9, 1.2), (PITCH, 0, 0.5 + 4.3 * MM + 0.5)), (0.80, 0.80, 0.78), metal=0.0),
     )
 
 
-def parts():
-    """Everything that is drawn. "red led/legs" goes along with "red led"."""
-    made = [_bench(), *_board(), *_strips(), *_battery()]
-    for device in DEVICES:
-        if device.kind == "led":
-            made += _led(device.name)
-        elif device.kind == "resistor":
-            made += _resistor(device.name)
-        elif device.kind == "switch":
-            made += _switch()
-    skin, triangles = cable((0, 0, 0), (5, 0, 0))[0], _cable_triangles()
-    for name in [f"battery/{end}" for end in ("plus", "minus")] + [d.name for d in DEVICES if d.kind == "wire"]:
-        made.append(Part(name, skin, triangles, _PAINT[name], about=ABOUT["wire"], metal=0.0))
-        for end in ("start", "finish") if name in BY_NAME else ("finish",):
-            made.append(Part(f"{name}/{end}", *rod(0.11, 1.1, "z", (0, 0, 0.45), 10), _METAL, metal=0.9))
+def _dial(name, kind):
+    x = 2 * PITCH
+    grip = circle(2.0, 48) * np.where(np.arange(48) % 4 < 2, 1.0, 0.94)[:, None]
+    return (
+        _made(name, (slab((11 * MM, 9 * MM, 1.5), (x, 0.6, 1.0), 0.3), (0.16, 0.32, 0.50), 0.1),
+              _pins((0, 0), (x, 0), (2 * x, 0))),
+        _made(f"{name}/knob", (prism(grip, 2.6, (0, 0, 3.1)), (0.13, 0.13, 0.14), 0.1),
+              (box((0.24, 1.7, 0.1), (0, 1.0, 4.42)), (0.95, 0.95, 0.92), 0.0)),
+    )
+
+
+DIAL_AT = 2 * PITCH, 0.6, 0.0  # the middle of its knob, from its first leg
+
+
+def _buzzer(name, kind):
+    middle = 1.5 * PITCH, 0.0
+    return (_made(name, (_can(6 * MM, 0.5, 0.5 + 9 * MM, middle, 32), _BLACK, 0.1),
+                  (_can(1.1 * MM, 0.5 + 9 * MM, 0.56 + 9 * MM, middle), (0.01, 0.01, 0.01), 0.0),
+                  (box((0.9, 0.22, 0.05), (0.2, 0, 0.53 + 9 * MM)), (0.8, 0.8, 0.78), 0.0),
+                  (box((0.22, 0.9, 0.05), (0.2, 0, 0.53 + 9 * MM)), (0.8, 0.8, 0.78), 0.0),
+                  _pins((0, 0), (3 * PITCH, 0))),)
+
+
+def _motor(name, kind):
+    z, r = MAT + 4.7 * MM * 1.5, 7.5 * MM
+    vanes = join(*(turned_vane(angle, r) for angle in np.arange(3) * 2 * np.pi / 3))
+    return (
+        _made(name, (rod(r, 18 * MM, "x", (-0.8, 0, z), 32), (0.72, 0.73, 0.74), 0.8),
+              (rod(r * 0.97, 2.0 * MM, "x", (-0.8 - 10 * MM, 0, z), 32), (0.90, 0.90, 0.86), 0.0),
+              (rod(0.22, 2.6, "x", (4.6, 0, z), 12), _METAL, 0.9)),
+        _made(f"{name}/fan", (rod(0.75, 1.0, "x", (0, 0, 0), 20), (0.90, 0.46, 0.08), 0.0),
+              (vanes, (0.90, 0.46, 0.08), 0.0)),
+    )
+
+
+MOTOR_SHAFT = 5.0, 0.0, MAT + 4.7 * MM * 1.5  # where its fan turns about x, from the middle of its body
+
+
+def turned_vane(angle, reach):
+    """One blade of a fan that turns about x."""
+    v, t = box((0.16, reach * 1.05, 1.5), (0, reach * 0.62, 0))
+    pitch = np.radians(28)
+    v = np.column_stack((v[:, 0] * np.cos(pitch) + v[:, 2] * np.sin(pitch), v[:, 1],
+                         v[:, 2] * np.cos(pitch) - v[:, 0] * np.sin(pitch)))
+    c, s = np.cos(angle), np.sin(angle)
+    return np.column_stack((v[:, 0], v[:, 1] * c - v[:, 2] * s, v[:, 1] * s + v[:, 2] * c)), t
+
+
+def _meter(name, kind):
+    wide, high = BODY_HALF["meter"]
+    return (_made(name, (slab((2 * wide, 2 * high, 3.0), (0, 0, MAT + 1.5), 0.5), (0.86, 0.66, 0.10), 0.0),
+                  (slab((2 * wide - 1.4, 3.6, 0.1), (0, 0.9, MAT + 3.0), 0.2), (0.66, 0.72, 0.62), 0.0)),)
+
+
+METER_FACE = 0.0, 0.9, MAT + 3.06  # the middle of its window, from the middle of its body
+
+
+def _electrolytic(name, kind):
+    share = np.clip(np.log10(kind.device.value / 1e-6) / 3, 0, 1)  # the more it holds the larger it is
+    radius, high = (2.5 + 2.5 * share) * MM, (9 + 7 * share) * MM
+    x, stripe = PITCH / 2, _can(radius * 1.01, 0.7, 0.6 + high * 0.97, (PITCH / 2, 0), 32)
+    keep = (stripe[0][stripe[1]][:, :, 0] > x + radius * 0.72).all(1)  # down the side of its minus
+    return (_made(name, (_can(radius, 0.6, 0.6 + high, (x, 0), 32), (0.10, 0.13, 0.24), 0.1),
+                  ((stripe[0], stripe[1][keep]), (0.78, 0.80, 0.82), 0.1),
+                  (_can(radius * 0.8, 0.6 + high, 0.64 + high, (x, 0), 24), _METAL, 0.7),
+                  (join(rod(0.11, 4.0, "z", (0, 0, -1.2), 8), rod(0.11, 3.2, "z", (PITCH, 0, -0.8), 8)), _METAL, 0.9)),)
+
+
+def _disc(middle, radius, thick, z):
+    """A flat round thing that stands on its edge, facing y."""
+    return rod(radius, thick, "y", (middle, 0, z), 24)
+
+
+def _capacitor(name, kind):
+    return (_made(name, (_disc(PITCH, 2.5 * MM, 0.7, 1.7), (0.80, 0.44, 0.14), 0.0),
+                  _pins((0, 0), (2 * PITCH, 0), up=0.9, down=-2.0),
+                  (rod(0.11, 2 * PITCH + 0.2, "x", (PITCH, 0, 0.9), 8), _METAL, 0.9)),)
+
+
+def _light_sensor(name, kind):
+    x, r, top = PITCH, 2.5 * MM, 1.9
+    track = [(box((2 * np.sqrt(max(r * r - y * y, 0.1)) * 0.72, 0.12, 0.05), (x, y, top)), (0.72, 0.18, 0.10), 0.0)
+             for y in np.linspace(-0.75, 0.75, 5)]
+    return (_made(name, (_can(r, 1.0, top, (x, 0)), (0.86, 0.80, 0.66), 0.1), *track,
+                  _pins((0, 0), (2 * PITCH, 0), up=1.0, down=-2.4)),)
+
+
+def _temperature_sensor(name, kind):
+    ball = [(0.75 * np.sin(a), 1.9 - 0.85 * np.cos(a)) for a in np.linspace(0, np.pi, 9)]
+    return (_made(name, (_standing([(max(r, 0.0), z) for r, z in ball], (PITCH / 2, 0)), (0.08, 0.08, 0.09), 0.1),
+                  _pins((0.15, 0), (PITCH - 0.15, 0), up=1.5, down=-2.4)),)
+
+
+def _transistor(name, kind):
+    """Flat on the side that has its name, towards the viewer when it stands."""
+    r, at = 2.4 * MM, np.linspace(-0.25 * np.pi, 1.25 * np.pi, 18)
+    outline = np.column_stack((np.cos(at), np.sin(at))) * r
+    return (_made(name, (prism(outline, 4.6 * MM, (PITCH, 0, 0.8 + 2.3 * MM)), _BLACK, 0.1),
+                  _pins(*((i * PITCH, 0) for i in range(3)), up=0.9, down=-2.6)),)
+
+
+def _tabbed(name, kind):
+    """A power part, with the metal tab that takes its heat away."""
+    x = PITCH
+    return (_made(name, (box((10 * MM, 4.4 * MM, 9 * MM), (x, 0, 1.2 + 4.5 * MM)), _BLACK, 0.1),
+                  (box((10 * MM, 1.3 * MM, 6.4 * MM), (x, 1.5 * MM, 1.2 + 12.2 * MM)), _METAL, 0.9),
+                  (rod(1.8 * MM, 1.36 * MM, "y", (x, 1.5 * MM, 1.2 + 12.4 * MM), 20), (0.3, 0.3, 0.3), 0.3),
+                  _pins(*((i * PITCH, 0) for i in range(3)), up=1.3, down=-2.4)),)
+
+
+def _relay(name, kind):
+    return (_made(name, (slab((6 * PITCH, 4.3 * PITCH, 4.6), (2 * PITCH, 1.5 * PITCH, 2.8), 0.2),
+                         (0.12, 0.30, 0.60), 0.1),
+                  (box((4.4, 0.2, 0.05), (2 * PITCH, 1.5 * PITCH, 5.12)), (0.8, 0.8, 0.8), 0.0),
+                  _pins(*((x, y) for x, y in _legs(name).values()))),)
+
+
+def _chip(name, kind):
+    half = len(kind.device.ends) // 2
+    wide, high = (half * 2.54 - 0.4) * MM, 6.4 * MM
+    middle = (half - 1) / 2 * PITCH, 1.5 * PITCH
+    fine = 44
+    face = np.full((round(high * fine), round(wide * fine), 3), 34, np.uint8)
+    h, w = face.shape[:2]
+    cv2.circle(face, (0, h // 2), round(0.4 * fine), (12, 12, 12), -1, cv2.LINE_AA)
+    cv2.circle(face, (round(0.5 * fine), h - round(0.5 * fine)), round(0.16 * fine), (90, 90, 88), -1, cv2.LINE_AA)
+    _write(face, kind.real, (w / 2 + 6, h * 0.36), 38, (206, 206, 200))
+    _write(face, name.removesuffix(" chip"), (w / 2 + 6, h * 0.70), 30, (160, 160, 156))
+    arms = [box((0.5, 0.9, 0.14), (x, y + (0.35 if y == 0 else -0.35), 0.75)) for x, y in _legs(name).values()]
+    return (
+        Part(name, *slab((wide, high, 3.3 * MM), (*middle, 0.45 + 1.65 * MM), 0.1), _BLACK, metal=0.1, printed=face),
+        _made(f"{name}/legs", (join(*arms), _METAL, 0.8), _pins(*_legs(name).values(), up=0.8, down=-0.8)),
+    )
+
+
+_BARS = {"a": (0, 1, 0), "b": (1, 0.5, 1), "c": (1, -0.5, 1), "d": (0, -1, 0), "e": (-1, -0.5, 1), "f": (-1, 0.5, 1),
+         "g": (0, 0, 0)}
+
+
+def _display(name, kind):
+    x, y, top = 2 * PITCH, 3 * PITCH, 0.4 + 8 * MM
+    wide, high = 12.6 * MM, 19 * MM
+    bars = [Part(f"{name}/{bar}", *slab((0.55, 2.5, 0.06) if up else (2.5, 0.55, 0.06),
+                                        (x + 1.55 * side, y + 2.9 * rise, top + 0.02), 0.2),
+                                   (0.32, 0.29, 0.28), metal=0.0)
+            for bar, (side, rise, up) in _BARS.items()]
+    return (
+        _made(name, (box((wide, high, 8 * MM), (x, y, 0.4 + 4 * MM)), (0.10, 0.10, 0.11), 0.1),
+              (rod(0.3, 0.06, "z", (x + 2.3, y - 3.1, top + 0.02), 14), (0.32, 0.29, 0.28), 0.0),
+              _pins(*_legs(name).values(), up=0.5, down=-0.8)),
+        *bars,
+    )
+
+
+_SHAPES = {"battery": _battery, "led": _led, "resistor": _resistor, "diode": _diode, "inductor": _coil,
+           "button": _button, "switch": _switch, "dial": _dial, "buzzer": _buzzer, "motor": _motor, "meter": _meter,
+           "electrolytic": _electrolytic, "capacitor": _capacitor, "light sensor": _light_sensor,
+           "temperature sensor": _temperature_sensor, "npn": _transistor, "pnp": _transistor, "nmos": _tabbed,
+           "regulator": _tabbed, "relay": _relay, "display": _display}
+_ON_ITS_SIDE = {"led", "resistor", "diode", "inductor", "electrolytic", "capacitor", "light sensor",
+                "temperature sensor", "npn", "pnp", "nmos", "regulator"}
+
+
+@lru_cache(maxsize=None)
+def _shape(base):
+    """The parts that a thing is drawn of, by its kind's name."""
+    kind = kind_of(base)
+    if kind.device.kind != "wire":
+        return _SHAPES.get(kind.device.kind, _chip)(base, kind)
+    return ()
+
+
+_ROD = rod(0.11, 1.1, "z", (0, 0, 0.45), 10)
+_CABLE = _cable_triangles()
+
+
+@lru_cache(maxsize=512)
+def shape(name):
+    """What is drawn of a device, "red led 2", "red led 2/rim". Those of one kind share their points; a wire has its
+    own, for it is redrawn as it moves."""
+    base, device = base_of(name), kind_of(name).device
+    made = [replace(part, name=name + part.name[len(base):]) for part in _shape(base)]
+    if device.kind == "wire":
+        cables = [(name, PAINT[name.split()[0]], ("start", "finish"))]
+    elif device.kind in BODIES:
+        cables = [(f"{name}/{end}", _LEADS[end], ("finish",)) for end in device.ends]
+    else:
+        return tuple(made)
+    for cabled, paint, tips in cables:
+        made.append(Part(cabled, cable((0, 0, 0), (5, 0, 0))[0], _CABLE, paint, metal=0.0))
+        made += [Part(f"{cabled}/{tip}", *_ROD, _METAL, metal=0.9) for tip in tips]  # the bare metal
     return tuple(made)
 
 
-# Where everything lies before it is used: (x, y) of its first leg, or of a loose end.
-TRAY = {
-    ("battery", "plus"): (-5.0, 11.9),
-    ("battery", "minus"): (-12.6, 10.9),
-    ("470 ohm resistor", None): (14.8, 8.2),
-    ("100 ohm resistor", None): (14.8, 5.0),
-    ("10k resistor", None): (14.8, 1.8),
-    ("red led", None): (15.4, -5.6),
-    ("green led", None): (20.4, -5.6),
-    ("switch", None): (16.4, -13.0),
-    ("yellow wire", "one end"): (-10.0, -12.0),
-    ("yellow wire", "other end"): (-5.0, -12.0),
-    ("blue wire", "one end"): (-2.2, -12.0),
-    ("blue wire", "other end"): (2.8, -12.0),
-    ("white wire", "one end"): (5.6, -12.0),
-    ("white wire", "other end"): (10.6, -12.0),
-    ("orange wire", "one end"): (-10.0, -14.2),
-    ("orange wire", "other end"): (-5.0, -14.2),
+@lru_cache(maxsize=None)
+def lies(base):
+    """How a thing lies on the mat: (whether on its side, how high its first leg is, how far its body is from that)."""
+    kind = kind_of(base).device.kind
+    if kind in BODIES | {"wire"}:
+        return False, MAT + 0.25, 0.0
+    points = np.vstack([part.vertices for part in _shape(base)])
+    if kind not in _ON_ITS_SIDE:
+        return False, MAT - points[:, 2].min(), 0.0
+    return True, MAT + points[:, 1].max(), float(points[points[:, 2] > 0.3, 2].mean())
+
+
+def middle(name):
+    """The middle of a thing as it stands, (x, y) from its first leg."""
+    at = np.array(list(legs(name).values()))
+    return (at.min(0) + at.max(0)) / 2
+
+
+# The parts box, at the right of the board.
+BOX_AT, BOX_WIDE, BOX_HIGH = (31.5, -4.5), 19.0, 35.0
+_LABELS = {"light sensor": "light", "temperature sensor": "warmth", "npn transistor": "NPN", "pnp transistor": "PNP",
+           "timer chip": "555 timer", "number display": "display", "flip flop chip": "flip flop", "mosfet": "MOSFET",
+           "yellow wire": "wire"}
+_CELLS, _TAB_HIGH = (3, 4), 2.3
+
+
+def label(name):
+    """A short name, to print beside a thing."""
+    base = _LABELS.get(base_of(name), base_of(name))
+    base = re.sub(r"(\d)m resistor", r"\1M", base)
+    for long, short in ((" resistor", ""), (" capacitor", ""), (" chip", ""), (" uf", " \u00b5F"), (" nf", " nF"),
+                        (" led", " LED"), ("ohm", "\u03a9")):
+        base = base.replace(long, short)
+    return base + name[len(base_of(name)):]
+
+
+def tab_at(i):
+    """Where the name of a drawer is on the box: left, low, right, high."""
+    wide = (BOX_WIDE - 1.0) / 3
+    left, high = BOX_AT[0] - BOX_WIDE / 2 + 0.5 + (i % 3) * wide, BOX_AT[1] + BOX_HIGH / 2 - 0.4 - (i // 3) * _TAB_HIGH
+    return left, high - _TAB_HIGH, left + wide, high
+
+
+def cell_at(i):
+    """Where a compartment is: left, low, right, high."""
+    across, down = _CELLS
+    wide, high = (BOX_WIDE - 1.0) / across, (BOX_HIGH - 1.0 - 2 * _TAB_HIGH) / down
+    left, top = BOX_AT[0] - BOX_WIDE / 2 + 0.5 + (i % across) * wide, BOX_AT[1] + BOX_HIGH / 2 - 0.6 - 2 * _TAB_HIGH
+    return left, top - (i // across + 1) * high, left + wide, top - i // across * high
+
+
+def in_box(x, y):
+    return abs(x - BOX_AT[0]) < BOX_WIDE / 2 and abs(y - BOX_AT[1]) < BOX_HIGH / 2
+
+
+def sample_name(drawer, kind):
+    """What is drawn of a kind in its compartment."""
+    return f"box {drawer}:{kind}"
+
+
+@lru_cache(maxsize=None)
+def box_parts():
+    """The box with each of its drawers open, and what lies in them."""
+    fine, made = 30, []
+    for drawer, (_, kinds) in enumerate(DRAWERS):
+        face = np.full((round(BOX_HIGH * fine), round(BOX_WIDE * fine), 3), 0, np.uint8)
+        face[:] = 208, 207, 202
+
+        def on_face(x, y):
+            return round((x - BOX_AT[0] + BOX_WIDE / 2) * fine), round((BOX_AT[1] + BOX_HIGH / 2 - y) * fine)
+
+        for i, (name, _) in enumerate(DRAWERS):
+            left, low, right, high = tab_at(i)
+            here = i == drawer
+            cv2.rectangle(face, on_face(left + 0.1, high - 0.1), on_face(right - 0.1, low + 0.1),
+                          (250, 249, 246) if here else (176, 176, 172), -1)
+            _write(face, name, on_face((left + right) / 2, (low + high) / 2), 24,
+                   (20, 84, 150) if here else (60, 60, 58), 600)
+        for i, kind in enumerate(kinds):
+            left, low, right, high = cell_at(i)
+            cv2.rectangle(face, on_face(left + 0.12, high - 0.12), on_face(right - 0.12, low + 0.12),
+                          (236, 235, 231), -1)
+            _write(face, label(kind), on_face((left + right) / 2, low + 0.95), 27, (44, 44, 42), 500)
+        made.append(Part(f"box {drawer}", *box((BOX_WIDE, BOX_HIGH, 0.5), (*BOX_AT, MAT + 0.25)), (0.8, 0.8, 0.78),
+                         metal=0.0, printed=face))
+        for kind in kinds:
+            made += [replace(part, name=sample_name(drawer, kind) + part.name[len(base_of(kind)):])
+                     for part in (_shape(kind) if not kind.endswith("wire") else _loop(kind))]
+    walls = [box((BOX_WIDE + 0.6, 0.3, 2.2), (BOX_AT[0], BOX_AT[1] + side * (BOX_HIGH / 2 + 0.15), MAT + 1.1))
+             for side in (-1, 1)]
+    walls += [box((0.3, BOX_HIGH, 2.2), (BOX_AT[0] + side * (BOX_WIDE / 2 + 0.15), BOX_AT[1], MAT + 1.1))
+              for side in (-1, 1)]
+    for i in range(1, _CELLS[1]):
+        y = cell_at(3 * i)[3]
+        walls.append(box((BOX_WIDE, 0.16, 1.3), (BOX_AT[0], y, MAT + 0.9)))
+    made.append(Part("box/walls", *join(*walls), (0.62, 0.64, 0.66), metal=0.1))
+    return tuple(made)
+
+
+@lru_cache(maxsize=None)
+def sample_places():
+    """{what is drawn of a kind in its compartment: its place on the mat, 4x4}. What is larger than that is drawn
+    smaller."""
+    found = {}
+    for drawer, (_, kinds) in enumerate(DRAWERS):
+        for i, kind in enumerate(kinds):
+            left, low, right, high = cell_at(i)
+            whole = {part.name[len(base_of(kind)):]: part for part in (_shape(kind) or _loop(kind))}
+            turn = np.array(((1, 0, 0), (0, 0, 1), (0, -1, 0)), float) if lies(base_of(kind))[0] else np.eye(3)
+            own = {sub: np.array(_OWN_PLACE.get(sub, (0, 0, 0)), float) for sub in whole}
+            points = np.vstack([(part.vertices + own[sub]) @ turn.T for sub, part in whole.items()])
+            lowest, highest = points.min(0), points.max(0)
+            size = min(1.0, (right - left - 1.0) / (highest - lowest)[0], (high - low - 2.4) / (highest - lowest)[1],
+                       3.2 / (highest - lowest)[2])
+            middle_ = (lowest + highest) / 2
+            for sub in whole:
+                at = np.eye(4)
+                at[:3, :3] = turn * size
+                at[:3, 3] = (np.array(((left + right) / 2, (low + high) / 2 + 0.75, MAT + 0.52))
+                             + turn @ own[sub] * size
+                             - np.array((middle_[0], middle_[1], lowest[2])) * size)
+                found[sample_name(drawer, kind) + sub] = at
+    return found
+
+
+def _loop(kind):
+    """A wire as it lies in its compartment."""
+    paint = PAINT[kind.split()[0]]
+    skin, _ = cable((0, 0, 0), (3.4, 0, 0), flat=True)
+    return (Part(kind, skin, _CABLE, paint, metal=0.0),)
+
+
+_OWN_PLACE = {"/knob": DIAL_AT, "/fan": MOTOR_SHAFT}  # what turns is drawn about its own middle
+
+
+@lru_cache(maxsize=None)
+def board_parts():
+    """The table and the board, which are always there."""
+    return (_bench(), *_board(), *_strips())
+
+
+# Where what the lesson needs lies before it is used: (x, y) of its first leg, or of a loose end.
+KIT = {
+    "470 ohm resistor": (25.0, 9.6),
+    "100 ohm resistor": (25.0, 5.6),
+    "10k resistor": (25.0, 1.6),
+    "red led": (25.6, -7.0),
+    "green led": (31.4, -7.0),
+    "switch": (27.6, -16.0),
+    "yellow wire": ((-12.0, -18.6), (-6.0, -18.6)),
+    "blue wire": ((-2.6, -18.6), (3.4, -18.6)),
+    "white wire": ((6.8, -18.6), (12.8, -18.6)),
+    "orange wire": ((-12.0, -21.2), (-6.0, -21.2)),
 }
+BATTERY_ENDS = (-15.0, 16.0), (-21.0, 15.0)  # of its plus and its minus

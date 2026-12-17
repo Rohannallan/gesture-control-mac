@@ -9,11 +9,13 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Union
 
 from gesture_control.circuit import BATTERY_V, LED_MOST_A, LED_RATED_A, LED_SEEN_A
-from gesture_control.circuit_parts import BY_NAME, strip
+from gesture_control.circuit_library import kind_of
+from gesture_control.circuit_parts import strip
+from gesture_control.circuit_sense import advice
 
 TITLE = "Light your first LED"
 RESISTOR = "470 ohm resistor"
-_FIRST = strip((4, "f"))[0]  # the five holes that are shown to him for the red lead
+_FIRST = strip((11, "f"))[0]  # the five holes that are shown to him for the red lead
 Words = Union[str, Callable]
 
 
@@ -58,7 +60,7 @@ class Lesson:
         for what is not so yet."""
         nodes = self.shop.nodes()
         plus = nodes.get(("battery", "plus"))
-        ends = [nodes.get((RESISTOR, end)) for end in BY_NAME[RESISTOR].ends]
+        ends = [nodes.get((RESISTOR, end)) for end in kind_of(RESISTOR).device.ends]
         far = next((b for a, b in (ends, ends[::-1]) if plus is not None and a == plus and b not in (None, plus)), None)
         for led in ("red led", "green led"):
             long, short = nodes.get((led, "long leg")), nodes.get((led, "short leg"))
@@ -72,11 +74,12 @@ class Lesson:
                 "round": led is not None and self.shop.nodes().get(("battery", "minus")) == short}[what]
 
     def burnt(self):
-        return any(BY_NAME[name].kind == "led" for name in self.shop.state.burnt)
+        return any(self.shop.devices[name].kind == "led" for name in self.shop.state.burnt)
 
     def lights(self):
         """The amps of an LED that is lit and will stay so, or None."""
-        amps = [self.shop.readings[name].amps for name, device in BY_NAME.items() if device.kind == "led"]
+        amps = [self.shop.reading(name).amps for name, device in self.shop.devices.items()
+                if device.kind == "led"]
         good = [a for a in amps if LED_SEEN_A * 10 < a <= LED_MOST_A]
         return good[0] if good and not self.shop.state.burnt and max(amps) <= LED_MOST_A else None
 
@@ -131,12 +134,12 @@ class Lesson:
         if (target := self.target()) is None:
             return self.next() if self.step.done is None else self.words(self.step.do)
         wanted = self.step.target(self)
-        self.shop.plug(wanted[0], *target)
+        self.shop.asking.plug(wanted[0], *target)
         return None
 
     def hint(self):
         self.hints += self.step.alone
-        return self.trouble() or (self.shop.advice() if self.step.alone or self.step.needs_round
+        return self.trouble() or (advice(self.shop) if self.step.alone or self.step.needs_round
                                   else self.words(self.step.do))
 
     def burnt_out(self, name, amps):
@@ -157,7 +160,7 @@ class Lesson:
         if step.building and self.has("plus") and not self.has("resistor"):
             plus = nodes[("battery", "plus")]
             other = next((name for (name, _), node in nodes.items()
-                          if node == plus and BY_NAME[name].kind == "resistor" and name != RESISTOR), None)
+                          if node == plus and shop.devices[name].kind == "resistor" and name != RESISTOR), None)
             if other is not None:
                 return f"That is the {other}. You want 470 ohms: its stripes are yellow, violet, brown"
         if step.building and (far := self.has("resistor")) and not self.has("led"):
@@ -166,7 +169,7 @@ class Lesson:
         if step.target is _past_it and not shop.state.on:
             return "The power is off. A quick pinch on the battery"
         if step.needs_round and not self.has("round") and shop.state.on:
-            return shop.advice()
+            return advice(shop)
         return None
 
     def target(self):
@@ -176,7 +179,7 @@ class Lesson:
         key = self.at, frozenset(self.shop.holes.items())
         if key != self._target[0]:
             wanted = self.step.target(self)
-            self._target = key, wanted and self.shop.find_place(*wanted)
+            self._target = key, wanted and self.shop.asking.find_place(*wanted)
         return self._target[1]
 
     def guessed(self, title):
@@ -203,7 +206,7 @@ class Lesson:
 def _to_resistor(lesson):
     """The red lead, back to the leg of the resistor that the LED is not on."""
     nodes = lesson.shop.nodes()
-    ends = [nodes.get((RESISTOR, end)) for end in BY_NAME[RESISTOR].ends]
+    ends = [nodes.get((RESISTOR, end)) for end in kind_of(RESISTOR).device.ends]
     long = {nodes.get((led, "long leg")) for led in ("red led", "green led")} - {None}
     free = [end for end in ends if end is not None and end not in long]
     return (("battery", "plus"), ("battery", "plus"), free[0]) if free else None
@@ -234,7 +237,7 @@ def _sum(lesson):
     amps = lesson.saw.get("lit")
     if amps is None:
         return ""
-    ohms = BY_NAME[RESISTOR].ohms
+    ohms = kind_of(RESISTOR).device.value
     led = BATTERY_V - amps * ohms
     return (f"Work it out: {BATTERY_V:.0f} volts, less about {led:.1f} that the LED keeps, leaves {amps * ohms:.1f}. "
             f"Divide by {ohms:.0f} ohms: {_milliamps(amps)}. That is Ohm's law.")
