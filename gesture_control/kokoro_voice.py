@@ -10,6 +10,7 @@ import tempfile
 import wave
 from pathlib import Path
 
+from gesture_control.config import SOUND_SLICE
 from gesture_control.languages import script
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models" / "kokoro"
@@ -67,7 +68,8 @@ class KokoroSpeaker:
         if stop.is_set() or muted.is_set() or not audio.size:
             return False
         block = rate // 20
-        with self._audio.OutputStream(samplerate=rate, channels=1, dtype="float32") as stream:
+        with self._audio.OutputStream(samplerate=rate, channels=1, dtype="float32", blocksize=SOUND_SLICE,
+                                      latency=0.1) as stream:
             for start in range(0, len(audio), block):
                 if stop.is_set() or muted.is_set():
                     stream.abort()

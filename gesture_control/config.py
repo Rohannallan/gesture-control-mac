@@ -729,6 +729,9 @@ WORKSHOP_SAID_DEG = 45.0
 WORKSHOP_ONE_BY_ONE_S = 0.35  # parts sent off or back by a word go this long after one another
 WORKSHOP_POINTED_S = 30.0  # "it" is the part last spoken of for so long
 SOUND_LEVEL = 0.35  # the workshop's clicks, of full loudness
+# Samples the Mac asks for at a time, from all that plays. Unasked it takes 15, a third of a millisecond, and whenever it
+# is busy it drops pieces of everything, Ruby's voice too (17 December 2026: 28 to 163 in 43 s with the workshop, then 0).
+SOUND_SLICE = 256
 SOUND_BUZZER = 0.03
 SOUND_ENGINE = 0.3  # and each firing of its engine: Ruby's speech detector takes neither for speech
 WORKSHOP_SAID_SIZE = 1.4  # "bigger": so many times as large

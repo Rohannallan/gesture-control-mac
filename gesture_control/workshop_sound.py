@@ -8,9 +8,10 @@ import threading
 
 import numpy as np
 
-from gesture_control.config import SOUND_BUZZER, SOUND_ENGINE, SOUND_LEVEL
+from gesture_control.config import SOUND_BUZZER, SOUND_ENGINE, SOUND_LEVEL, SOUND_SLICE
 
 RATE = 24000
+_BLOCK = RATE // 100
 _BUZZ = 2300  # Hz, as a small buzzer
 _FIRING_DEG = 180  # a four-cylinder four-stroke engine fires every half turn
 
@@ -103,17 +104,41 @@ class Sounds:
         self.mixer.speed = shop.speed if bench.name == "engine" else 0.0
 
 
+class Speaker:
+    """Plays a mixer from a thread of its own, through PortAudio's buffer.
+
+    Not by a callback: that runs in the Mac's own audio thread, waits there while Python draws a picture, and the Mac
+    then drops pieces of all that is playing. Ruby's voice crackled from it. Late here, only the workshop's own sound
+    has a gap."""
+
+    def __init__(self, mixer, stream):
+        self._mixer, self._stream, self._stop = mixer, stream, threading.Event()
+        self._thread = threading.Thread(target=self._play, name="workshop-sound", daemon=True)
+        self._thread.start()
+
+    def _play(self):
+        import sounddevice
+
+        with self._stream:
+            while not self._stop.is_set():
+                try:
+                    self._stream.write(self._mixer.block(_BLOCK).reshape(-1, 1))
+                except sounddevice.PortAudioError as error:
+                    print(f"The workshop has gone silent: {error}", flush=True)
+                    return
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=1)
+
+
 def open_stream(mixer):
-    """A running output stream for it, or None when there is no loudspeaker."""
+    """A `Speaker` for it, or None when there is no loudspeaker."""
     import sounddevice
 
-    def fill(out, frames, _time, _status):
-        out[:, 0] = mixer.block(frames)
-
     try:
-        stream = sounddevice.OutputStream(samplerate=RATE, channels=1, dtype="float32", callback=fill)
-        stream.start()
+        return Speaker(mixer, sounddevice.OutputStream(samplerate=RATE, channels=1, dtype="float32",
+                                                       blocksize=SOUND_SLICE, latency=0.03))
     except sounddevice.PortAudioError as error:
         print(f"The workshop is silent: {error}", flush=True)
         return None
-    return stream

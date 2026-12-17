@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from gesture_control.config import (
-    THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_FADE_S, THEME_PLAY_S, THEME_STOP_FADE_S, THEME_VOLUME,
+    SOUND_SLICE, THEME_AWAY_S, THEME_DAILY_PLAYS, THEME_FADE_S, THEME_PLAY_S, THEME_STOP_FADE_S, THEME_VOLUME,
 )
 
 THEMES_DIR = Path(__file__).resolve().parent.parent / "Theme songs"  # git-ignored: the owner's own files
@@ -137,7 +137,7 @@ def fade_out(samples, rate, seconds):
 def _output_stream(rate, channels):
     import sounddevice
 
-    return sounddevice.OutputStream(samplerate=rate, channels=channels, dtype="float32")
+    return sounddevice.OutputStream(samplerate=rate, channels=channels, dtype="float32", blocksize=SOUND_SLICE)
 
 
 class ThemePlayer:

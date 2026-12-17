@@ -3,6 +3,8 @@
 import io
 import json
 import math
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -21,7 +23,7 @@ from gesture_control.manipulate import Hand
 from gesture_control.openai_ruby import OpenAIRuby
 from gesture_control.ruby import RubyListener
 from gesture_control.speech_vad import FRAME, SPEECH, Vad
-from gesture_control.workshop_sound import RATE, SOUNDS, Mixer, Sounds
+from gesture_control.workshop_sound import RATE, SOUNDS, Mixer, Sounds, open_stream
 from gesture_control.workshop_words import steps
 
 PARTS = [part.name for part in engine()]
@@ -318,6 +320,21 @@ class BetweenPictures(unittest.TestCase):
         for pictures, seen in ((5, False), (3, True)):
             lead, last = self.moving(pictures, seen)
             self.assertEqual(lead.at(last + 0.05)["a"].point[0], pictures - 1)
+
+
+class Loudspeaker(unittest.TestCase):
+    def test_no_python_runs_in_the_macs_audio_thread(self):
+        """A callback there waits while a picture is drawn, and all that the Mac plays crackles, Ruby's voice too."""
+        stream, heard = mock.MagicMock(), threading.Event()
+        stream.write.side_effect = lambda block: (heard.set() if np.abs(block).max() > 0 else None, time.sleep(0.001))
+        mixer = Mixer()
+        with mock.patch("sounddevice.OutputStream", return_value=stream) as opened:
+            speaker = open_stream(mixer)
+            self.assertNotIn("callback", opened.call_args.kwargs)
+            mixer.play("home")
+            self.assertTrue(heard.wait(2))
+            speaker.close()
+        stream.__exit__.assert_called_once()
 
 
 if __name__ == "__main__":
