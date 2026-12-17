@@ -311,8 +311,9 @@ class OnTheBench(_Bench):
         for _ in range(40):
             column, row = int(random.integers(1, 31)), "abcdefghij"[random.integers(10)]
             start = self.lies("yellow wire", "one end")
-            # As far off as a hand was measured to be while it moves slowly: 3.6 mm.
-            self.carry(start, HOLES[column, row], shake=lambda: random.normal(0, 0.36 / 3**0.5, 3))
+            # As far off as a slow hand is at 95% of the time in five takes: 2.5 mm. It was 3.6 with its distance,
+            # which the bench no longer goes by (manipulate.on_the_glass).
+            self.carry(start, HOLES[column, row], shake=lambda: random.normal(0, 0.25 / 3**0.5, 3))
             right += self.shop.holes.get(("yellow wire", "one end")) == (column, row)
         self.assertGreaterEqual(right, 38)
 
@@ -322,7 +323,7 @@ class OnTheBench(_Bench):
         self.assertEqual(self.shop.holes, {("red led", "long leg"): (9, "b"), ("red led", "short leg"): (9, "c")})
         self.assertTrue(any("same five holes" in said for said in self.said))
 
-    def test_each_hand_has_one_and_a_hand_can_hold_the_board(self):
+    def test_each_hand_has_one_and_a_hand_on_the_board_does_not_move_it(self):
         self.lay("wire", "wire", "red led")
         wire = {end: self.lies("blue wire", end) for end in ("one end", "other end")}
         for share in np.r_[np.linspace(0, 1, 30), np.ones(15)]:
@@ -335,10 +336,11 @@ class OnTheBench(_Bench):
         self.see({}, 0.3)
         self.assertEqual([self.shop.holes["blue wire", end] for end in wire], [(4, "b"), (12, "h")])
         board = Hand(self.at(5, 0), None, True)
+        before = self.shop.pose
         self.see({"Left": board}, 0.6)
-        self.assertEqual(self.shop.mode, "hold")
         self.carry(self.lies("red led", None), HOLES[9, "b"], beside={"Left": board})
         self.assertIn(("red led", "long leg"), self.shop.holes)
+        np.testing.assert_allclose(self.shop.pose.position, before.position)
 
     def test_taken_holes_are_not_taken_twice_and_beside_the_board_it_lies_down(self):
         self.lay("wire", "wire")

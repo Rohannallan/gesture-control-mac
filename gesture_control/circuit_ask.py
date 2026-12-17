@@ -126,6 +126,9 @@ class Asking:
             whats = whats or ["dial" if command == "dial" else "meter"]
         if not whats:
             under = shop.under_hand(hands)
+            if command == "zoom" and under is None:
+                shop.nearer(now)
+                return "Closer"
             if under is None:
                 return "Say which part, or put a hand on it"
             whats = [under]

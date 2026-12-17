@@ -866,7 +866,11 @@ REACH_SPEED_S = 0.08
 REACH_JUMP_CM_S = 200.0  # no hand is this quick: the camera found it elsewhere, and that goes no further than it is
 REACH_KEEP_S = 1.5  # a hand not seen for this long begins anew, where it is
 REACH_LIMITS_CM = ((-29.0, -18.0), (29.0, 18.0))  # the screen
-CIRCUIT_LEAN_CM_S = 12.0  # while the part goes slower than this: on its way the board stays small, the way short
-CIRCUIT_LEAN = 0.95  # how large the board is drawn while a part is carried over it: its holes are then 1.1 cm apart
-CIRCUIT_LEAN_S = 0.15  # and over about this long it gets so
+REACH_SLACK_CM = 0.08  # a still hand trembles by 0.03, at times 0.1: it is followed from this far behind
+# The view of the bench (table_view.py).
+CIRCUIT_ZOOM_CM = 8.0  # thumb and middle finger together, and up by this much: 2.7 times as large
+CIRCUIT_ZOOM_SLACK = 0.05  # of that, before it begins
+CIRCUIT_ZOOM_MOST = 3.2  # times the whole table
+CIRCUIT_ZOOM_SAID = 1.6  # "zoom in"
+CIRCUIT_VIEW_S = 0.07  # it goes after the hands over about this long
 CIRCUIT_EASE_S = 0.05  # a part follows its hole, or falls into it, over about this long

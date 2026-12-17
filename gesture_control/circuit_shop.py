@@ -12,7 +12,7 @@ what is lit, turns, gets hot or burns. What is asked for in words is in circuit_
 
 import math
 from collections import deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -31,11 +31,12 @@ from gesture_control.circuit_parts import (
 )
 from gesture_control.circuit_sense import NOTHING, amps_in_words, findings, levels, told
 from gesture_control.config import (
-    CIRCUIT_AIM_CM, CIRCUIT_EASE_S, CIRCUIT_HOLD_CM, CIRCUIT_LEAN, CIRCUIT_LEAN_CM_S, CIRCUIT_LEAN_S, CIRCUIT_LIT_A,
-    CIRCUIT_QUARTER_DEG, CIRCUIT_STICK, CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, REACH_SPEED_S,
-    WORKSHOP_APART_S, WORKSHOP_FINE, WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
+    CIRCUIT_AIM_CM, CIRCUIT_EASE_S, CIRCUIT_HOLD_CM, CIRCUIT_LIT_A, CIRCUIT_QUARTER_DEG, CIRCUIT_STICK,
+    CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, CIRCUIT_ZOOM_SAID, WORKSHOP_APART_S, WORKSHOP_BOTH_S,
+    WORKSHOP_FINE, WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
 )
 from gesture_control.manipulate import Workshop
+from gesture_control.table_view import TableView
 from gesture_control.viewpoint import on_glass
 
 FACING = Pose(np.array((-2.4, -1.5, 0.0)), Rotation.from_euler("x", -24, degrees=True), 0.69)
@@ -83,8 +84,6 @@ class _Held:
     moved: bool = False
     turning: bool = False  # it is a dial, and the wrist turns it
     new: bool = False  # it came out of the box
-    over: object = None  # where on the board the hand is now
-    speed: object = None  # and how fast it goes there, cm of the screen a second, (across, up)
 
 
 def _twist(now, then):
@@ -133,7 +132,10 @@ class CircuitShop(Workshop):
         self._clock, self._let_up = 0.0, []  # the bench's clock; (name, when) of buttons that were pressed by a word
         self.unsolved = False
         self.asking = Asking(self)
-        self._upright = None  # how the board was held before it came nearer to a hand that brings something, or None
+        self.view = TableView(FACING)
+        self._moving = {}  # the hands that move the view
+        self._began = {}  # track -> when its pinch closed
+        self._as_one = set()  # two pinches that closed together: they are for the view, whatever is under them
         self._on_button, self._last_pinched = set(), set()  # the hands whose pinch was on a button, or was anywhere
         self.lay(self._table({}))
 
@@ -386,7 +388,7 @@ class CircuitShop(Workshop):
         return None
 
     def hands(self, now, dt, hands):
-        rest = {}
+        moving = {}
         for track, hand in hands.items():
             if hand.pinched and (track in self._on_button or track not in self._last_pinched
                                  and (button := self.button_at(hand.point)) is not None):
@@ -396,15 +398,15 @@ class CircuitShop(Workshop):
                 continue
             self._on_button.discard(track)
             mine = track in self._in_hand or track in self._presses
-            if hand.pinched and not mine and track not in self._held and (track not in self._last_pinched):
+            if hand.pinched and not mine and track not in self._last_pinched | self._as_one:
                 if (key := self._nearest(hand.point)) is not None:
                     self._take_up(now, track, hand, key)
                     mine = True
             if mine and hand.pinched:
                 if track in self._in_hand and hand.seen:
-                    self._carry(now, dt, self._in_hand[track], hand)
-            else:
-                rest[track] = replace(hand, pulling=False)
+                    self._carry(now, self._in_hand[track], hand)
+            elif hand.pulling or hand.pinched and self._as_one != {track}:  # the last of two to open moves nothing
+                moving[track] = hand
         for track in [*self._presses.keys() | self._in_hand.keys()]:
             if track not in hands or not hands[track].pinched:
                 self._drop(now, track)
@@ -416,7 +418,30 @@ class CircuitShop(Workshop):
                         if hand.seen and not hand.pinched]
                 if any(np.linalg.norm(at) * self.pose.scale < CIRCUIT_HOLD_CM for at in over):
                     self._near.add(name)
-        super().hands(now, dt, rest)
+        if moving and not self._moving:
+            self._glides.pop(None, None)
+            self._turning = None
+        self._moving, self.mode = moving, "zoom" if moving else "idle"
+        self.view.hands(self.pose, self.eye, moving)
+        self._together(now, self._last_pinched)
+
+    def _together(self, now, pinched):
+        """Two pinches that close together are for the view: what they took is put back. Not the two ends of a wire."""
+        self._began = {track: self._began.get(track, now) for track in pinched}
+        self._as_one &= pinched
+        if len(pinched) < 2 or self._as_one or self._on_button or np.ptp([*self._began.values()]) > WORKSHOP_BOTH_S:
+            return
+        held = [self._in_hand.get(track) for track in pinched]
+        if any(one is not None and (one.moved and not one.new or one.turning) for one in held) or (
+                None not in held and len({one.key[0] for one in held}) == 1):
+            return
+        self._as_one = set(pinched)
+        for track in pinched:
+            one, (thing, _) = self._in_hand.pop(track, None), self._presses.pop(track, (None, 0.0))
+            self.state.pressed.discard(thing)
+            if one is not None and one.new:
+                self.remove(one.key[0])
+        self.work_out()
 
     def _pressed(self, now, button):
         command, _, which = button.partition(" ")
@@ -460,7 +485,7 @@ class CircuitShop(Workshop):
             self._in_hand[track] = _Held(key, offset, at, hand.turn, quarter, now, self.layout(),
                                          self.state.turned.get(name, 0.5))
 
-    def _carry(self, now, dt, held, hand):
+    def _carry(self, now, held, hand):
         at, name = self._on_board(hand.point), held.key[0]
         if not held.moved:
             if self.devices[name].kind == "dial" and self.placed(name):
@@ -477,11 +502,6 @@ class CircuitShop(Workshop):
             for lead in self.leads(held.key):  # out of its holes: what it carried stops
                 self.holes.pop(lead, None)
             self.work_out()
-        if dt > 0:
-            went = np.zeros(2) if held.over is None else (at - held.over) * self.pose.scale / dt
-            held.speed = went if held.speed is None else (
-                held.speed + (went - held.speed) * (1 - math.exp(-dt / REACH_SPEED_S)))
-        held.over = at
         share = WORKSHOP_FINE if self.fine else 1
         x, y = held.start + held.offset + (at - held.start) * share
         quarter = held.aims[-1][1][2] if held.aims else held.quarter
@@ -603,7 +623,7 @@ class CircuitShop(Workshop):
             self._let_up.remove((name, when))
             self.state.pressed.discard(name)
             self.work_out()
-        self._lean(now, dt)
+        self.pose = self.view.advance(dt, self.pose)
         self._sense(dt)
         on_bench = dt * self.pace
         if on_bench:
@@ -633,22 +653,6 @@ class CircuitShop(Workshop):
             self._kept.append((now, self.layout(), _copied(self.state.memory), set(self.state.burnt),
                                dict(self._heat.share)))
         self._ease(dt)
-
-    def _lean(self, now, dt):
-        """The board comes nearer while a hand brings something over it, about that hand, and goes back after."""
-        over = [held.over for held in self._in_hand.values() if held.over is not None and _over_board(*held.over)
-                and (self._upright is not None or np.linalg.norm(held.speed) < CIRCUIT_LEAN_CM_S)]
-        if over and self.mode == "idle" and (self._upright is not None or self.pose.scale < CIRCUIT_LEAN):
-            if self._upright is None:
-                glide = self._glides.pop(None, None)
-                self._upright = self.pose if glide is None else glide[3]
-            at, pose = np.array((*np.mean(over, axis=0), 0.0)), self.pose
-            scale = pose.scale + (CIRCUIT_LEAN - pose.scale) * (1 - math.exp(-dt / CIRCUIT_LEAN_S))
-            self.pose = replace(pose, position=pose.position + pose.turn.apply(at) * (pose.scale - scale), scale=scale)
-        elif self._upright is not None and not self._in_hand:
-            if self.mode == "idle":
-                self.look(now, self._upright)
-            self._upright = None
 
     def _sense(self, dt):
         """What hands and words do to the sensors."""
@@ -843,12 +847,19 @@ class CircuitShop(Workshop):
         self._heat = Heat()
         self.lay(layout)
 
+    def nearer(self, now):
+        """One step in, to the middle of what is seen."""
+        middle = np.zeros(2)
+        self.look(now, self.view.placed(self.pose, self.eye, self._on_board((0.0, 0.0, 0.0)), middle,
+                                        self.pose.scale * CIRCUIT_ZOOM_SAID))
+
     def look(self, now, pose):
+        self.view.stop()
         self._turning, self._spin = None, np.zeros(3)
         self._glides[None] = now, WORKSHOP_APART_S, self.pose, pose
 
     def tapped(self, now):
-        """Two quick pinches beside everything square the view up. They do not clear the board."""
+        """The whole table again."""
         self.look(now, FACING)
 
     # For the picture, and for Ruby
@@ -994,12 +1005,9 @@ class CircuitShop(Workshop):
             return key
         return (DRAWERS[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
 
-    def _to_hold(self, point):
-        return None  # only the whole board: `hands` takes the parts up itself
-
     def holding(self):
-        """The hands that hold the whole board."""
-        return self._held.keys()
+        """The hands that move the view."""
+        return self._moving.keys()
 
     def part_of(self, track):
         return self._in_hand[track].key[0] if track in self._in_hand else None

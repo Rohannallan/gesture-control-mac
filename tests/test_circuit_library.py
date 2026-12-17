@@ -20,6 +20,7 @@ from gesture_control.circuit_project import LAST, load, nets
 from gesture_control.circuit_shop import FACING
 from gesture_control.circuit_words import BENCH, understood
 from gesture_control.manipulate import Hand, Workshop
+from gesture_control.viewpoint import on_glass
 from gesture_control.workshop_words import steps
 from tests.test_circuit import _Bench, needs_spice
 
@@ -201,16 +202,71 @@ class Box(_Bench):
         self.ask("undo")
         self.assertEqual(self.shop.holes["red led", "long leg"], (9, "d"))
 
-    def test_the_board_is_held_and_let_go(self):
-        """It crashed here on 17 December 2026: a field of the bench had the name of the workshop's letting go."""
+    def test_a_pinch_that_misses_moves_nothing_and_hides_no_method(self):
+        """The bench once closed the session here: a field of it had the name of the workshop's letting go."""
         point = self.at(-13, -8)
         for moved in (0, 1, 2, 3):
-            self.see({"Right": Hand(point + (moved, 0, 0), None, True)}, 0.2)
-        self.assertEqual(self.shop.mode, "hold")
+            turned = Rotation.from_euler("z", 9 * moved, degrees=True)
+            self.see({"Right": Hand(point + (moved, 0, 0), turned, True)}, 0.2)
         self.see({}, 0.5)
-        self.assertEqual(self.shop.mode, "idle")
+        np.testing.assert_allclose(self.shop.pose.position, FACING.position)
         shared = {name for name in vars(self.shop) if callable(getattr(Workshop, name, None))}
         self.assertEqual(shared, set())
+
+    def zoomed(self, over, far=5.0):
+        """Thumb and middle finger over a place on the board, then up by `far`."""
+        point = self.at(*over)
+        for up in np.r_[0, np.linspace(0, far, 30)]:
+            self.see({"Right": Hand(point + (0, up, 0), None, False, pulling=True)})
+        self.see({}, 0.6)
+
+    def test_thumb_and_middle_finger_zoom_anywhere_and_take_nothing(self):
+        self.ask("put the red LED in")
+        over = self.shop.middle("red led")
+        seen, layout = on_glass(self.at(*over), self.shop.eye), self.shop.layout()
+        self.zoomed(over)
+        self.assertGreater(self.shop.pose.scale, 1.5 * FACING.scale)
+        np.testing.assert_allclose(on_glass(self.at(*over), self.shop.eye), seen, atol=0.02)  # it stays under the hand
+        self.assertEqual(self.shop.layout(), layout)
+        self.zoomed(over, -15.0)
+        self.assertAlmostEqual(self.shop.pose.scale, FACING.scale, 3)
+        np.testing.assert_allclose(self.shop.pose.position, FACING.position, atol=0.02)
+
+    def test_both_hands_pinched_together_zoom_though_parts_are_under_them(self):
+        self.ask("put the red LED in")
+        self.ask("put the button in")
+        before = self.shop.layout()
+        ends = [self.at(*self.shop.middle(name)) for name in ("red led", "button")]
+        apart = (ends[1] - ends[0]) / np.linalg.norm(ends[1] - ends[0])
+        for far in np.r_[0, 0, np.linspace(0, 4, 30)]:
+            left, right = ends[0] - apart * far, ends[1] + apart * far
+            self.see({"Left": Hand(left, None, True), "Right": Hand(right, None, True)})
+        one = self.shop.view._goal
+        for far in np.linspace(0, 3, 20):  # the left one opens first
+            self.see({"Right": Hand(ends[1] + apart * 4 + (far, far, 0), None, True)})
+        np.testing.assert_allclose(self.shop.pose.position, one.position, atol=0.2)
+        self.see({}, 0.6)
+        self.assertGreater(self.shop.pose.scale, 1.3 * FACING.scale)
+        self.assertEqual(self.shop.layout(), before)
+        self.assertFalse(self.shop.state.pressed)
+
+    def test_zoomed_in_a_pinch_on_nothing_slides_the_table_and_zoom_out_brings_it_back(self):
+        self.ask("zoom in")
+        self.see({}, 1.0)
+        self.assertGreater(self.shop.pose.scale, 1.4 * FACING.scale)
+        before, point = self.shop.pose.position, self.at(-9, 0.0)
+        self.assertIsNone(self.shop.part_at(point))
+        for far in np.linspace(0, 4, 30):
+            self.see({"Right": Hand(point + (far, 0, 0), None, True)})
+        self.see({}, 0.6)
+        self.assertGreater(self.shop.pose.position[0] - before[0], 3.0)
+        self.ask("zoom out")
+        self.see({}, 1.5)
+        np.testing.assert_allclose(self.shop.pose.position, FACING.position, atol=0.02)
+
+    def test_the_table_lies_still_while_a_part_is_carried(self):
+        self.carry(self.compartment(0), HOLES[9, "d"])
+        np.testing.assert_array_equal(self.shop.pose.position, FACING.position)
 
     def test_a_project_is_opened_while_a_part_is_in_the_hand(self):
         empty = self.shop.layout()

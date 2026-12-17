@@ -12,9 +12,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from gesture_control.config import (
-    REACH_AWAY, REACH_BACK, REACH_FAST_CM_S, REACH_JUMP_CM_S, REACH_KEEP_S, REACH_LIMITS_CM, REACH_SLOW_CM_S,
-    REACH_SPEED_S, WORKSHOP_EYE_CM,
+    REACH_AWAY, REACH_BACK, REACH_FAST_CM_S, REACH_JUMP_CM_S, REACH_KEEP_S, REACH_LIMITS_CM, REACH_SLACK_CM,
+    REACH_SLOW_CM_S, REACH_SPEED_S,
 )
+from gesture_control.manipulate import on_the_glass
 
 
 @dataclass
@@ -31,16 +32,16 @@ class Reach:
         self._tracks = {}
 
     def step(self, now, hands, as_is=()):
-        """{track: Hand} with each hand where it reaches to. `as_is`: those that hold the whole board, which goes as
-        the hand does."""
+        """{track: Hand} with each hand where it reaches to. `as_is`: those that move the view, which goes as the
+        hand does."""
         found = {}
         for name, hand in hands.items():
-            near = WORKSHOP_EYE_CM / (WORKSHOP_EYE_CM - hand.point[2])  # on the glass, as seen
-            at = hand.point[:2] * near
-            track = self._tracks.get(name)
+            at, track = on_the_glass(hand.point), self._tracks.get(name)
             if track is None or now - track.when > REACH_KEEP_S:
                 track = self._tracks[name] = _Track(at, at, at, np.zeros(2), now)
-            dt, moved = now - track.when, at - track.hand
+            off = at - track.hand
+            moved = off * max(1 - REACH_SLACK_CM / max(np.linalg.norm(off), 1e-9), 0.0)
+            at, dt = track.hand + moved, now - track.when
             jumped = np.linalg.norm(moved) > REACH_JUMP_CM_S * dt
             if dt > 0 and not jumped:
                 track.speed = track.speed + (moved / dt - track.speed) * (1 - math.exp(-dt / REACH_SPEED_S))
@@ -48,8 +49,7 @@ class Reach:
                 np.linalg.norm(track.speed), moved @ (track.hand - track.home))
             track.shown = np.clip(track.shown + moved * further, *REACH_LIMITS_CM)
             track.hand, track.when = at, now
-            by = np.array((*(track.shown / near), hand.point[2])) - hand.point
-            found[name] = replace(hand, point=hand.point + by, arm=None if hand.arm is None else hand.arm + by)
+            found[name] = replace(hand, point=np.array((*track.shown, 0.0)), own=at)
         return found
 
 

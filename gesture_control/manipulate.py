@@ -62,6 +62,7 @@ class Hand:
     seen: bool = True  # False: lost for a moment, and this is where it was
     arm: Optional[np.ndarray] = None  # the point near the wrist, in the scene; None: not known, `point` serves
     pulling: bool = False  # thumb and middle finger together
+    own: Optional[np.ndarray] = None  # where on the glass the hand itself is, when `point` is taken further (reach.py)
 
 
 @dataclass
@@ -89,6 +90,15 @@ def in_scene(position):
     """A hand's place in the scene, from cm from the Mac's camera (x right, y down, z from the screen)."""
     across, down, out = (np.asarray(position, float) - WORKSHOP_REST_CM) * WORKSHOP_REACH
     return np.array((across, -down, out))
+
+
+def on_the_glass(point):
+    """Where on the glass a hand in the scene points, (x, y), by its direction from the camera alone: how far away it
+    is, which one camera reads badly, does not move it."""
+    across, up, out = np.asarray(point, float) / WORKSHOP_REACH
+    nearer = WORKSHOP_REST_CM[2] / (WORKSHOP_REST_CM[2] + out)
+    across, down = (across + WORKSHOP_REST_CM[0]) * nearer, (WORKSHOP_REST_CM[1] - up) * nearer
+    return np.array((across - WORKSHOP_REST_CM[0], WORKSHOP_REST_CM[1] - down)) * WORKSHOP_REACH
 
 
 class Workshop:
@@ -218,10 +228,6 @@ class Workshop:
                 self.assembly.apart >= WORKSHOP_PARTS_APART):
             return self._any_part_at(point)
         return self._any_part_at(point, self.assembly.moved)
-
-    def _to_hold(self, point):
-        """What a hold that begins at `point` is of: a part, or None: the whole model."""
-        return self.part_at(point)
 
     def _any_part_at(self, point, among=None):
         if self.alone is not None or self.solid:
@@ -634,7 +640,7 @@ class Workshop:
         if self.mode != "hold":
             self._remember()
             self._since = now
-            self.part = None if len(held) == 2 else self._to_hold(*(hand.point for hand in held.values()))
+            self.part = None if len(held) == 2 else self.part_at(*(hand.point for hand in held.values()))
         elif self.part is not None and len(held) == 2 and now - self._since <= WORKSHOP_BOTH_S:
             _, _, moved = self._undo[-1]
             self.assembly.moved, self.part = dict(moved), None

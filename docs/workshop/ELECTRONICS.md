@@ -94,8 +94,13 @@ designs, and to be told what is missing against real electronics and robotics.
 - **Time.** Capacitors, coils, motors and chips go on in steps of 2 ms or less. Checked: an RC charge within 0.1 % of the formula, a 555's
   period within 1 %, a motor's stall and free current, every gate's truth table. A 4000 chip's output gives 10 mA at most, as a
   real one about does. Not followed at normal speed: anything faster than about a hundredth of a second.
-- **Hands.** The whole bench is drawn smaller, to make room for the box, and comes nearer to a hand that brings something: without that 34 of 40 wires found
-  their hole with made-up shaking hands, with it at least 38, as before.
+- **Hands.** The table lies still. It moved for 34 to 52% of the time in replays of five takes: a pinch that missed held
+  the whole board, the board came nearer to a part that was brought, the head moved the view and a quick hand turned it.
+  None of that is on the bench any more (`table_view.py`). Thumb and middle finger together, up or down, zoom at that
+  hand whatever is under it; both hands pinched together zoom too, and put back what they took; zoomed in, a pinch on
+  nothing slides the table. A hand goes by its direction alone, not its distance, so one camera does as well as two:
+  a slow hand is then within 2.5 mm at 95% of the time (3.5 with distance), and 79 of 80 wires find their hole.
+  More steadying on top found 78, so there is none.
 - **Ruby designs.** Typed, with the live model: "I want an LED that blinks about once a second" became a 555 circuit she worked out, wired
   and switched on, and "twice as fast" the right smaller capacitor. First tries found two faults of ours: only four things were
   taken in one sentence, and "47k resistor 2" was taken for the first one. She is now told how often an LED really blinks, as

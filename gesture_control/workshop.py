@@ -75,11 +75,11 @@ HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarte
         "O: real order    K: cut it open    B: build challenge    N: hint    M: next model",
                 "H: head view    J: sound    D: new depth    C: set up the Kreo    Q: quit")
 HINT_CIRCUIT = ("Pinch: take a leg, a wire's end or a part    Turn your wrist: turn it    "
-                "Quick pinch on the battery: power    Pinch the board: hold it",
+                "Quick pinch on the battery: power    Thumb and middle finger, up or down: zoom",
                 "Space: next    N: hint    L: learner or expert    V: inside the board    G: power    U: undo    "
                 "R: clear    M: next model    Q: quit")
 HINT_EXPERT = ("Pinch in the box: take a part, or open a drawer    Drop it there: put it away    "
-               "Turn your wrist: turn a part or a dial    Hand over a sensor: shade or warm it",
+               "Turn your wrist: turn a part or a dial    Thumb and middle finger, up or down: zoom",
                "T: slow motion    Y: rewind    P: pause    K: keep it    X: export    N: hint    L: learner    "
                "V: inside the board    G: power    U: undo    R: clear    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
@@ -88,7 +88,8 @@ KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": 
         "z": "zoom", "g": "run", "w": "what", "o": "ordered", "k": "cut", "b": "build", "n": "hint",
         "m": "next model", "j": "sound off"}
 KEYS_CIRCUIT = {" ": "next", "l": "lesson", "v": "inside", "1": "answer", "2": "answer", "3": "answer", "t": "slow",
-                "y": "rewind", "p": "pause", "k": "save", "x": "export"}
+                "y": "rewind", "p": "pause", "k": "save", "x": "export",
+                "=": "zoom", "-": "zoom out"}
 # A key pressed again: whether that is on -> what turns it off.
 _OFF = {"ordered": (lambda bench: bench.workshop.ordered and bench.build is None, "any order"),
         "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build"),
@@ -97,7 +98,9 @@ ALOUD = ("what", "hint", "commands", "open", "next model", "build", "measure", "
          "open project")  # what is asked for to be answered, not only done
 _REFUSALS = ("I could not", "There is no", "Nothing in", "Put a hand", "Let go", "No build", "The build is on",
              "It is ", "There is ", "Those ", "Say which", "Say what", "Nothing", "In the lesson", "They are joined")
+_ONE_IS_ENOUGH = "The Kreo is not connected. This bench works the same with one camera."
 _PLAIN = (
+    _ONE_IS_ENOUGH,
     "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
 )  # the rest ask for something
 _SHORT = 60  # letters in a line
@@ -430,7 +433,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         if part is not None:
             says = workshop.says(part, hand.pinched)
             _words(picture, says, (centre[0] + radius + 12, centre[1] + 6), _AMBER if hand.pinched else _WHITE, 0.7)
-    if len(rings) == 2 and workshop.mode in ("hold", "pull") and workshop.second is None:
+    if len(rings) == 2 and workshop.mode in ("hold", "pull", "zoom") and workshop.second is None:
         cv2.line(picture, *rings, _AMBER, 1, cv2.LINE_AA)
     if electronics and workshop.lesson is not None and notice.startswith(workshop.lesson.step.title):
         notice = ""  # it is on the card
@@ -469,9 +472,9 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
     return picture
 
 
-def status_words(kreo, follow, hands):
+def status_words(kreo, follow, hands, on_table=False):
     if kreo is None:
-        return "One camera. Distance is rough."
+        return _ONE_IS_ENOUGH if on_table else "The Kreo is not connected. One camera: distance is rough."
     if follow is None:
         return "Setting up the Kreo"
     if follow.lost:
@@ -505,6 +508,10 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
     workshop.solid = practice is not None
     swipes, lead, reach = Swipes(), Lead(), Reach()
     viewpoint, layered, notice = Viewpoint(), False, ("", -math.inf)
+    if isinstance(workshop, CircuitShop):
+        viewpoint.on = False  # a table to work on lies still
+        if kreo is None:
+            notice = _ONE_IS_ENOUGH, time.perf_counter()
     last_seen, place, drawn = None, None, time.perf_counter()
     stalled = opened = drawn
 
@@ -561,6 +568,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
                         say(*said)
                     free = workshop.mode == "idle" and not any(hand.pinched or hand.pulling for hand in shown.values())
                     free = free and not (bench.cut is not None and bench.cut.following)  # the hand is the blade
+                    free = free and not isinstance(workshop, CircuitShop)  # there a quick hand is on its way somewhere
                     way = swipes.step(*reading, free)
                     if way == "down" and practice is None and workshop.assembly.apart > 0:
                         act(workshop, "together", now, shown)
@@ -611,8 +619,10 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
         if bench.workshop is not workshop:  # another model
             workshop = bench.workshop
             view.load(bench.parts)
+            viewpoint.on = not isinstance(workshop, CircuitShop)
         read = now - notice[1] > WORKSHOP_NOTICE_S + len(notice[0]) * WORKSHOP_READ_S
-        picture = draw(view, workshop, {} if setup else shown, status_words(kreo, follow, hands), setup,
+        status = status_words(kreo, follow, hands, isinstance(workshop, CircuitShop))
+        picture = draw(view, workshop, {} if setup else shown, status, setup,
                        (mac, kreo), "" if read else notice[0], None if practice is None else practice.goal, bench, now)
         if bench.picture_to is not None:
             cv2.imwrite(str(bench.picture_to), draw(view, workshop, {}, _PLAIN[0], bench=bench, now=now))
