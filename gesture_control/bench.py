@@ -24,7 +24,8 @@ _ENDS_A_BUILD = ("reset", "pull", "apart", "together", "any order", "off", "on")
 _SAY = ("You can say: take the flywheel off, put it back, show me the back, make it bigger, cut it open, run it, "
         "what does this do, or undo")
 _SAY_CIRCUIT = ("You can say: put the resistor in, connect the battery's plus to the resistor, flip the LED, "
-                "switch it on, swap the resistor for the 100 ohm one, give me a hint, or undo")
+                "switch it on, swap the resistor for the 100 ohm one, give me a hint, next, say that again, "
+                "look inside the board, expert mode, or undo")
 
 
 class Bench:
@@ -88,7 +89,7 @@ class Bench:
         shop = self.workshop
         if isinstance(shop, CircuitShop) and command not in ("sound off", "sound on", "commands", "open", "next model"):
             if command == "hint":
-                return shop.advice()
+                return shop.advice() if shop.lesson is None else shop.lesson.hint()
             said = shop.asked(command, now, hands, what)
             return act(shop, command, now, hands, what) if said is NotImplemented else said
         if command in _PART_WORDS:
@@ -159,7 +160,8 @@ class Bench:
         self._done.clear()
         self._spoken_of = None, float("-inf")
         if isinstance(shop, CircuitShop):
-            return "The electronics bench. Light an LED, and do not burn it. Ask me for a hint at any time"
+            shop.teach(time.perf_counter())
+            return "The electronics bench"
         return f"The {name}: {len(parts)} part{'s' if len(parts) > 1 else ''}"
 
     def _end_build(self):
@@ -188,7 +190,7 @@ class Bench:
         """After each picture's hands. (What to say, whether it is worth saying aloud), or None."""
         shop, said = self.workshop, None
         if isinstance(shop, CircuitShop):
-            return shop.news()
+            return shop.news(now)
         if self.cut is not None:
             self.cut.step(shop, hands)
         stuck = shop.stuck

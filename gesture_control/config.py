@@ -704,6 +704,8 @@ WORKSHOP_TURN_MAX_DEG_S = 240.0
 # the middle of where the owner held his in the take `first`, and cm in the scene for each cm of hand.
 WORKSHOP_REST_CM = (0.0, 5.0, 46.0)
 WORKSHOP_REACH = 0.8
+WORKSHOP_HAND_SIZE = 0.6  # a hand is drawn this large against his own
+WORKSHOP_HAND_EASE = 0.45  # of the way to each new picture's hand, in how it is drawn
 WORKSHOP_EYE_CM = 62.0  # how far in front of the middle of the scene the viewer is
 # The head moves the eye (viewpoint.py). The screen's half height, about 9.8 cm, shows 19 cm of scene, and the eye is
 # nearer in the scene than he is in life (62 cm for some 106), so for things behind the glass to shift as real

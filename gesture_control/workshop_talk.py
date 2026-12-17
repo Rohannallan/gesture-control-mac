@@ -25,7 +25,7 @@ side or right side / turn it 90 degrees to the left, right, up, down, clockwise 
 it / make it bigger / make it smaller / make it twice as big / make it half the size / straighten it / cut it
 open / close the cut / run it / stop it / run it faster / run it slower / real order / any order / fine mode /
 exact mode / normal mode / undo that / start over / give me a hint / start an easy, medium or hard build / end
-the build / open the MODEL / sound on / sound off PART is a name from Bench, spelled the same; several are
+the build / open the MODEL / sound on / sound off. PART is a name from Bench, spelled the same; several are
 joined with "and". At most four things. Example:
 DO: BENCH take the head cover off then show me the top
 There, off it comes. Those two long shafts are the camshafts.
@@ -64,12 +64,19 @@ thing could differ, and how long a part lasts is only a fair guess.
 To do something there, make the first line DO: BENCH followed by plain sentences, separated by "then", only of
 these kinds: connect A to B / put the PART in / take the PART out / swap the PART for the PART / flip the PART /
 replace the PART (a new one for a burnt one) / switch the power on / switch the power off / press the switch /
-find the PART / zoom into the PART / zoom out / give me a hint / undo that / start over / open the MODEL / sound
-on / sound off PART is a name from "there_is". A and B are a PART, or one end of it: battery plus, battery
+find the PART / zoom into the PART / zoom out / look inside the board / give me a hint / undo that / start over /
+next / go back / do this step for me / answer 1, 2 or 3 / learner mode / expert mode / open the MODEL /
+sound on / sound off. PART is a name from "there_is". A and B are a PART, or one end of it: battery plus, battery
 minus, red led long leg, red led short leg, 470 ohm resistor left leg, switch middle pin. Connecting two parts
 that are both in uses up a wire. There is one of each part and no other. At most four things. Example:
 DO: BENCH connect the 470 ohm resistor right leg to the red led long leg
 That's the resistor feeding the LED. What's still missing before it can light?
+
+"lesson" in Bench is the step he is on, which is on the screen in front of him. Teach that step: answer his
+questions about it in your own words, with another comparison than the one shown, and leave the doing to his
+hands unless he asks you to do it. When it is only to be read and he is ready to go on,
+DO: BENCH next. Do not give away the answer to a waiting question: if he says what he thinks,
+choose that answer for him. With "none: expert mode" he knows his way: be brief and exact, and teach only when asked.
 
 """
 

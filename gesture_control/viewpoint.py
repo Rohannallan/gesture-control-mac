@@ -19,6 +19,13 @@ from gesture_control.perception import NOSE
 
 _MODEL_FOCAL = 0.5 / math.tan(math.radians(63) / 2)  # the camera the face model takes for granted, in picture heights
 STRAIGHT = np.array((0.0, 0.0, WORKSHOP_EYE_CM))
+HALF_UP = WORKSHOP_EYE_CM * math.tan(math.radians(17))  # cm from the middle of the screen to its top, in the scene
+
+
+def on_glass(point, eye):
+    """Where on the screen a point in the scene is seen: (right, up) from its middle, in halves of its height."""
+    away = max(eye[2] - point[2], 1e-3)
+    return (eye[:2] + (np.asarray(point[:2]) - eye[:2]) * eye[2] / away) / HALF_UP
 
 
 def head_place(head, width, height):

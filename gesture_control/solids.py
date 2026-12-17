@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 import numpy as np
+from scipy.sparse import csr_matrix
 
 ROUND = 40
 
@@ -37,6 +38,7 @@ class Part:
     on: Optional[str] = None  # the part it is fixed to and goes along with, until it is taken off that
     origin: tuple = (0.0, 0.0, 0.0)  # where `runs` counts its places from
     now: Optional[Callable] = None  # degrees round -> (what it is doing, in a word, how hot it is from 0 to 1)
+    metal: float = 0.4  # how much it shines like metal, 0 to 1
 
 
 def join(*solids):
@@ -152,3 +154,35 @@ def feature_edges(vertices, triangles, sharper_than_deg=28.0):
     two = first[sides == 2]
     flat[sides == 2] = np.abs((normal[face[two]] * normal[face[two + 1]]).sum(1)) >= np.cos(np.radians(sharper_than_deg))
     return edges[first[~flat]].astype(np.int32).reshape(-1, 2)
+
+
+class Corners:
+    """A surface as the three corners of each triangle, each with a normal that is smooth where the surface is, and not
+    over an edge. `at` gives both again when its points have moved."""
+
+    def __init__(self, vertices, triangles, sharper_than_deg=40.0):
+        self._triangles = triangles
+        _, spot = np.unique(np.round(vertices, 4), axis=0, return_inverse=True)
+        spot = spot.ravel()[triangles].ravel()  # each corner's place
+        face, order = np.repeat(np.arange(len(triangles)), 3), np.argsort(spot, kind="stable")
+        counts = np.bincount(spot)
+        first = np.r_[0, np.cumsum(counts)[:-1]]
+        many = np.where(counts > 64, 0, counts)[spot]  # the hub of a wheel is flat
+        corner = np.repeat(np.arange(len(spot)), many)
+        beside = order[np.repeat(first[spot], many) + np.arange(len(corner)) - np.repeat(np.cumsum(many) - many, many)]
+        across = self._across(vertices)
+        flat = across / np.maximum(np.linalg.norm(across, axis=1, keepdims=True), 1e-12)
+        same = (flat[face[corner]] * flat[face[beside]]).sum(1) > np.cos(np.radians(sharper_than_deg))
+        rows = np.r_[corner[same], np.flatnonzero(many == 0)]
+        faces = np.r_[face[beside[same]], face[many == 0]]
+        self._share = csr_matrix((np.ones(len(rows)), (rows, faces)), (len(spot), len(triangles)))
+
+    def _across(self, vertices):
+        a, b, c = (vertices[self._triangles[:, i]] for i in range(3))
+        return np.cross(b - a, c - a)
+
+    def at(self, vertices):
+        """n x 6: each corner's place and its normal."""
+        normal = self._share @ self._across(vertices)
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        return np.hstack((vertices[self._triangles].reshape(-1, 3), normal)).astype("f4")

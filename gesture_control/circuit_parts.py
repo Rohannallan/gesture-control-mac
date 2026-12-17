@@ -66,7 +66,7 @@ def legs(name):
     return {end: (at * PITCH, 0.0) for end, at in zip(device.ends, _LEGS[device.kind])}
 
 
-_COPPER, _METAL, _INK = (0.95, 0.55, 0.2), (0.75, 0.8, 0.85), (0.10, 0.12, 0.16)
+_METAL, _INK = (0.75, 0.8, 0.85), (0.02, 0.025, 0.035)
 _BANDS = {
     "black": (0.03, 0.03, 0.04),
     "brown": (0.40, 0.18, 0.06),
@@ -129,9 +129,24 @@ def _board():
     wide, high, thick = 47 * MM, 35 * MM, 8.5 * MM
     holes = join(*(box((0.42, 0.42, 0.05), (x, y, 0.0)) for x, y in HOLES.values()))
     return (
-        Part(BOARD, *join(box((wide, high, thick), (0, 0, -thick / 2 - 0.03))), (0.30, 0.42, 0.55), about=ABOUT[BOARD]),
-        Part(f"{BOARD}/holes", *holes, _INK),
+        Part(BOARD, *box((wide, high, thick), (0, 0, -thick / 2 - 0.03)), (0.21, 0.25, 0.31), about=ABOUT[BOARD],
+             metal=0.05),
+        Part(f"{BOARD}/holes", *holes, _INK, metal=0.0),
     )
+
+
+def _strips():
+    """The metal in the board, one for each five holes that are joined. Seen when the board is looked into."""
+    for row in "af":
+        for column in range(1, COLUMNS + 1):
+            (x, low), (_, high) = HOLES[column, row], HOLES[strip((column, row))[-1]]
+            yield Part(strip_name((column, row)), *box((0.62, high - low + 0.8, 0.08), (x, (low + high) / 2, 0.0)),
+                       (0.36, 0.50, 0.60), metal=0.6)
+
+
+def strip_name(hole):
+    """What is drawn for the five holes that this is the first of."""
+    return f"{BOARD}/strip {hole[0]}{hole[1]}"
 
 
 def _battery():
@@ -142,11 +157,11 @@ def _battery():
     clips = join(*(rod(0.75, 0.9, "y", (cx, cy - 0.5, -deep / 2), 16) for cx, cy in CLIPS.values()))
     slot = box((4.4, 2.0, 0.1), (x, y - 2.0, 0.05))
     return (
-        Part("battery", *case, (0.12, 0.16, 0.22), about=ABOUT["battery"]),
-        Part("battery/cap", *cap, _COPPER),
-        Part("battery/clips", *clips, _METAL),
+        Part("battery", *case, (0.10, 0.12, 0.16), about=ABOUT["battery"], metal=0.1),
+        Part("battery/cap", *cap, (0.80, 0.42, 0.16), metal=0.7),
+        Part("battery/clips", *clips, _METAL, metal=1.0),
         Part("battery/slot", *slot, _INK),
-        Part("battery/slider", *box((1.9, 1.6, 0.8), (x, y - 2.0, 0.5)), (0.9, 0.9, 0.95)),
+        Part("battery/slider", *box((1.9, 1.6, 0.8), (x, y - 2.0, 0.5)), (0.62, 0.65, 0.72)),
     )
 
 
@@ -175,8 +190,8 @@ def _led(name):
     )
     return (
         Part(name, v, t, _PAINT[name], shell=True, about=ABOUT["led"]),
-        Part(f"{name}/rim", base, u, _PAINT[name]),
-        Part(f"{name}/legs", *pins, _METAL),
+        Part(f"{name}/rim", base, u, tuple(0.5 * c for c in _PAINT[name]), metal=0.1),
+        Part(f"{name}/legs", *pins, _METAL, metal=0.9),
     )
 
 
@@ -195,7 +210,11 @@ def _resistor(name):
         Part(f"{name}/band {i + 1}", *rod(thick * 1.2, 0.26, "x", (far / 2 + x, 0, high), 20), _BANDS[colour])
         for i, (colour, x) in enumerate(zip(_CODES[name], (-1.1, -0.5, 0.0, 1.1)))
     ]
-    return Part(name, *body, (0.85, 0.72, 0.5), about=ABOUT["resistor"]), Part(f"{name}/legs", *wires, _METAL), *bands
+    return (
+        Part(name, *body, (0.80, 0.66, 0.46), about=ABOUT["resistor"], metal=0.0),
+        Part(f"{name}/legs", *wires, _METAL, metal=0.9),
+        *bands,
+    )
 
 
 def _switch():
@@ -204,17 +223,17 @@ def _switch():
         Part(
             "switch",
             *box((8.6 * MM, 4.4 * MM, 4.3 * MM), (PITCH, 0, 0.7 + 2.15 * MM)),
-            (0.45, 0.5, 0.58),
+            (0.30, 0.34, 0.40),
             about=ABOUT["switch"],
         ),
-        Part("switch/legs", *pins, _METAL),
-        Part("switch/slider", *box((0.8, 0.9, 1.2), (PITCH, 0, 0.7 + 4.3 * MM + 0.5)), (0.95, 0.95, 1.0)),
+        Part("switch/legs", *pins, _METAL, metal=0.9),
+        Part("switch/slider", *box((0.8, 0.9, 1.2), (PITCH, 0, 0.7 + 4.3 * MM + 0.5)), (0.65, 0.68, 0.74)),
     )
 
 
 def parts():
     """Everything that is drawn. "red led/legs" goes along with "red led"."""
-    made = [*_board(), *_battery()]
+    made = [*_board(), *_strips(), *_battery()]
     for device in DEVICES:
         if device.kind == "led":
             made += _led(device.name)
@@ -224,7 +243,7 @@ def parts():
             made += _switch()
     skin, triangles = cable((0, 0, 0), (5, 0, 0))[0], _cable_triangles()
     for name in [f"battery/{end}" for end in ("plus", "minus")] + [d.name for d in DEVICES if d.kind == "wire"]:
-        made.append(Part(name, skin, triangles, _PAINT[name], about=ABOUT["wire"]))
+        made.append(Part(name, skin, triangles, _PAINT[name], about=ABOUT["wire"], metal=0.0))
     return tuple(made)
 
 
@@ -232,12 +251,12 @@ def parts():
 TRAY = {
     ("battery", "plus"): (-13.0, 5.5),
     ("battery", "minus"): (-13.0, 2.0),
-    ("470 ohm resistor", None): (14.5, 12.0),
-    ("100 ohm resistor", None): (14.5, 8.8),
-    ("10k resistor", None): (14.5, 5.6),
-    ("red led", None): (15.0, 1.5),
-    ("green led", None): (20.5, 1.5),
-    ("switch", None): (15.5, -3.0),
+    ("470 ohm resistor", None): (14.0, 8.4),
+    ("100 ohm resistor", None): (14.0, 5.8),
+    ("10k resistor", None): (14.0, 3.2),
+    ("red led", None): (14.6, -1.4),
+    ("green led", None): (19.6, -1.4),
+    ("switch", None): (14.8, -6.0),
     ("yellow wire", "one end"): (-10.0, -11.0),
     ("yellow wire", "other end"): (-4.5, -11.0),
     ("blue wire", "one end"): (-2.0, -11.0),

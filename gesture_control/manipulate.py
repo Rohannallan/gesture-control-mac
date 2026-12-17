@@ -62,6 +62,7 @@ class Hand:
     seen: bool = True  # False: lost for a moment, and this is where it was
     arm: Optional[np.ndarray] = None  # the point near the wrist, in the scene; None: not known, `point` serves
     pulling: bool = False  # thumb and middle finger together
+    shape: Optional[np.ndarray] = None  # its 21 points in the scene from between thumb and finger, to be drawn
 
 
 @dataclass

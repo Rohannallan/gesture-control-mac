@@ -17,6 +17,7 @@ _SAME = (  # what is heard -> what it is called here
     (r"(?<!let)['’]s\b", ""),
     (r"\b(?:positive|plus side|plus lead|red lead)\b", "plus"),
     (r"\b(?:negative|minus side|minus lead|black lead|ground)\b", "minus"),
+    (r"\b(470 ohm|100 ohm|10k) one\b", r"\1"),
     (r"\b(470 ohm|100 ohm|10k)\b(?! resistor)", r"\1 resistor"),
     (r"\blight\b", "led"),
     (r"\blong (?:side|lead|pin)\b", "long leg"),
@@ -33,6 +34,30 @@ _IT = r"(?:it|this|that|this one|that one)"
 _WAYS = [
     (re.compile(way), command)
     for way, command in (
+        (r"next(?: step)?|go on|continue|carry on|got it|i understand|i am ready|i m ready|ready", "next"),
+        (r"go back(?: a step| to last step)?|step back|previous(?: step)?|last step", "back"),
+        (r"do (?:it|this|that|this one|this step|this bit|that one)(?: for)?|show how(?: to do it)?", "help"),
+        (r"say (?:that|it) again|repeat(?: that| it)?|again|why|why is that|why do i need (?:it|that|this)", "again"),
+        (
+            r"(?:(?:start|begin|open|go to|switch to|back to|turn on|restart|do) )?"
+            r"(?:(?:learner|learning|lesson|guided|beginner) ?mode|lesson)|teach me|guide me",
+            "lesson",
+        ),
+        (
+            r"(?:(?:go to|switch to|turn on|open) )?(?:expert|expertise|free|pro) ?mode"
+            r"|(?:skip|end|stop|close|leave) lesson",
+            "expert",
+        ),
+        (
+            rf"(?:turn on |turn off |show )?x ?ray(?: (?:on|off|vision|mode|{BOARD}))?"
+            rf"|(?:look|show|see)(?: what is)? inside(?: of)?(?: {BOARD}| it)?|(?:open|close) {BOARD}",
+            "inside",
+        ),
+        (
+            r"(?:(?:answer|option|number|i think|i say|i think it is|it is|choose|pick) )?"
+            r"(1|2|3|one|two|three|second|third)(?: one)?",
+            "answer",
+        ),
         (
             rf"(?:connect|join|wire|hook|link|attach|plug|put|run|take)(?: (?:it|from))? ({_THING}) (?:to"
             rf"|and|with|into|in|onto|on"
@@ -90,6 +115,7 @@ _WAYS = [
         ),
     )
 ]
+_NUMBERS = {"one": "1", "two": "2", "second": "2", "three": "3", "third": "3"}
 BENCH = "electronics bench"
 _OPEN = re.compile(
     r"(?:open|show|start|load|bring|go to|let us do|let s do|lets do|let do|switch to|get)(?: me)? "
@@ -109,11 +135,15 @@ def understood(text):
     said = _plain(text)
     for way, command in _WAYS:
         if (found := way.fullmatch(said)) is not None:
-            what = [_name(thing) for thing in found.groups() if thing and not re.fullmatch(_IT, thing)]
+            what = [_name(thing) for thing in found.groups() if thing and not re.fullmatch(_IT, thing)] if (
+                command != "answer"
+            ) else []
             if command in ("connect", "swap"):
                 if command == "connect" and BOARD == what[1]:
                     return "put", what[0]
                 return command, what
+            if command == "answer":
+                return command, _NUMBERS.get(found[1], found[1])
             return command, what[0] if what else None
     return None
 

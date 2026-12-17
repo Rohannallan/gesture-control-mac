@@ -293,7 +293,13 @@ without saying her name. Without a connection she understands about three new se
 wrong one.
 
 **The electronics bench.** Once: `brew install libngspice`. Then "Ruby, open the electronics bench", or
-`--model "electronics bench"`. There is a breadboard, a 9 volt battery, two LEDs, three resistors, a switch and four wires.
+`--model "electronics bench"`. It opens in **learner mode**: a lesson, "Light your first LED", says on the glass what to do
+and why, and a see-through hand shows the move. Pinch "Next" or an answer, or say "Ruby, next", "two", "go back", "say that
+again", "do this one for me" or "give me a hint". It goes on by itself when the circuit is right, and ends with you building
+it alone. **Expert mode** (key `l`, or say it) has no lesson, only the instruments. "Look inside the board" (key `v`) shows the
+metal strips in it and, with the power on in expert mode, the volts on each.
+
+There is a breadboard, a 9 volt battery, two LEDs, three resistors, a switch and four wires.
 Pinch a leg, a wire's end or a part and take it over a hole. The ring shows the hole it will go into, and the small rings the
 four others joined to it. Turn your wrist to turn the part. A quick pinch on the battery or the switch throws it. Dots show the
 current, and a simulator works out every volt and amp: give a part too much and it gets hot, smokes and burns out. Say "give me

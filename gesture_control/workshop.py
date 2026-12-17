@@ -31,7 +31,7 @@ from gesture_control.config import (
     CAMERAS, CAMERA_GIVE_UP_S, CAMERA_STALL_S, ENGINE_GLOW, KREO_FRESH_S, KREO_LEAD_S,
     MAC_FOCAL, RIG_BETTER, RIG_LOST, RIG_SETTLED, RIG_SETUP_S, RIG_SLIPPED, RIG_SLIPPED_LOOKS, RIG_WATCH,
     SWIPE_TURN_DEG, WORKSHOP_LOWERED, WORKSHOP_NEAR_CM, WORKSHOP_NOTICE_S, WORKSHOP_PULL_CLEAR, WORKSHOP_PULL_INDEX,
-    WORKSHOP_READ_S,
+    WORKSHOP_HAND_EASE, WORKSHOP_HAND_SIZE, WORKSHOP_READ_S,
 )
 from gesture_control.circuit_shop import CircuitShop
 from gesture_control.depth import layer, together
@@ -45,7 +45,7 @@ from gesture_control.identity import TRACK_IDS, HandIdentities
 from gesture_control.lead import Lead
 from gesture_control.lens import FOCALS, load as load_lenses
 from gesture_control.manipulate import Hand, in_scene
-from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, FaceLandmarker, HandLandmarker
+from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, THUMB_TIP, FaceLandmarker, HandLandmarker
 from gesture_control.practice import Practice
 from gesture_control.signals import to_ns
 from gesture_control.swipe import Swipes
@@ -72,17 +72,16 @@ HINT = ("Pinch: hold    Both hands: resize    Beside it: spin    Swipe: a quarte
         "G: run it    W: what is this    "
         "O: real order    K: cut it open    B: build challenge    N: hint    M: next model",
                 "H: head view    J: sound    D: new depth    C: set up the Kreo    Q: quit")
-HINT_CIRCUIT = ("Pinch a leg, a wire's end or a part and take it to a hole    Turn your wrist: turn the part    "
-                "Quick pinch on the battery: on and off",
-                "Pinch the board: hold it    Two hands: one can hold the board, or each a part    "
-                "Two quick pinches beside it: straight again",
-                "N: hint    G: power    U: undo    F: fine    W: what is this    R: clear the board    M: next model    "
-                "J: sound    H: head view    Q: quit")
+HINT_CIRCUIT = ("Pinch: take a leg, a wire's end or a part    Turn your wrist: turn it    "
+                "Quick pinch on the battery: power    Pinch the board: hold it",
+                "Space: next    N: hint    L: learner or expert    V: inside the board    G: power    U: undo    "
+                "R: clear    M: next model    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
           "exhaust manifold"}  # enough to line up with
 KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
         "z": "zoom", "g": "run", "w": "what", "o": "ordered", "k": "cut", "b": "build", "n": "hint",
         "m": "next model", "j": "sound off"}
+KEYS_CIRCUIT = {" ": "next", "l": "lesson", "v": "inside", "1": "answer", "2": "answer", "3": "answer"}
 # A key pressed again: whether that is on -> what turns it off.
 _OFF = {"ordered": (lambda bench: bench.workshop.ordered and bench.build is None, "any order"),
         "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build"),
@@ -164,6 +163,7 @@ class Hands:
         self._joined = {name: JoinedTurn() for name in TRACK_IDS}
         self._turns = {name: SmoothTurn() for name in TRACK_IDS}
         self._last = {}  # track -> its last (point, turn, arm)
+        self._shapes = {}  # track -> how the hand is drawn
 
     def step(self, reading, kreo):
         """{track: Hand} for one Mac reading beside the Kreo's of the same moment, or None."""
@@ -207,8 +207,18 @@ class Hands:
             elif not closed and not pulling:  # a held hand lost for a moment stays where it was
                 continue
             point, turn, arm = self._last[name]
-            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling)
+            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling,
+                               self._shape(name, seen.get(name)))
         return hands
+
+    def _shape(self, name, hand):
+        """How a hand is drawn: smaller than it is, so that it hides less. The last, when it is not seen."""
+        if hand is not None and hand.world_landmarks is not None:
+            solid = np.array([(p.x, -p.y, p.z) for p in hand.world_landmarks]) * 100 * WORKSHOP_HAND_SIZE
+            solid -= (solid[THUMB_TIP] + solid[INDEX_TIP]) / 2
+            before = self._shapes.get(name, solid)
+            self._shapes[name] = before + (solid - before) * WORKSHOP_HAND_EASE
+        return self._shapes.get(name)
 
     def _pulling(self, name, index, middle, point, now):
         """Whether thumb and middle finger are together with the index finger clear of them."""
@@ -395,9 +405,14 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         outlined[hint] = workshop.assembly.place_matrix(workshop.pose, hint)
     picture = view.draw(workshop.matrices(), lit, outlined, workshop.eye,
                         workshop.alone if workshop.before_zoom else None,
-                        None if cut is None else cut.plane(workshop.pose), workshop.assembly.moved.keys())
+                        None if cut is None else cut.plane(workshop.pose), workshop.assembly.moved.keys(),
+                        circuit_view.lamps(workshop) if electronics else (),
+                        [*(circuit_view.showing(workshop, now) if electronics else ()),
+                         *((hand.point + hand.shape, hand.pinched, 1.0 if hand.seen else 0.4)
+                           for hand in hands.values() if hand.shape is not None)],
+                        1.0 - 0.35 * workshop.dusk if electronics else 1.0, workshop.colours() if electronics else ())
     if electronics:
-        circuit_view.over(picture, view, workshop, now)
+        circuit_view.over(picture, view, workshop, hands, now)
     width, height = view.size
     rings = []
     for name, hand in hands.items():
@@ -405,7 +420,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         if at is None:
             continue
         x, y, scale = at
-        centre, radius = (round(x), round(y)), int(np.clip(0.8 * scale, 5, 60))
+        centre, radius = (round(x), round(y)), int(np.clip((0.8 if hand.shape is None else 0.3) * scale, 5, 60))
         cv2.circle(picture, centre, radius, _AMBER if hand.pinched else _WHITE,
                    2 if hand.pinched or name in near else 1, cv2.LINE_AA)
         if hand.pinched or hand.pulling:
@@ -419,6 +434,14 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
             _words(picture, says, (centre[0] + radius + 12, centre[1] + 6), _AMBER if hand.pinched else _WHITE, 0.7)
     if len(rings) == 2 and workshop.mode in ("hold", "pull") and workshop.second is None:
         cv2.line(picture, *rings, _AMBER, 1, cv2.LINE_AA)
+    if electronics and workshop.lesson is not None and notice.startswith(workshop.lesson.step.title):
+        notice = ""  # it is on the glass
+    caption = electronics and notice
+    if electronics:  # the lesson, or the instruments, have the top
+        for line, text in enumerate(reversed(textwrap.wrap(notice, 2 * _SHORT))):
+            wide = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.75, 1)[0][0]
+            _words(picture, text, ((width - wide) // 2, height - 64 - 32 * line), _WHITE, 0.75)
+        notice = ""
     said, _, more = notice.partition(": ") if len(notice) > _SHORT else (notice, "", "")
     _words(picture, said, (28, 84), _AMBER, 1.0)
     for line, text in enumerate(textwrap.wrap(more, _SHORT)):
@@ -431,7 +454,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
     plain = status in _PLAIN
     _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
-        if not hands:  # out of the way while he works
+        if not hands and not caption:  # out of the way while he works
             for line, text in enumerate(reversed(HINT_CIRCUIT if electronics else HINT)):
                 _words(picture, text, (28, height - 28 - 24 * line), _DIM, 0.5)
         return picture
@@ -595,7 +618,12 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             key += 32
         if key in (ord("q"), 27):
             return
-        command = KEYS.get(chr(key))
+        command, what = KEYS.get(chr(key)), None
+        if isinstance(workshop, CircuitShop) and chr(key) in KEYS_CIRCUIT:
+            command = KEYS_CIRCUIT[chr(key)]
+            what = chr(key) if command == "answer" else None
+            if command == "lesson" and workshop.lesson is not None:
+                command = "expert"
         if practice is not None and (command is not None or key in (ord("d"), ord("c"))):
             continue  # every round is to be done by hand, in the same way
         if command is not None:
@@ -607,7 +635,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
                 command = "free"
             elif command in _OFF and _OFF[command][0](bench):
                 command = _OFF[command][1]
-            if said := bench.do(command, now, shown):
+            if said := bench.do(command, now, shown, what):
                 say(said)
         elif key == ord("n") and practice is not None:
             practice.skip(now, workshop.pose)

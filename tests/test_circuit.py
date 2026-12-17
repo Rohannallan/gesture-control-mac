@@ -10,8 +10,11 @@ from gesture_control import circuit
 from gesture_control.bench import Bench
 from gesture_control.circuit import Device, Heat, State, solve
 from gesture_control.circuit_parts import BY_NAME, DEVICES, HOLES, legs, parts, strip
+from gesture_control.circuit_lesson import STEPS
+from gesture_control.circuit_shop import BUTTONS
 from gesture_control.circuit_words import BENCH, understood
 from gesture_control.manipulate import Hand
+from gesture_control.viewpoint import HALF_UP
 from gesture_control.workshop_words import steps
 
 DT = 1 / 60
@@ -96,8 +99,7 @@ class Physics(unittest.TestCase):
         self.assertEqual(bench.name, "engine")
 
 
-@needs_spice
-class OnTheBench(unittest.TestCase):
+class _Bench(unittest.TestCase):
     def setUp(self):
         self.bench, self.t, self.said = Bench(), 0.0, []
         self.bench.open(BENCH)
@@ -135,6 +137,140 @@ class OnTheBench(unittest.TestCase):
         self.ask("connect the battery's plus to the 470 ohm resistor")
         self.ask("connect the resistor to the long leg of the LED")
         self.ask("connect the short leg of the LED to the battery's minus")
+
+
+@needs_spice
+class Lessons(_Bench):
+    def press(self, button):
+        left, low, right, high = BUTTONS[button]
+        at = np.array(((left + right) / 2 * HALF_UP, (low + high) / 2 * HALF_UP, 0.0))
+        self.see({"Right": Hand(at, None, False)}, 0.1)
+        self.see({"Right": Hand(at, None, True)}, 0.2)
+        self.see({"Right": Hand(at, None, False)}, 0.2)
+
+    def tap(self, x, y):
+        self.see({"Right": Hand(self.at(x, y), None, True)}, 0.1)
+        self.see({"Right": Hand(self.at(x, y), None, False)}, 0.4)
+
+    def follow(self):
+        """Does with a hand what the see-through one shows."""
+        holes, quarter = self.shop.lesson.target()
+        (name, end), hole = next(iter(holes.items()))
+        self.carry(self.shop.end_at(name, end)[:2], HOLES[hole], turn=70 * quarter)
+        self.see({}, 0.3)
+
+    def title(self):
+        return self.shop.lesson.step.title
+
+    def test_the_whole_lesson_by_hand_alone(self):
+        self.press("next")
+        self.assertTrue(self.shop.seen_inside())
+        self.press("next")
+        for title in ("Bring in the power", "Add the bodyguard: a resistor", "Add the light", "Close the circle"):
+            self.assertEqual(self.title(), title)
+            self.follow()
+        self.assertEqual(self.title(), "Before you switch it on")
+        self.press("answer 3")
+        self.tap(-20.5, -4.0)
+        self.assertEqual(self.title(), "You made light")
+        self.assertIn("15 milliamps", self.said[-1])
+        self.assertIn('You said "Nothing happens". Now you know', self.said[-1])
+        self.press("next")
+        self.press("answer 2")
+        self.follow()
+        self.assertEqual(self.title(), "What killed it?")
+        self.assertIn("Right. 1.5 amps went through it", self.said[-1])
+        self.press("next")
+        self.tap(-20.5, -4.0)
+        self.assertEqual(self.title(), "Put the bodyguard back")
+        self.follow()
+        self.assertEqual(self.title(), "A new LED")
+        self.tap(*self.shop.middle("red led"))
+        self.assertEqual(self.title(), "And on again")
+        self.tap(-20.5, -4.0)
+        self.assertEqual(self.title(), "Now you, alone")
+        self.assertEqual((self.shop.holes, self.shop.state.on), ({}, False))
+        self.assertIsNone(self.shop.lesson.target())
+        self.assertIsNone(self.shop.lesson.trouble())
+        self.light_it()
+        self.ask("give me a hint")
+        self.ask("switch it on")
+        self.assertEqual(self.title(), "That is yours now")
+        self.assertIn("with 1 hint.", self.said[-1])
+        self.press("expert")
+        self.assertIsNone(self.shop.lesson)
+
+    def test_what_is_pulled_out_again_is_asked_for_again(self):
+        self.ask("next")
+        self.ask("next")
+        self.light_it()
+        self.assertEqual(self.title(), "Before you switch it on")
+        self.shop.lesson.at = 4
+        self.ask("take the resistor out")
+        self.assertEqual(self.title(), "Add the bodyguard: a resistor")
+
+    def test_it_says_what_is_wrong_and_what_is_right(self):
+        self.ask("next")
+        self.ask("next")
+        self.ask("connect the battery's plus to the 100 ohm resistor")
+        self.assertIn("yellow, violet, brown", self.shop.lesson.trouble())
+        self.ask("swap the 100 ohm resistor for the 470 ohm one")
+        self.ask("connect the resistor to the short leg of the LED")
+        self.assertIn("short leg", self.shop.lesson.trouble())
+        self.ask("flip the LED")
+        self.assertIsNone(self.shop.lesson.trouble())
+        self.assertEqual(self.title(), "Close the circle")
+
+    def test_it_goes_on_only_when_it_is_done_or_answered(self):
+        self.ask("next")
+        self.ask("next")
+        self.assertIn("with your hands", self.ask("next")[0])
+        self.assertEqual(self.ask("answer two"), ["There is no question now"])
+        self.light_it()
+        self.assertIn("Choose an answer first", self.ask("next")[0])
+        self.ask("I think two")
+        self.assertEqual(self.title(), "Switch it on")
+        self.ask("go back")
+        self.assertEqual(self.title(), "Before you switch it on")
+
+    def test_it_does_a_step_for_him_but_not_the_last(self):
+        self.ask("next")
+        self.ask("next")
+        for _ in range(4):
+            self.ask("can you do this one for me")
+        self.assertEqual(self.title(), "Before you switch it on")
+        self.shop.lesson.at = next(i for i, step in enumerate(STEPS) if step.alone)
+        self.assertIn("This one is yours", self.ask("do it for me")[0])
+
+    def test_ruby_is_told_the_step_and_not_to_give_it_away(self):
+        told = self.shop.told()["lesson"]
+        self.assertEqual((told["step"], told["title"]), (f"1 of {len(STEPS)}", "Light your first LED"))
+        self.shop.lesson.at = next(i for i, step in enumerate(STEPS) if step.alone)
+        self.assertIn("do not give the answer", self.shop.lesson.told()["he_is_on_his_own"])
+        self.ask("expert mode")
+        self.assertEqual(self.shop.told()["lesson"], "none: expert mode")
+
+    def test_every_step_has_its_words_before_anything_is_built(self):
+        for self.shop.lesson.at, step in enumerate(STEPS):
+            self.assertTrue(self.shop.lesson.words(step.do))
+            self.shop.lesson.words(step.why)
+            self.shop.lesson.trouble()
+            self.shop.lesson.target()
+
+
+@needs_spice
+class OnTheBench(_Bench):
+    def setUp(self):
+        super().setUp()
+        self.ask("expert mode")
+
+    def test_volts_are_known_wherever_the_battery_reaches(self):
+        self.light_it()
+        self.ask("switch it on")
+        volts = sorted(self.shop.levels().values())
+        self.assertAlmostEqual(volts[0], 0.0)
+        self.assertAlmostEqual(volts[1], self.shop.readings["red led"].volts, 4)
+        self.assertAlmostEqual(volts[2], self.shop.readings["battery"].volts, 4)
 
     def test_a_circuit_wired_by_hand_lights_whatever_the_depth(self):
         self.carry(self.shop.spots["470 ohm resistor", None][:2], HOLES[3, "c"], depth=0.2)
@@ -253,6 +389,10 @@ class OnTheBench(unittest.TestCase):
         self.assertIn("The engine", self.bench.open("engine"))
 
     def test_every_drawn_part_has_its_place(self):
+        strips = {part.name for part in parts() if "/strip " in part.name}
+        self.assertEqual(len(strips), 34)
+        self.assertEqual({part.name for part in parts()} - strips, self.shop.matrices().keys())
+        self.ask("look inside the board")
         self.assertEqual({part.name for part in parts()}, self.shop.matrices().keys())
         self.assertEqual({part.name for part in parts()}, self.shop.glow(0.0, {}).keys())
         skins = {part.name: len(part.vertices) for part in parts()}
@@ -266,7 +406,15 @@ class Words(unittest.TestCase):
             ("Connect the battery's positive to the resistor.", ("connect", ["battery plus", "resistor"])),
             ("Ruby, plug the red lead into the 470 ohm resistor", ("connect", ["battery plus", "470 ohm resistor"])),
             ("wire the short leg of the green LED to ground", ("connect", ["green led short leg", "battery minus"])),
-            ("swap the ten k resistor for the 100 ohm one", None),
+            ("swap the ten k resistor for the 100 ohm one", ("swap", ["10k resistor", "100 ohm resistor"])),
+            ("okay, next", ("next", None)),
+            ("say that again", ("again", None)),
+            ("I think two", ("answer", "2")),
+            ("option three", ("answer", "3")),
+            ("switch to expert mode", ("expert", None)),
+            ("start the lesson", ("lesson", None)),
+            ("look inside the board", ("inside", None)),
+            ("next to the window", None),
             ("swap the ten k for the hundred ohm", None),
             ("swap the ten k for the 100 ohm", ("swap", ["10k resistor", "100 ohm resistor"])),
             ("flip the L.E.D. around", ("flip", "led")),
