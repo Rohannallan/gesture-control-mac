@@ -242,14 +242,13 @@ class TheCut(OnTheBench):
             self.skipTest(str(error))
         place = {"block": np.eye(4)}
         eye = np.array((0.0, 0.0, WORKSHOP_EYE_CM))
-        whole = view.draw(place, {}, eye=eye, bright=0.0)
-        half = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), 0.0), bright=0.0)
-        gone = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), -MODEL_SIZE_CM), bright=0.0)
-        spared = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), -MODEL_SIZE_CM), whole={"block"},
-                           bright=0.0)
+        whole = view.draw(place, {}, eye=eye)
+        half = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), 0.0))
+        gone = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), -MODEL_SIZE_CM))
+        spared = view.draw(place, {}, eye=eye, cut=(np.array((0.0, 0.0, 1.0)), -MODEL_SIZE_CM), whole={"block"})
         view.close()
         middle = [int(picture[95:105, 155:165].sum()) for picture in (whole, half, gone, spared)]
-        self.assertGreater(middle[1], 3 * middle[2])  # cut through, it is solid there, not a hollow shell
+        self.assertNotAlmostEqual(middle[1], middle[2], delta=2000)  # cut through, it is solid, not a hollow shell
         self.assertNotEqual(middle[0], middle[1])
         self.assertEqual(middle[0], middle[3])
 

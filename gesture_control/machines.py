@@ -5,7 +5,7 @@ import numpy as np
 
 from gesture_control.solids import Motion, Part, blades, box, join, lathe, rod
 
-_STEEL, _BLUE, _AMBER, _HOT = (0.55, 0.85, 1.0), (0.10, 0.50, 0.95), (1.0, 0.66, 0.22), (1.0, 0.40, 0.20)
+_STEEL, _CAST, _PALE, _IRON = (0.56, 0.57, 0.59), (0.70, 0.71, 0.72), (0.80, 0.74, 0.62), (0.50, 0.31, 0.22)
 
 
 def _tube(inner, outer, start, end, n=40):
@@ -47,41 +47,41 @@ def jet_engine():
         ("spinner", _STEEL, [lathe(((0.01, -13.0), (0.7, -12.5), (1.3, -11.6), (1.55, -10.7), (0.01, -10.7)),
                                    (0, 0, 0), 40, "x")], False, (-13, 0, 0), (-2.5, 0, 0), low, 0.0,
          "The nose cone. It turns with the fan and parts the air.", (), None, None),
-        ("fan", _BLUE, [_tube(0.5, 1.6, -10.6, -9.4), blades(20, 1.5, 6.4, 1.9, 48, -10.0, 0.14)], False, (-9, 0, 0),
+        ("fan", _CAST, [_tube(0.5, 1.6, -10.6, -9.4), blades(20, 1.5, 6.4, 1.9, 48, -10.0, 0.14)], False, (-9, 0, 0),
          (-3, 0, 0), low, 1.0, "Pushes most of the air round the outside of the engine. On an airliner that air gives "
          "most of the thrust.", ("spinner",), None, None),
-        ("fan case", _BLUE, [_bell(((-13.2, 6.9), (-12.2, 6.75), (-9, 6.7), (-6, 6.7)), 0.25)], True, (-6, 0, 0),
+        ("fan case", _CAST, [_bell(((-13.2, 6.9), (-12.2, 6.75), (-9, 6.7), (-6, 6.7)), 0.25)], True, (-6, 0, 0),
          (-7, 0, 0), None, 0.0, "Goes round the fan. It has to hold a blade that breaks off.", ("fan",), None, None),
         ("outlet vanes", _STEEL, [blades(24, 3.9, 6.4, 1.1, -12, -7.2), _tube(3.8, 3.95, -7.9, -6.4)], False,
          (-4.5, 0, 0), (-3, 0, 0), None, 0.0, "Do not turn. They straighten the air the fan has set spinning.",
          ("fan", "fan case"), None, None),
-        ("booster", _AMBER, booster, False, (-3.5, 0, 0), (-4, 0, 0), low, 0.0,
+        ("booster", _PALE, booster, False, (-3.5, 0, 0), (-4, 0, 0), low, 0.0,
          "Three small stages behind the fan that begin to squeeze the air for the core.", ("fan",), None, None),
         ("high pressure compressor", _STEEL, squeeze, False, (-1, 0, 0), (-5, 0, 0), high, 0.0,
          "Seven stages here. Each squeezes the air a little more, which also heats it.", ("booster", "core case"),
          None, None),
-        ("combustor", _HOT, [_tube(1.6, 1.75, 0.3, 3.8), _tube(3.0, 3.15, 0.3, 3.8), _tube(1.6, 3.1, 0.1, 0.3),
+        ("combustor", _IRON, [_tube(1.6, 1.75, 0.3, 3.8), _tube(3.0, 3.15, 0.3, 3.8), _tube(1.6, 3.1, 0.1, 0.3),
                              *nozzles], False, (1.5, 0, 0), (4, 0, 0), None, 0.0,
          "A ring where fuel is sprayed into the squeezed air and burns without a pause.",
          ("high pressure turbine", "core case"), None, burning),
-        ("high pressure turbine", _HOT, hot, False, (4, 0, 0), (2.5, 0, 0), high, 0.0,
+        ("high pressure turbine", _IRON, hot, False, (4, 0, 0), (2.5, 0, 0), high, 0.0,
          "Hot gas turns it, and it turns the high pressure compressor. Its blades work in gas hotter than their metal "
          "would melt at, so air is blown through them.", ("low pressure turbine",), None, None),
-        ("low pressure turbine", _AMBER, last, False, (7, 0, 0), (3, 0, 0), low, 0.0,
+        ("low pressure turbine", _PALE, last, False, (7, 0, 0), (3, 0, 0), low, 0.0,
          "Takes most of what is left in the gas to turn the fan, through the shaft down the middle.",
          ("exhaust cone", "core nozzle"), None, None),
         ("inner shaft", _STEEL, [_tube(0.01, 0.45, -11.5, 10.0)], False, (0, -9, 0), (-5, 0, 0), low, 0.0,
          "Joins the turbine at the back to the fan at the front, inside the outer shaft.",
          ("fan", "booster", "low pressure turbine"), None, None),
-        ("outer shaft", _BLUE, [_tube(0.52, 0.72, -5.4, 5.8)], False, (0, -6.5, 0), (5, 0, 0), high, 0.0,
+        ("outer shaft", _CAST, [_tube(0.52, 0.72, -5.4, 5.8)], False, (0, -6.5, 0), (5, 0, 0), high, 0.0,
          "Joins the high pressure turbine to its compressor. It turns faster than the shaft inside it.",
          ("high pressure turbine",), None, None),
         ("exhaust cone", _STEEL, [lathe(((0.01, 9.6), (2.2, 9.6), (1.7, 10.8), (0.8, 12.2), (0.01, 12.8)), (0, 0, 0),
                                         40, "x")], False, (12.5, 0, 0), (3, 0, 0), None, 0.0,
          "Closes the gap behind the turbine so that the hot gas leaves smoothly.", ("core nozzle",), None, None),
-        ("core nozzle", _HOT, [_bell(((9.4, 4.5), (10.6, 4.1), (12.0, 3.3)), 0.2)], True, (10.5, 0, 0), (3, 0, 0),
+        ("core nozzle", _IRON, [_bell(((9.4, 4.5), (10.6, 4.1), (12.0, 3.3)), 0.2)], True, (10.5, 0, 0), (3, 0, 0),
          None, 0.0, "Narrows, which speeds up the hot gas as it leaves.", (), None, None),
-        ("core case", _BLUE, [_bell(((-6.2, 3.9), (-2, 3.75), (0.5, 3.5), (4, 3.6), (9.3, 4.5)), 0.2)], True,
+        ("core case", _CAST, [_bell(((-6.2, 3.9), (-2, 3.75), (0.5, 3.5), (4, 3.6), (9.3, 4.5)), 0.2)], True,
          (1, 8, 0), None, None, 0.0, "Holds the pressure round the compressor, the burner and the turbines.",
          ("outlet vanes", "low pressure turbine"), None, None),
     ))
@@ -99,18 +99,18 @@ def drone():
 
     corners = {"front left": (-7.2, 7.2, 1), "front right": (7.2, 7.2, -1), "back right": (7.2, -7.2, 1),
                "back left": (-7.2, -7.2, -1)}
-    part("bottom plate", _BLUE, box((6, 0.3, 8), (0, -0.5, 0)), out=(0, -2, 0), off=(0, -2, 0),
+    part("bottom plate", _CAST, box((6, 0.3, 8), (0, -0.5, 0)), out=(0, -2, 0), off=(0, -2, 0),
          after=("camera", "left leg", "right leg", "flight controller"),
          about="The base. The arms are clamped between it and the top plate.")
-    part("top plate", _BLUE, box((6, 0.25, 8), (0, 1.0, 0)), out=(0, 5, 0), off=(0, 2, 0), after=("battery",),
+    part("top plate", _CAST, box((6, 0.25, 8), (0, 1.0, 0)), out=(0, 5, 0), off=(0, 2, 0), after=("battery",),
          shell=True, about="Closes the frame and carries the battery.")
-    part("battery", _AMBER, box((3.2, 1.8, 6), (0, 2.1, 0)), box((3.3, 1.9, 0.5), (0, 2.1, 1.5)),
+    part("battery", _PALE, box((3.2, 1.8, 6), (0, 2.1, 0)), box((3.3, 1.9, 0.5), (0, 2.1, 1.5)),
          box((3.3, 1.9, 0.5), (0, 2.1, -1.5)), out=(0, 9, 0), off=(0, 2, 0),
          about="The heaviest part, and what decides how long it can fly. It sits in the middle for balance.")
     part("flight controller", _STEEL, box((2.6, 0.25, 2.6), (0, 0.1, 0)), box((0.9, 0.2, 0.9), (0, 0.3, 0)),
          box((0.5, 0.2, 0.4), (0.9, 0.3, 0.8)), out=(0, 1.5, 0), off=(0, 1.2, 0), after=("top plate",),
          about="The brain. Many times a second it measures the tilt and changes the speed of each motor to stay level.")
-    part("camera", _HOT, box((1.8, 1.3, 1.4), (0, -1.6, 4.2)), rod(0.45, 0.8, "y", (0, -0.9, 4.2)),
+    part("camera", _IRON, box((1.8, 1.3, 1.4), (0, -1.6, 4.2)), rod(0.45, 0.8, "y", (0, -0.9, 4.2)),
          rod(0.5, 0.5, "z", (0, -1.6, 5.1), 24), out=(0, -4, 6), off=(0, -1.5, 0),
          about="Hangs from the frame at the front, and is kept steady while the drone tilts.")
     for side, x in (("left", -2.6), ("right", 2.6)):
@@ -124,13 +124,13 @@ def drone():
         arm = np.column_stack((v[:, 0] * along[0] - v[:, 2] * along[1] + middle[0], v[:, 1] + 0.25,
                                v[:, 0] * along[1] + v[:, 2] * along[0] + middle[1])), t
         spread = np.sign((x, z)) * 2.5
-        part(f"{corner} arm", _BLUE, arm, out=(spread[0], 0, spread[1]), off=(along[0] * 4, 0, along[1] * 4),
+        part(f"{corner} arm", _CAST, arm, out=(spread[0], 0, spread[1]), off=(along[0] * 4, 0, along[1] * 4),
              after=("top plate",), about="Holds a motor well away from the others, so the props do not touch.")
         part(f"{corner} motor", _STEEL, rod(0.95, 1.1, "y", (x, 1.15, z)), rod(0.16, 1.0, "y", (x, 2.1, z), 12),
              out=(spread[0], 3, spread[1]), off=(0, 1.5, 0), after=(f"{corner} prop",), on=f"{corner} arm",
              about="Turns its prop. Speeding up two motors and slowing two is how a drone tilts, and turns.")
         wings = [box((4.4, 0.1, 0.8), (x + side * 2.3, 2.45, z)) for side in (-1, 1)]
-        part(f"{corner} prop", _AMBER, *wings, rod(0.4, 0.35, "y", (x, 2.45, z), 20),
+        part(f"{corner} prop", _PALE, *wings, rod(0.4, 0.35, "y", (x, 2.45, z), 20),
              out=(spread[0], 7, spread[1]), off=(0, 1.2, 0), runs=spinning(x, z, way), on=f"{corner} motor",
              about="Pushes air down. Two turn one way and two the other, or the drone itself would spin.")
     return tuple(parts)

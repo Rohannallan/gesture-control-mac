@@ -110,6 +110,12 @@ class _Bench(unittest.TestCase):
         on_board = self.shop.pose.position + self.shop.pose.scale * self.shop.pose.turn.apply((x, y, 0.0))
         return on_board + (self.shop.eye - on_board) * depth
 
+    def lies(self, name, end):
+        """Where on the board's face a thing is seen, (x, y), that lies lower, on the mat."""
+        eye = self.shop._in_model(self.shop.eye)
+        x, y, up, *_ = self.shop._shown[name, end]
+        return eye[:2] + (np.array((x, y)) - eye[:2]) * eye[2] / (eye[2] - up)
+
     def see(self, hands, seconds=DT):
         for _ in range(max(round(seconds / DT), 1)):
             self.t += DT
@@ -156,7 +162,7 @@ class Lessons(_Bench):
         """Does with a hand what the dotted line shows."""
         holes, quarter = self.shop.lesson.target()
         (name, end), hole = next(iter(holes.items()))
-        self.carry(self.shop.end_at(name, end)[:2], HOLES[hole], turn=70 * quarter)
+        self.carry(self.lies(name, end if (name, end) in self.shop.spots else None), HOLES[hole], turn=70 * quarter)
         self.see({}, 0.3)
 
     def title(self):
@@ -273,10 +279,10 @@ class OnTheBench(_Bench):
         self.assertAlmostEqual(volts[2], self.shop.readings["battery"].volts, 4)
 
     def test_a_circuit_wired_by_hand_lights_whatever_the_depth(self):
-        self.carry(self.shop.spots["470 ohm resistor", None][:2], HOLES[3, "c"], depth=0.2)
-        self.carry(self.shop.spots["red led", None][:2], HOLES[7, "d"], depth=-0.2)
-        self.carry(self.shop.spots["battery", "plus"][:2], HOLES[3, "e"], depth=0.1)
-        self.carry(self.shop.spots["battery", "minus"][:2], HOLES[8, "e"])
+        self.carry(self.lies("470 ohm resistor", None), HOLES[3, "c"], depth=0.2)
+        self.carry(self.lies("red led", None), HOLES[7, "d"], depth=-0.2)
+        self.carry(self.lies("battery", "plus"), HOLES[3, "e"], depth=0.1)
+        self.carry(self.lies("battery", "minus"), HOLES[8, "e"])
         self.assertEqual(self.shop.holes["470 ohm resistor", "right leg"], (7, "c"))
         self.assertEqual(self.shop.holes["red led", "short leg"], (8, "d"))
         self.assertEqual(self.shop.light("red led"), 0.0)
@@ -292,19 +298,19 @@ class OnTheBench(_Bench):
         right = 0
         for _ in range(40):
             column, row = int(random.integers(1, 18)), "abcdefghij"[random.integers(10)]
-            start = self.shop.spots["yellow wire", "one end"][:2]
+            start = self.lies("yellow wire", "one end")
             # As far off as a hand was measured to be while it moves slowly: 3.6 mm.
             self.carry(start, HOLES[column, row], shake=lambda: random.normal(0, 0.36 / 3**0.5, 3))
             right += self.shop.holes.get(("yellow wire", "one end")) == (column, row)
         self.assertGreaterEqual(right, 38)
 
     def test_the_wrist_turns_a_part_a_quarter(self):
-        self.carry(self.shop.spots["red led", None][:2], HOLES[9, "b"], turn=70)
+        self.carry(self.lies("red led", None), HOLES[9, "b"], turn=70)
         self.assertEqual(self.shop.holes, {("red led", "long leg"): (9, "b"), ("red led", "short leg"): (9, "c")})
         self.assertTrue(any("same five holes" in said for said in self.said))
 
     def test_each_hand_has_one_and_a_hand_can_hold_the_board(self):
-        wire = {end: self.shop.spots["blue wire", end][:2] for end in ("one end", "other end")}
+        wire = {end: self.lies("blue wire", end) for end in ("one end", "other end")}
         for share in np.r_[np.linspace(0, 1, 30), np.ones(15)]:
             self.see(
                 {
@@ -317,21 +323,33 @@ class OnTheBench(_Bench):
         board = Hand(self.at(5, 0), None, True)
         self.see({"Left": board}, 0.6)
         self.assertEqual(self.shop.mode, "hold")
-        self.carry(self.shop.spots["red led", None][:2], HOLES[9, "b"], beside={"Left": board})
+        self.carry(self.lies("red led", None), HOLES[9, "b"], beside={"Left": board})
         self.assertIn(("red led", "long leg"), self.shop.holes)
 
     def test_taken_holes_are_not_taken_twice_and_beside_the_board_it_lies_down(self):
-        self.carry(self.shop.spots["yellow wire", "one end"][:2], HOLES[5, "c"])
-        self.carry(self.shop.spots["blue wire", "one end"][:2], HOLES[5, "c"])
+        self.carry(self.lies("yellow wire", "one end"), HOLES[5, "c"])
+        self.carry(self.lies("blue wire", "one end"), HOLES[5, "c"])
         self.assertNotEqual(self.shop.holes["blue wire", "one end"], (5, "c"))
-        self.carry(self.shop.spots["yellow wire", "one end"][:2], (0.0, 13.0))
+        self.carry(self.lies("yellow wire", "one end"), (0.0, 13.0))
         self.assertNotIn(("yellow wire", "one end"), self.shop.holes)
         self.assertEqual(self.ask("undo"), ["Undone"])
         self.assertEqual(self.shop.holes["yellow wire", "one end"], (5, "c"))
 
+    def test_what_is_put_beside_the_board_lies_on_the_mat_where_it_was_let_go(self):
+        self.carry(self.lies("red led", None), (-6.0, -11.0))
+        self.see({}, 0.5)
+        *_, up, _, side = self.shop._shown["red led", None]
+        self.assertLess(up, -2.0)
+        self.assertAlmostEqual(side, 1.0, 2)
+        np.testing.assert_allclose(self.lies("red led", None), (-6.0, -11.0), atol=0.1)
+        self.carry(self.lies("red led", None) + (0.6, 3.0), HOLES[9, "b"] + np.array((0.6, 0.0)))  # by its body
+        self.assertEqual(self.shop.holes["red led", "long leg"], (9, "b"))
+        self.see({}, 0.5)
+        np.testing.assert_allclose(self.shop._shown["red led", None][2:], (0, 0, 0), atol=0.01)
+
     def test_a_hand_lost_for_a_moment_or_a_pinch_in_place_moves_nothing(self):
         self.ask("put the red LED in")
-        before, at = dict(self.shop.holes), self.shop.spots["red led", None][:2]
+        before, at = dict(self.shop.holes), self.lies("red led", None)
         self.see({"Right": Hand(self.at(*at), None, True)}, 0.5)
         self.see({"Right": Hand(self.at(at[0] + 9, at[1]), None, True, seen=False)}, 0.2)
         self.see({}, 0.3)

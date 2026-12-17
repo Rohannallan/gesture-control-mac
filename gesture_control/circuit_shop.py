@@ -31,12 +31,14 @@ from gesture_control.circuit import (
 )
 from gesture_control.circuit_parts import (
     BATTERY_AT,
+    BATTERY_TOP,
     BOARD,
     BY_NAME,
     CLIPS,
     COLUMNS,
     DEVICES,
     HOLES,
+    LIES,
     MM,
     PITCH,
     TRAY,
@@ -62,10 +64,10 @@ from gesture_control.manipulate import Workshop
 from gesture_control.viewpoint import on_glass
 
 NAMES = (BOARD, *BY_NAME)
-FACING = Pose(np.zeros(3), Rotation.from_euler("x", -24, degrees=True), 0.95)
+FACING = Pose(np.array((0.0, -1.2, 0.0)), Rotation.from_euler("x", -24, degrees=True), 0.95)
 _UNDO = 50
 _LIFT = 1.6  # cm above the board while it is held
-_TOP = 10.5  # cm up the board's plane: what is laid higher is hidden by the glass
+_TOP = 10.5  # cm up the mat: what is laid higher is hidden by the card
 _LARGE = 2.2  # how large the board is when one part is zoomed into
 # Where what can be pinched on the screen is: left, low, right, high, in halves of the screen's height from its middle.
 BUTTONS = {
@@ -114,7 +116,10 @@ class CircuitShop(Workshop):
             key: (*at, 0) for key, at in TRAY.items()
         }  # what can be taken -> where it is: x, y, quarter turns
         self.holes = {}  # (device, end) -> the hole it is in
-        self._shown = {key: np.array((*at, 0.0, 0.0)) for key, at in TRAY.items()}  # as drawn: x, y, up, degrees
+        self._shown = {
+            key: np.array((*at, LIES[BY_NAME[key[0]].kind][1], 0.0, float(LIES[BY_NAME[key[0]].kind][0])))
+            for key, at in TRAY.items()
+        }  # as drawn: x, y, up, degrees, and how far on its side, 0 to 1
         self._in_hand = {}  # track -> _Held
         self._presses = {}  # track -> (the thing that a short pinch throws, when, where)
         self._layouts = deque(maxlen=_UNDO)
@@ -122,7 +127,6 @@ class CircuitShop(Workshop):
         self.gone = {}  # what burnt out -> when, for its smoke
         self.readings = {}
         self.lesson = None  # the Lesson he is in, or None: he knows his way, and has the instruments
-        self.dusk = 0.0  # how far the room has dimmed for what shines on the bench, 0 to 1
         self.inside = False  # the board is shown with the strips in it
         self._on_button, self._last_pinched = set(), set()  # the hands whose pinch was on a button, or was anywhere
         self._work_out()
@@ -187,6 +191,19 @@ class CircuitShop(Workshop):
         self.spots, self.holes = dict(layout["spots"]), dict(layout["holes"])
         self.state.on, self.state.thrown = layout["on"], dict(layout["thrown"])
 
+    def _lies(self, key):
+        """Whether it is on the mat, and not in the board or a hand."""
+        return not any(lead in self.holes for lead in self._leads(key)) and not any(
+            held.key == key and held.moved for held in self._in_hand.values())
+
+    def lying(self):
+        """What can be taken from the mat where it lay at first."""
+        return {key for key, at in TRAY.items() if self._lies(key) and self.spots[key][:2] == at}
+
+    def _up(self, key):
+        """How far up from the board's face its first leg is, when no hand has it."""
+        return LIES[BY_NAME[key[0]].kind][1] if self._lies(key) else 0.0
+
     # The hands
 
     def buttons(self):
@@ -205,28 +222,32 @@ class CircuitShop(Workshop):
                 return name
         return None
 
-    def _on_board(self, point):
-        """Where on the board a hand is seen, (x, y)."""
+    def _on_board(self, point, up=0.0):
+        """Where on the board a hand is seen, (x, y), or on a plane so far up from its face."""
         eye, at = self._in_model(self.eye), self._in_model(np.asarray(point))
         along = at - eye
         if abs(along[2]) < 1e-6:
             return at[:2]
-        return (eye + along * (-eye[2] / along[2]))[:2]
+        return (eye + along * ((up - eye[2]) / along[2]))[:2]
 
     def _nearest(self, point):
         """What a pinch at `point` would take: a key of `spots`, "battery" to switch it, or None."""
-        at, best = self._on_board(point), None
+        best = None
         most = CIRCUIT_TAKE_CM / self.pose.scale
         for key, (x, y, quarter) in self.spots.items():
             if any(held.key == key for held in self._in_hand.values()):
                 continue
-            ends = [np.add((x, y), _turned(leg, quarter)) for leg in self._leads(key).values()]
-            away = min(_from_line(at, ends[0], ends[-1]), *(float(np.linalg.norm(at - end)) for end in ends))
+            at = self._on_board(point, self._up(key))
+            legs_, body = self._leads(key).values(), (0.0, LIES[BY_NAME[key[0]].kind][2] if self._lies(key) else 0.0)
+            away = math.inf
+            for by in ((0.0, 0.0), body):  # by its legs, or by its body beside them
+                ends = [np.add((x, y), _turned(np.add(leg, by), quarter)) for leg in legs_]
+                away = min(away, _from_line(at, ends[0], ends[-1]), *(float(np.linalg.norm(at - end)) for end in ends))
             if away <= most and (best is None or away < best[0]):
                 best = away, key
         if best is not None:
             return best[1]
-        across, up = np.abs(at - BATTERY_AT)
+        across, up = np.abs(self._on_board(point, BATTERY_TOP) - BATTERY_AT)
         return "battery" if across < 13.3 * MM and up < 24 * MM else None
 
     def hands(self, now, dt, hands):
@@ -261,13 +282,17 @@ class CircuitShop(Workshop):
             self._news.append((said, False))
 
     def _take_up(self, now, track, hand, key):
-        at = self._on_board(hand.point)
         name = key if key == "battery" else key[0]
         if key == "battery" or name == "switch" or name in self.state.burnt:
             self._presses[track] = name, now, np.array(hand.point)
         if key != "battery":
             x, y, quarter = self.spots[key]
-            self._in_hand[track] = _Held(key, np.array((x, y)) - at, at, hand.turn, quarter, now, self._layout())
+            at = self._on_board(hand.point)
+            offset = (x, y) - self._on_board(hand.point, self._up(key))
+            if self._lies(key) and LIES[BY_NAME[name].kind][0]:  # it stands up in the hand, its legs under it
+                way = np.array(_turned((1.0, 0.0), quarter))
+                offset = way * (offset @ way)
+            self._in_hand[track] = _Held(key, offset, at, hand.turn, quarter, now, self._layout())
 
     def _carry(self, now, held, hand):
         at = self._on_board(hand.point)
@@ -309,16 +334,21 @@ class CircuitShop(Workshop):
             return
         self._layouts.append(held.before)
         _, (x, y, quarter), holes = held.aims[0] if held.aims else (now, self.spots[held.key], None)
-        self._plug(held.key, holes, (x, y, quarter), held.before)
+        beside = holes is None and not _over_board(x, y)
+        if beside:  # it falls to the mat where it was seen
+            eye = self._in_model(self.eye)
+            share = (eye[2] - LIES[BY_NAME[held.key[0]].kind][1]) / eye[2]
+            x, y = eye[:2] + (np.array((x, y)) - eye[:2]) * share
+        self._plug(held.key, holes, (float(x), float(y), quarter), held.before, beside)
 
-    def _plug(self, key, holes, spot, before):
-        if holes is None and max(abs(spot[0]) / (25 * MM), abs(spot[1]) / (19 * MM)) < 1:
+    def _plug(self, key, holes, spot, before, beside):
+        if holes is None and not beside:
             was = {lead: hole for lead, hole in before["holes"].items() if lead in self._leads(key)}
             self._put(key, was or None, before["spots"][key])
             self._news.append((f"The {key[0]} does not fit there. It is back where it was", False))
         else:
             if holes is None and spot[1] > _TOP:
-                spot = (*TRAY[key], 0)  # it would lie behind the glass
+                spot = (*TRAY[key], 0)  # it would lie behind the card
             self._put(key, holes, spot)
             nodes = [strip(hole)[0] for hole in (holes or {}).values()]
             if len(nodes) > 1 and len(set(nodes)) == 1:
@@ -363,19 +393,17 @@ class CircuitShop(Workshop):
             aloud = self.lesson is None or self.lesson.step.alone  # else the lesson says it
             self._news.append((f"The {name} burnt out. {_amps(reading.amps)} went through it, and {made_for}", aloud))
             self._work_out()
-        light = max(self.light(device.name) for device in DEVICES if device.kind == "led")
-        self.dusk += (light - self.dusk) * (1 - math.exp(-dt / 0.4))
         share = 1 - math.exp(-dt / CIRCUIT_EASE_S)
         held = {item.key: item for item in self._in_hand.values() if item.moved}
         for key, (x, y, quarter) in self.spots.items():
-            up = 0.0
+            up, side = self._up(key), float(self._lies(key) and LIES[BY_NAME[key[0]].kind][0])
             if key in held:
-                up = _LIFT
+                up, side = _LIFT, 0.0
                 if held[key].aims and (holes := held[key].aims[-1][2]):
                     x, y = HOLES[next(iter(holes.values()))]
             was = self._shown[key]
             turn = (quarter * 90 - was[3] + 180) % 360 - 180
-            was += np.array((x - was[0], y - was[1], up - was[2], turn)) * share
+            was += np.array((x - was[0], y - was[1], up - was[2], turn, side - was[4])) * share
 
     def findings(self, readings=None):
         """What is worth knowing about a circuit as it is, or with these readings, the gravest first: {what: words}."""
@@ -850,32 +878,37 @@ class CircuitShop(Workshop):
     def end_at(self, name, end):
         """Where an end of a device is drawn, (x, y, z)."""
         if (name, end) in self.spots:
-            x, y, up, _ = self._shown[(name, end)]
+            x, y, up, *_ = self._shown[(name, end)]
             return x, y, up
-        x, y, up, degrees = self._shown[(name, None)]
+        x, y, up, degrees, _ = self._shown[(name, None)]
         far, angle = legs(name)[end][0], math.radians(degrees)
         return x + far * math.cos(angle), y + far * math.sin(angle), up
 
     def cables(self):
         """{name: (the skin, the path along the middle)} of every wire as it lies now."""
-        found = {f"battery/{end}": cable((*CLIPS[end], -2.0), self.end_at("battery", end), 3.0) for end in CLIPS}
+        found = {f"battery/{end}": cable(CLIPS[end], self.end_at("battery", end), 2.0) for end in CLIPS}
         for device in DEVICES:
             if device.kind == "wire":
-                found[device.name] = cable(*(self.end_at(device.name, end) for end in device.ends))
+                flat = all(self._lies((device.name, end)) for end in device.ends)
+                found[device.name] = cable(*(self.end_at(device.name, end) for end in device.ends), flat=flat)
         return found
 
     def matrices(self):
         board = self.pose.matrix()
         inside = self.seen_inside()
         placed = {part.name: board for part in self.drawn if inside or "/strip " not in part.name}
-        for (name, end), (x, y, up, degrees) in self._shown.items():
+        for (name, end), (x, y, up, degrees, side) in self._shown.items():
             if end is None:
                 at = np.eye(4)
-                at[:3, :3] = Rotation.from_euler("z", degrees, degrees=True).as_matrix()
+                at[:3, :3] = Rotation.from_euler("ZX", (degrees, -90 * side), degrees=True).as_matrix()
                 at[:3, 3] = x, y, up
                 for part in self.drawn:
                     if part.name.split("/")[0] == name:
                         placed[part.name] = board @ at
+        for name, (_, path) in self.cables().items():
+            for end, last, before in (("start", 0, 2), ("finish", -1, -3)):
+                if (tip := f"{name}/{end}") in placed:
+                    placed[tip] = board @ _pointing(path[last], path[last] - path[before])
         ends = BY_NAME["switch"].ends
         for name, along in (
             ("battery/slider", 1.1 if self.state.on else -1.1),
@@ -888,7 +921,7 @@ class CircuitShop(Workshop):
 
     def glow(self, now, hands):
         """{what is drawn: how brightly}."""
-        lit = {device.name: 3.0 * self.light(device.name) for device in DEVICES if device.kind == "led"}
+        lit = {device.name: 2.0 * self.light(device.name) for device in DEVICES if device.kind == "led"}
         marked = {held.key[0]: held.key for held in self._in_hand.values()}
         for hand in hands.values():
             if not hand.pinched and (key := self._nearest(hand.point)) is not None:
@@ -902,7 +935,7 @@ class CircuitShop(Workshop):
         found, used = {}, self.colours()
         for part in self.drawn:
             name = part.name.split("/")[0]
-            found[part.name] = 1.2 if part.name in used else lit.get(name, 0.0)
+            found[part.name] = 0.6 if part.name in used else lit.get(name, 0.0)
             if name in marked and (
                 name != "battery" or marked[name] == "battery" or marked[name][1] in (None, part.name.split("/")[-1])
             ):
@@ -918,6 +951,13 @@ class CircuitShop(Workshop):
     def seen_inside(self):
         """Whether the strips in the board show: asked for, or the lesson is about them."""
         return self.inside or self.lesson is not None and self.lesson.step.inside
+
+    def behind_battery(self, points):
+        """Which of some points on the board, (x, y, z), the battery hides."""
+        eye = self._in_model(self.eye)
+        share = (eye[2] - BATTERY_TOP) / (eye[2] - points[:, 2])
+        across, up = np.abs(eye[:2] + (points[:, :2] - eye[:2]) * share[:, None] - BATTERY_AT).T
+        return (points[:, 2] < BATTERY_TOP) & (across < 13.3 * MM) & (up < 24.3 * MM)
 
     def in_scene(self, at):
         """Where a point on the board, (x, y, z), is in the scene."""
@@ -976,9 +1016,9 @@ class CircuitShop(Workshop):
         if not self.seen_inside():
             return {}
         levels = self.levels() if self.state.on else {}
-        low, high = np.array((0.20, 0.50, 1.0)), np.array((1.0, 0.28, 0.16))
+        low, high = np.array((0.15, 0.35, 0.85)), np.array((0.90, 0.16, 0.10))
         return {strip_name(node): tuple(low + (high - low) * min(max(levels[node] / BATTERY_V, 0.0), 1.0))
-                if node in levels else (0.55, 0.85, 1.0) for node in set(self.nodes().values())}
+                if node in levels else (0.95, 0.62, 0.15) for node in set(self.nodes().values())}
 
     def levels(self):
         """{five holes that are joined: volts above the battery's minus} of those that something is plugged into."""
@@ -1029,6 +1069,20 @@ class CircuitShop(Workshop):
             "simulator_says_if": self.what_if(),
             "columns": COLUMNS,
         }
+
+
+def _over_board(x, y):
+    return max(abs(x) / (25 * MM), abs(y) / (19 * MM)) < 1
+
+
+def _pointing(at, way):
+    """The place of something made along z, for it to go from a point in a direction."""
+    z = way / max(float(np.linalg.norm(way)), 1e-9)
+    x = np.cross((0.0, 1.0, 0.0) if abs(z[1]) < 0.9 else (1.0, 0.0, 0.0), z)
+    x /= np.linalg.norm(x)
+    placed = np.eye(4)
+    placed[:3, :3], placed[:3, 3] = np.column_stack((x, np.cross(z, x), z)), at
+    return placed
 
 
 def _from_line(at, start, end):

@@ -24,7 +24,7 @@ def _cam(angle, centre):
 
 def engine():
     """The engine's parts, its middle at the origin."""
-    steel, blue, amber, hot = (0.55, 0.85, 1.0), (0.10, 0.50, 0.95), (1.0, 0.66, 0.22), (1.0, 0.40, 0.20)
+    steel, cast, pale, iron = (0.56, 0.57, 0.59), (0.70, 0.71, 0.72), (0.80, 0.74, 0.62), (0.50, 0.31, 0.22)
     parts, pistons = [], tuple(f"piston {number}" for number in (1, 2, 3, 4))
 
     def part(name, colour, *solids, out, about, shell=False, off=None, runs=None, cranks=0.0,
@@ -46,7 +46,7 @@ def engine():
                 (BORE, top + 0.8), (BORE, top + 1.0), (BORE - 0.15, top + 1.05), (BORE - 0.15, top + 1.25),
                 (BORE, top + 1.3), (BORE, top + 1.8), (0.01, top + 1.8), (0.01, top + 1.2), (1.6, top + 1.2),
                 (1.6, top - 1.6)]
-        part(f"piston {number}", amber, lathe(ring, (x, 0, 0)), out=(0, 1, 13), off=(0, 6.7, 0),
+        part(f"piston {number}", pale, lathe(ring, (x, 0, 0)), out=(0, 1, 13), off=(0, 6.7, 0),
              runs=motion.piston(number), after=("cylinder head", "oil pan"), now=motion.firing(number),
              about=f"Burning gas pushes it down its cylinder. It travels {2 * STROKE:.1f} centimetres, "
                    "and pushes once in every two turns of the crank.")
@@ -55,10 +55,10 @@ def engine():
              out=(0, -4, 13), off=(0, -3, 0), runs=motion.rod(number),
              after=(f"piston {number}",), on=f"piston {number}",
              about="Joins a piston to the crankshaft. The top goes up and down, the bottom goes round.")
-    part("flywheel", blue, gear(4.6, 48, 1.0, (12.2, 0, 0)), rod(1.5, 1.8, "x", (12.2, 0, 0)), out=(6, -8, 0),
+    part("flywheel", cast, gear(4.6, 48, 1.0, (12.2, 0, 0)), rod(1.5, 1.8, "x", (12.2, 0, 0)), out=(6, -8, 0),
          off=(2, 0, 0), runs=motion.turning(), cranks=1.0,
          about="A heavy wheel that keeps the crank turning smoothly between one push and the next.")
-    part("crank pulley", blue,
+    part("crank pulley", cast,
          *[rod(r, 0.4, "x", (-11.4 - i * 0.4, 0, 0)) for i, r in enumerate((2.4, 2.0, 2.4))], out=(-5, -8, 0),
          off=(-2, 0, 0), runs=motion.turning(), cranks=1.0,
          about="Turns with the crank, and drives the alternator and the pumps with a belt.")
@@ -71,17 +71,17 @@ def engine():
         part(f"{which} camshaft", steel, rod(0.4, 21.5, "x", (0, CAM_Y, z)), *lobes, out=(0, 11, z),
              off=(0, 2, 0), runs=half, after=("head cover", f"{which} cam gear"),
              about=f"Its lobes push the {which} valves open. It turns once for every two turns of the crank.")
-        part(f"{which} cam gear", blue, gear(1.5, 24, 0.7, (-11.2, CAM_Y, z)), out=(-4, 11, z), off=(-1.5, 0, 0),
+        part(f"{which} cam gear", cast, gear(1.5, 24, 0.7, (-11.2, CAM_Y, z)), out=(-4, 11, z), off=(-1.5, 0, 0),
              runs=half, cranks=2.0,
              about=f"Turns the {which} camshaft at half the speed of the crank. A chain or belt joins the two.")
         for number, x in enumerate(CYLINDERS, 1):
-            part(f"{which} valves {number}", amber,
+            part(f"{which} valves {number}", pale,
                  *[lathe(stems, (x + side, 0, z * 0.6), 20) for side in (-0.9, 0.9)], out=(0, 9, 0),
                  off=(0, -4, 0), runs=motion.valves(number, which), after=("cylinder head",), on="cylinder head",
                  about=f"Two valves that {does} cylinder {number}. The camshaft opens them and springs close them.")
     bends = np.linspace(0, np.pi / 2, 8)
-    for name, way, colour, does in (("exhaust manifold", -1, hot, "Gathers the burnt gas from the four cylinders."),
-                                    ("intake manifold", 1, blue, "Shares the air out among the four cylinders.")):
+    for name, way, colour, does in (("exhaust manifold", -1, iron, "Gathers the burnt gas from the four cylinders."),
+                                    ("intake manifold", 1, cast, "Shares the air out among the four cylinders.")):
         runners = []
         for x in CYLINDERS:
             bend = [(x, 11.4 + way * 2.6 * (1 - np.cos(b)), way * (3.4 + 2.6 * np.sin(b)))
@@ -90,18 +90,18 @@ def engine():
         end = runners[0][0][-1]
         part(name, colour, *runners, rod(1.15, 19, "x", (0, end[1], end[2])), out=(0, 4, way * 8),
              off=(0, 0, way * 1.5), about=does)
-    part("engine block", blue, box((20.6, 8.2, 5.6), (0, 5.4, 0)), shell=True, out=(0, 0, 0),
+    part("engine block", cast, box((20.6, 8.2, 5.6), (0, 5.4, 0)), shell=True, out=(0, 0, 0),
          after=("crankshaft", "cylinder liners"),
          about="The body of the engine. It holds the cylinders and the crankshaft.")
     part("cylinder liners", steel, *[lathe([(2.05, 2.6), (2.2, 2.6), (2.2, 9.6), (2.05, 9.6)], (x, 0, 0))
                                      for x in CYLINDERS], shell=True, out=(0, 0, 6), off=(0, 7, 0),
          after=("cylinder head", *pistons),
          about="Hard, smooth sleeves that the pistons slide in.")
-    part("cylinder head", blue, box((20.6, 3.4, 5.6), (0, 11.4, 0)), shell=True, out=(0, 5, 0), off=(0, 2, 0),
+    part("cylinder head", cast, box((20.6, 3.4, 5.6), (0, 11.4, 0)), shell=True, out=(0, 5, 0), off=(0, 2, 0),
          after=("intake camshaft", "exhaust camshaft", "intake manifold", "exhaust manifold"),
          about="Closes the top of the cylinders, and holds the valves.")
-    part("head cover", hot, box((20.6, 2.8, 5.0), (0, 14.6, 0)), shell=True, out=(0, 14, 0), off=(0, 2, 0),
+    part("head cover", iron, box((20.6, 2.8, 5.0), (0, 14.6, 0)), shell=True, out=(0, 14, 0), off=(0, 2, 0),
          about="Keeps the oil in over the camshafts.")
-    part("oil pan", blue, prism(((-10.3, 1.1), (10.3, 1.1), (10.3, -2.6), (4, -3.6), (-10.3, -3.6)), 5.6), shell=True,
+    part("oil pan", cast, prism(((-10.3, 1.1), (10.3, 1.1), (10.3, -2.6), (4, -3.6), (-10.3, -3.6)), 5.6), shell=True,
          out=(0, -12, 0), off=(0, -2, 0), about="Holds the oil that is pumped round the engine.")
     return tuple(parts)

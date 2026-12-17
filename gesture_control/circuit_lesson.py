@@ -266,7 +266,7 @@ STEPS = (
          "nothing. "
          "This is the one thing to know about the board.", inside=True),
     Step("Bring in the power",
-         "Pinch the end of the red wire and take it to the glowing hole.",
+         "Pinch the end of the red wire and take it to the marked hole.",
          "Red is the battery's plus. Current comes out here, and it only flows if it can get all the way back to the "
          "black wire.", done=lambda it: it.has("plus"),
          target=lambda it: (("battery", "plus"), ("battery", "plus"), _FIRST), building=True, inside=True,

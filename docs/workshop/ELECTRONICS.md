@@ -76,10 +76,11 @@ Each step is used by him before the next is begun.
   amps came from the simulator, which had tried one change at a time for her beforehand (`what_if`). How she sounds was not part of it.
 - **Learner and expert** (owner, 17 December 2026). `circuit_lesson.py` is the first lesson, 18 steps. A step is done when the
   simulator's circuit shows it, however he got there, and comes back if it stops being true. He guesses before he switches on, burns
-  an LED on purpose, mends it, and then builds alone with no help shown. `circuit_panel.py` is the glass: the lesson, or the
+  an LED on purpose, mends it, and then builds alone with no help shown. `circuit_panel.py` is the card: the lesson, or the
   instruments. The whole lesson was done by made-up hands in the tests; no beginner has tried it yet.
-- **The look** (he chose "Stark, toned down a little"). `workshop_view.py` lights and shades every model. His
-  hands drawn as light were tried and taken out the same day: he did not like them. The room behind is one picture,
-  `looks/lab.jpg`, made with an image model (GPT Image 2.6 through vidIQ); nothing in front of it is. An LED lights the bench,
-  and the room dims for it.
+- **The look** (owner, 17 December 2026: "realistic and simple"; it should be like a person really building). Before it, a night
+  lab with a photo behind and hands drawn as light were tried, and he turned both down. Now `workshop_view.py` draws a table
+  in daylight, with no photo: a cutting mat with real centimetres, a white breadboard, and parts that lie on the mat and stand up
+  when they are taken. A hand takes a part where it is seen to lie. What is drawn over it is only what helps him build: the
+  card, a ring at the hole, the names of the parts, and the current as small dots in the lesson or when the board is looked into.
 - **Left out:** a parts library to open, a meter to hold, slowing time, a shelf of finished projects, any resistor value, more of each part, capacitors, saving a circuit, two changes at once in "what if".

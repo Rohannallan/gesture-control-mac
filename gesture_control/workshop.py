@@ -93,7 +93,7 @@ _PLAIN = (
     "Two cameras", "Two cameras, new depth", "This hand: Mac's camera only", "Setting up the Kreo",
 )  # the rest ask for something
 _SHORT = 60  # letters in a line
-_WHITE, _DIM, _AMBER = (245, 240, 235), (150, 140, 130), (70, 180, 255)
+_WHITE, _DIM, _AMBER, _INK = (245, 240, 235), (186, 180, 174), (70, 180, 255), (34, 32, 30)
 
 
 class HandCamera:
@@ -358,7 +358,8 @@ def _place(samples, old, searching, lid):
 
 
 def _words(picture, text, at, colour=_WHITE, size=0.55):
-    cv2.putText(picture, text, at, cv2.FONT_HERSHEY_SIMPLEX, size, colour, 1, cv2.LINE_AA)
+    for by, ink in ((1, _INK), (-1, _INK), (0, colour)):  # an edge round the letters, to be read on anything
+        cv2.putText(picture, text, (at[0] + by, at[1] + by), cv2.FONT_HERSHEY_SIMPLEX, size, ink, 1, cv2.LINE_AA)
 
 
 def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost=None,
@@ -396,7 +397,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
                         workshop.alone if workshop.before_zoom else None,
                         None if cut is None else cut.plane(workshop.pose), workshop.assembly.moved.keys(),
                         circuit_view.lamps(workshop) if electronics else (),
-                        1.0 - 0.35 * workshop.dusk if electronics else 1.0, workshop.colours() if electronics else ())
+                        workshop.colours() if electronics else ())
     if electronics:
         circuit_view.over(picture, view, workshop, hands, now)
     width, height = view.size
@@ -407,6 +408,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
             continue
         x, y, scale = at
         centre, radius = (round(x), round(y)), int(np.clip(0.8 * scale, 5, 60))
+        cv2.circle(picture, centre, radius, _INK, 4, cv2.LINE_AA)
         cv2.circle(picture, centre, radius, _AMBER if hand.pinched else _WHITE,
                    2 if hand.pinched or name in near else 1, cv2.LINE_AA)
         if hand.pinched or hand.pulling:
@@ -421,7 +423,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
     if len(rings) == 2 and workshop.mode in ("hold", "pull") and workshop.second is None:
         cv2.line(picture, *rings, _AMBER, 1, cv2.LINE_AA)
     if electronics and workshop.lesson is not None and notice.startswith(workshop.lesson.step.title):
-        notice = ""  # it is on the glass
+        notice = ""  # it is on the card
     caption = electronics and notice
     if electronics:  # the lesson, or the instruments, have the top
         for line, text in enumerate(reversed(textwrap.wrap(notice, 2 * _SHORT))):
@@ -438,7 +440,8 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         _words(picture, build.clock(now), (width - 200, 90), _AMBER, 1.3)
         _words(picture, f"{len(workshop.assembly.moved)} to go", (width - 200, 124), _WHITE, 0.7)
     plain = status in _PLAIN
-    _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
+    if not (electronics and plain):
+        _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
         if not hands and not caption:  # out of the way while he works
             for line, text in enumerate(reversed(HINT_CIRCUIT if electronics else HINT)):

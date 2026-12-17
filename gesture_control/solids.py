@@ -39,6 +39,7 @@ class Part:
     origin: tuple = (0.0, 0.0, 0.0)  # where `runs` counts its places from
     now: Optional[Callable] = None  # degrees round -> (what it is doing, in a word, how hot it is from 0 to 1)
     metal: float = 0.4  # how much it shines like metal, 0 to 1
+    printed: Optional[np.ndarray] = None  # RGB, height x width x 3: what is printed over its whole front
 
 
 def join(*solids):
@@ -66,6 +67,16 @@ def prism(outline, depth, centre=(0, 0, 0)):
 def box(size, centre):
     w, h, d = size
     return prism(np.array(((-w, -h), (w, -h), (w, h), (-w, h))) / 2, d, centre)
+
+
+def slab(size, centre, corner):
+    """A box whose four upright edges are rounded."""
+    w, h, d = size
+    at = np.linspace(0, np.pi / 2, 5)
+    arc = np.column_stack((np.cos(at), np.sin(at))) * corner
+    quarters = [arc @ np.array(((np.cos(a), np.sin(a)), (-np.sin(a), np.cos(a)))) for a in np.arange(4) * np.pi / 2]
+    middles = np.array(((1, 1), (-1, 1), (-1, -1), (1, -1))) * (w / 2 - corner, h / 2 - corner)
+    return prism(np.vstack([q + m for q, m in zip(quarters, middles)]), d, centre)
 
 
 def circle(radius, n=ROUND):

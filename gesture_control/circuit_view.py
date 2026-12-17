@@ -1,4 +1,4 @@
-"""What is drawn over the electronics bench: the names of the holes, the one a leg would go into, the current, light
+"""What is drawn over the electronics bench: the names of the parts, the hole a leg would go into, the current, light
 and smoke.
 
 Display only. The dots go the way the current is said to go, from plus to minus, and the quicker the more there is.
@@ -11,10 +11,10 @@ import numpy as np
 
 from gesture_control.circuit import LED_SEEN_A
 from gesture_control.circuit_panel import Panel
-from gesture_control.circuit_parts import BATTERY_AT, BY_NAME, COLUMNS, HOLES, PITCH, ROWS, TRAY, legs, strip
+from gesture_control.circuit_parts import BY_NAME, HOLES, MAT, TRAY, legs, strip
 
-_DIM, _PALE, _WHITE, _AMBER, _FLOW = (150, 140, 130), (200, 190, 178), (245, 240, 235), (70, 180, 255), (120, 235, 255)
-_GLOWS = {"red led": (60, 60, 255), "green led": (90, 255, 110)}
+_PALE, _MARK, _FLOW = (226, 228, 226), (0, 108, 240), (20, 150, 245)  # BGR
+_GLOWS = {"red led": (40, 40, 230), "green led": (60, 210, 80)}
 _DOT_EVERY = 1.6  # cm
 _LAMPS = {"red led": (1.0, 0.10, 0.07), "green led": (0.10, 1.0, 0.25)}  # RGB of the light they give
 _BESIDE = {"470 ohm resistor": "470 ohm", "100 ohm resistor": "100 ohm", "10k resistor": "10k ohm",
@@ -24,7 +24,7 @@ _panel = Panel()
 
 def lamps(shop):
     """(where in the scene, RGB) of what shines on the bench."""
-    return [(shop.in_scene((*shop.middle(name), 4.5)), np.array(colour) * 1.5 * light)
+    return [(shop.in_scene((*shop.middle(name), 4.5)), np.array(colour) * 0.8 * light)
             for name, colour in _LAMPS.items() if (light := shop.light(name)) > 0]
 
 
@@ -56,46 +56,35 @@ def over(picture, view, shop, hands, now):
                 cv2.LINE_AA,
             )
 
-    edge = HOLES[1, "a"][1] - PITCH, HOLES[1, "j"][1] + PITCH
-    for column in (1, *range(5, COLUMNS + 1, 5)):
-        words(str(column), see((HOLES[column, "a"][0], edge[0], 0))[0], _DIM, 0.45)
-    for row in ROWS:
-        words(row, see((HOLES[1, row][0] - 1.1, HOLES[1, row][1], 0))[0], _DIM, 0.45)
-
     if shop.inside and shop.state.on:  # what a meter would read on each strip, beside its outer end
         for node, volts in shop.levels().items():
             x, y = HOLES[strip(node)[0 if node[1] == "a" else -1]]
-            words(f"{volts:.1f}", see((x, y + (-0.95 if node[1] == "a" else 0.95), 0.1))[0], _WHITE, 0.45)
+            words(f"{volts:.1f}", see((x, y + (-1.75 if node[1] == "a" else 1.75), 0.1))[0], (40, 40, 40), 0.45)
     if shop.lesson is not None and not shop.lesson.step.alone:
         for name, text in _BESIDE.items():
-            if not shop.placed(name) and name not in shop.held_parts():
+            if (name, None) in shop.lying():
                 x, y = TRAY[name, None]
-                at = (x + 7.0, y + 0.4) if "resistor" in name else (x + (1.2 if name == "switch" else 0.6), y - 2.2)
-                words(text, see((*at, 0))[0], _PALE, 0.5)
-
-    x, y = BATTERY_AT
-    words("9 V", see((x, y + 4.0, 0.1))[0], _WHITE, 0.9)
-    words("ON" if shop.state.on else "OFF", see((x, y - 4.4, 0.1))[0], _AMBER if shop.state.on else _DIM, 0.6)
+                across, up = (7.6, 0.75) if "resistor" in name else (1.2, -2.4) if name == "switch" else (0.6, -4.7)
+                words(text, see((x + across, y + up, MAT))[0], _PALE, 0.5)
 
     aims = shop.aims()
     for hole in aims.values():
         for x, y, cm in filter(None, see([(*HOLES[other], 0.05) for other in strip(hole)])):
-            cv2.circle(picture, (x, y), max(round(0.36 * cm), 3), _AMBER, 1, cv2.LINE_AA)
+            cv2.circle(picture, (x, y), max(round(0.36 * cm), 3), _MARK, 1, cv2.LINE_AA)
     for x, y, cm in filter(None, see([(*HOLES[hole], 0.05) for hole in aims.values()]) if aims else ()):
-        cv2.circle(picture, (x, y), max(round(0.5 * cm), 4), _AMBER, 2, cv2.LINE_AA)
+        cv2.circle(picture, (x, y), max(round(0.5 * cm), 4), _MARK, 2, cv2.LINE_AA)
 
     target = None if shop.lesson is None or aims else shop.lesson.target()
     if target is not None:
         beat = 0.5 + 0.5 * math.sin(now * 4.5)
         for spot in filter(None, see([(*HOLES[hole], 0.05) for hole in target[0].values()])):
-            _halo(picture, spot, _AMBER, 1.5 + 0.5 * beat, 0.45 + 0.3 * beat)
-            cv2.circle(picture, spot[:2], max(round((0.5 + 0.12 * beat) * spot[2]), 4), _AMBER, 2, cv2.LINE_AA)
+            cv2.circle(picture, spot[:2], max(round((0.5 + 0.12 * beat) * spot[2]), 4), _MARK, 2, cv2.LINE_AA)
         start, end = _move(shop, target[0])
         share = np.linspace(0, 1, 22)[:, None]
         for spot in filter(None, see(start + (end - start) * share + (0, 0, 3.0) * (4 * share * (1 - share)))):
-            cv2.circle(picture, spot[:2], 1, _AMBER, -1, cv2.LINE_AA)
+            cv2.circle(picture, spot[:2], 1, _MARK, -1, cv2.LINE_AA)
 
-    for path, amps in _ways(shop):
+    for path, amps in _ways(shop) if shop.lesson is not None or shop.inside else ():
         if abs(amps) < LED_SEEN_A / 3:
             continue
         steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
@@ -103,12 +92,13 @@ def over(picture, view, shop, hands, now):
         along = np.arange((now * speed) % _DOT_EVERY, steps[-1], _DOT_EVERY)
         if len(along):
             dots = np.column_stack([np.interp(along, steps, path[:, axis]) for axis in range(3)]) + (0, 0, 0.3)
-            for x, y, cm in filter(None, see(dots)):
-                cv2.circle(picture, (x, y), max(round(0.16 * cm), 2), _FLOW, -1, cv2.LINE_AA)
+            dots = dots[~shop.behind_battery(dots)]
+            for x, y, cm in filter(None, see(dots) if len(dots) else ()):
+                cv2.circle(picture, (x, y), max(round(0.13 * cm), 2), _FLOW, -1, cv2.LINE_AA)
 
     for name, colour in _GLOWS.items():
         if (light := shop.light(name)) > 0:
-            _halo(picture, see((*shop.middle(name), 3.0))[0], colour, 3.0 + 6.0 * light, 0.25 + 0.6 * light)
+            _halo(picture, see((*shop.middle(name), 3.0))[0], colour, 2.0 + 2.5 * light, 0.2 + 0.4 * light)
     for name, thick in shop.smoke(now).items():
         for i in range(7):
             age = (now * 0.45 + i / 7) % 1.0
