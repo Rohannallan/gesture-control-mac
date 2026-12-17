@@ -41,6 +41,9 @@ def transitions(rows, clips):
 def summarize(rows):
     people = [p for row in rows for p in row["people"]]
     seconds = sum(row["continuous_s"] for row in rows)
+    # Each camera interval counts once even when several people can be compared.
+    comparable_seconds = sum(row["continuous_s"] for row in rows
+                             if any(p["id_changed"] is not None for p in row["people"]))
     comparable = [p for row in rows if row["continuous_s"] for p in row["people"]
                   if p["id_changed"] is not None]
     changes = sum(p["id_changed"] for p in comparable)
@@ -53,5 +56,7 @@ def summarize(rows):
                 consecutive_seconds=seconds, consecutive_id_changes=changes,
                 consecutive_comparable_pairs=len(comparable),
                 changes_per_minute=60 * changes / seconds if comparable else None,
+                comparable_seconds=comparable_seconds,
+                changes_per_comparable_minute=60 * changes / comparable_seconds if comparable_seconds else None,
                 peak_center_jitter_px=max(jitter, default=None),
                 jitter_pairs=len(jitter), mean_center_jitter_px=mean(jitter) if jitter else None)

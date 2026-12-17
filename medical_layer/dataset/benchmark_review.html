@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Frame review · Phase 0</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:16px;max-width:976px;color:#f1f6fc;background:#0b1119;font:15px/1.5 system-ui}
+header,nav,footer,.controls,.marks{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header,footer{justify-content:space-between}h1{margin:0;font-size:23px}p{margin:8px 0}
+small,output,p{color:#afc1d5}small{font-size:13px;letter-spacing:.03em}
+nav{margin:12px 0}button{background:#172436;color:inherit;border:1px solid #34465c;cursor:pointer;padding:8px 13px;border-radius:8px;font:inherit}
+button:hover:enabled,button[aria-pressed=true]{border-color:#74ebcc;color:#74ebcc}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #ffda81}img{width:100%;height:clamp(200px,44vh,560px);object-fit:contain;background:#030608;border-radius:10px;display:block}
+input{width:100%;accent-color:#74ebcc;margin:12px 0;display:block}
+output{margin-left:auto;font:14px ui-monospace,monospace}.marks{margin:14px 0 8px}
+footer{margin-top:16px;border-top:1px solid #263544;padding-top:12px}
+#save{background:#74ebcc;color:#082522;font-weight:650}#status{color:#ffda81}
+</style>
+<header><h1>Frame review</h1><small>PHASE 0 &nbsp; / &nbsp; OFFLINE LAB</small></header>
+<nav aria-label="Windows"></nav>
+<img alt="Selected source frame">
+<input type="range" min="0" value="0" aria-label="Frame">
+<div class="controls">
+<button id="prev" aria-label="Previous frame">←</button><button id="play">Play</button>
+<button id="next" aria-label="Next frame">→</button><button id="speed">1×</button>
+<output></output>
+</div>
+<div class="marks">
+<button id="onset">Onset</button><button id="down">Down</button><button id="until">Until</button>
+<button id="end">Use clip end</button><button id="none">No event</button>
+<button id="unclear">Unsure</button><button id="clear">Clear</button>
+</div>
+<p>Watch for a person going down. Pause and mark <b>Onset</b> at the first visible loss of support and <b>Down</b> when the person first lands. <b>Until</b> is the first frame outside the episode. Leave it at clip end if the episode continues.</p>
+<p>Use ← and → for one frame, or Space to play or pause. Choose <b>Unsure</b> if the view is ambiguous.</p>
+<footer><div><div id="status" role="status"></div><small>Only your answers are saved. Labels stay unchanged.</small></div>
+<button id="save" disabled>Save review</button></footer>
+<script>
+"use strict";
+const data=/*DATA*/;
+const el=s=>document.querySelector(s), btn=id=>el("#"+id);
+const answers=data.windows.map((_,slot)=>({slot}));
+const tabs=data.windows.map((_,i)=>{
+  const tab=document.createElement("button");
+  tab.onclick=()=>select(i);
+  el("nav").append(tab);
+  return tab;
+});
+let slot=0, frame=0, rate=1, playing=false, request;
+const clip=()=>data.windows[slot], answer=()=>answers[slot];
+const limit=()=>clip().first+clip().pts.length;
+const complete=a=>a.kind==="none" || a.kind==="unclear" ||
+  (a.kind==="event" && a.onset<=a.down && a.down<a.until);
+function refresh(){
+  tabs.forEach((tab,i)=>{
+    tab.textContent="Clip "+(i+1)+(complete(answers[i])?"  ✓":"");
+    tab.setAttribute("aria-pressed",i===slot);
+  });
+  const a=answer();
+  for (const key of ["onset","down","until"]){
+    const value=key==="until" && a[key]===limit()?"end":a[key];
+    btn(key).textContent=key[0].toUpperCase()+key.slice(1)+" · "+(value??"—");
+  }
+  for (const kind of ["none","unclear"]) btn(kind).setAttribute("aria-pressed",a.kind===kind);
+  btn("end").disabled=a.kind!=="event";
+  const count=answers.filter(complete).length;
+  btn("status").textContent=count+" / "+answers.length+" ready"+
+    (a.kind==="event" && !complete(a)?" · Mark onset and down in order, before until.":"");
+  btn("save").disabled=count!==answers.length;
+}
+function show(i){
+  frame=Math.max(0,Math.min(i,clip().pts.length-1));
+  el("img").src="data:image/jpeg;base64,"+clip().images[frame];
+  el("input").value=frame;
+  btn("prev").disabled=frame===0;
+  btn("next").disabled=frame===clip().pts.length-1;
+  el("output").textContent="Frame "+(clip().first+frame)+" · "+clip().times[frame].toFixed(3)+" s";
+}
+function pause(){
+  playing=false;
+  cancelAnimationFrame(request);
+  btn("play").textContent="Play";
+}
+function select(i){
+  pause();
+  slot=i;
+  const [n,d]=clip().time_base.split("/").map(Number);
+  clip().times=clip().pts.map(t=>t*n/d);
+  el("input").max=clip().pts.length-1;
+  show(0);
+  refresh();
+}
+function play(){
+  if (playing) return pause();
+  if (frame===clip().pts.length-1) show(0);
+  playing=true;
+  btn("play").textContent="Pause";
+  const start=performance.now(), base=clip().times[frame];
+  function tick(now){
+    const t=base+(now-start)*rate/1000;
+    let i=frame;
+    while (i+1<clip().times.length && clip().times[i+1]<=t) i++;
+    if (i!==frame) show(i);
+    if (i===clip().times.length-1) pause();
+    else request=requestAnimationFrame(tick);
+  }
+  request=requestAnimationFrame(tick);
+}
+function seek(i){pause();show(i)}
+btn("play").onclick=play;
+btn("prev").onclick=()=>seek(frame-1);
+btn("next").onclick=()=>seek(frame+1);
+el("input").oninput=e=>seek(Number(e.target.value));
+btn("speed").onclick=()=>{
+  const resume=playing;
+  pause();
+  rate=rate===1?0.5:1;
+  btn("speed").textContent=rate+"×";
+  if(resume) play();
+};
+document.addEventListener("keydown",e=>{
+  if(e.altKey||e.metaKey||e.ctrlKey) return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){
+    e.preventDefault();
+    seek(frame+(e.key==="ArrowRight"?1:-1));
+  }else if(e.code==="Space" && (e.target.tagName!=="BUTTON" || !e.target.matches(":focus-visible"))){
+    e.preventDefault();
+    play();
+  }
+});
+for(const key of ["onset","down","until","end"]){
+  btn(key).onclick=()=>{
+    pause();
+    const a=answer();
+    a.kind="event";
+    a.until??=limit();
+    if (key==="end") a.until=limit();
+    else a[key]=clip().first+frame;
+    refresh();
+  };
+}
+for(const kind of ["none","unclear","clear"]){
+  btn(kind).onclick=()=>{
+    pause();
+    answers[slot]=kind==="clear"?{slot}:{slot,kind};
+    refresh();
+  };
+}
+btn("save").onclick=()=>{
+  pause();
+  if(!answers.every(complete)) return;
+  const json=JSON.stringify({version:data.version,reference:data.reference,answers},null,2);
+  const link=document.createElement("a");
+  link.href=URL.createObjectURL(new Blob([json],{type:"application/json"}));
+  link.download="frame-review-"+data.reference.slice(0,10)+".json";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+select(0);
+</script>
+</html>

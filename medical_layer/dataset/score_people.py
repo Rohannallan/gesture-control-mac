@@ -19,44 +19,77 @@ def iou(a, b):
     return shared / union
 
 
-def match(candidates):
-    """Maximum number of distinct pairs. Reroute a previous match if a neighbour needs it."""
+def match(candidates, *, overlaps=None):
+    """Maximise pair count, then total IoU via shortest augmenting paths.
+
+    Each new row can take a free box, displace another row, or be left out.
+    A path ending in a free box always adds one pair. A path ending at a
+    displaced row keeps the pair count and may improve the total overlap.
+    Equal gains retain the first path in canonical traversal order.
+    """
+    # A common binary unit makes gains exact even around an alternating cycle.
+    # Without supplied overlaps the original adjacency-list API gives equal weights.
+    if overlaps is None:
+        weights = [dict.fromkeys(row, 1) for row in candidates]
+    else:
+        unit = max((overlaps[i][j].as_integer_ratio()[1] for i, row in enumerate(candidates)
+                    for j in row), default=1)
+        weights = [{j: int(overlaps[i][j]*unit) for j in row} for i, row in enumerate(candidates)]
     owner, paired = {}, {}
-    for start in range(len(candidates)):
+    for start in range(len(weights)):
+        # The previous optimum has no positive-gain cycle. Relax only improved paths.
         queue = deque([start])
+        gain = {start: 0}
         parent = {}
+        best = (False, 0)
+        end, free = start, None
         while queue:
-            person = queue.popleft()
-            for box in candidates[person]:
-                if box in parent:
+            i = queue.popleft()
+            if (False, gain[i]) > best:
+                best, end, free = (False, gain[i]), i, None
+            for j, weight in weights[i].items():
+                value = gain[i]+weight
+                if j not in owner:
+                    if (True, value) > best:
+                        best, end, free = (True, value), i, j
                     continue
-                parent[box] = person
-                if box in owner:
-                    queue.append(owner[box])
-                    continue
-                while True:
-                    person = parent[box]
-                    owner[box] = person
-                    old = paired.get(person)
-                    paired[person] = box
-                    if old is None:
-                        break
-                    box = old
-                queue.clear()
+                old = owner[j]
+                value -= weights[old][j]
+                if old not in gain or value > gain[old]:
+                    gain[old] = value
+                    parent[old] = i
+                    queue.append(old)
+        while True:
+            previous = paired.pop(end, None)
+            if free is not None:
+                paired[end] = free
+                owner[free] = end
+            if end == start:
                 break
+            end, free = parent[end], previous
     return paired
 
 
-def compare(frame, boxes):
-    candidates, best = [], []
-    for person in frame["people"]:
-        overlaps = [iou(person["box"], box) for box in boxes]
-        best.append(max(overlaps, default=0))
-        candidates.append(sorted((i for i, v in enumerate(overlaps) if v >= BOX_IOU),
-                                 key=overlaps.__getitem__, reverse=True))
-    # Prefer a tight match when only one box covers two overlapping people.
-    order = sorted(range(len(best)), key=best.__getitem__, reverse=True)
-    pairs = {order[i]: j for i, j in match([candidates[i] for i in order]).items()}
+def compare(frame, boxes, *, tie_keys=None):
+    """Use independent canonical orders, returning indices into the original input.
+
+    Geometry determines the costs. Person names and detection metadata only
+    order identical boxes. These ties are reproducible but cannot establish
+    actual identity. Fully identical predictions differ only by raw index.
+    """
+    labels = frame["people"]
+    order = sorted(range(len(labels)), key=lambda i: (labels[i]["box"], labels[i]["person"]))
+    columns = sorted(range(len(boxes)), key=lambda j: (boxes[j], tie_keys[j] if tie_keys else ()))
+    overlaps = []
+    for i in order:
+        row = {}
+        for j in columns:
+            value = iou(labels[i]["box"], boxes[j])
+            if value >= BOX_IOU:
+                row[j] = value
+        overlaps.append(row)
+    candidates = [sorted(row, key=row.get, reverse=True) for row in overlaps]
+    pairs = {order[i]: j for i, j in match(candidates, overlaps=overlaps).items()}
     eligible = {i for row in candidates for i in row}
     ignored = [i for i, box in enumerate(boxes) if i not in eligible and
                any(iou(box, region) >= BOX_IOU for region in frame["ignore"])]
@@ -107,7 +140,9 @@ def observations_for(frame, output, canvas):
         if d["track"] is not None:
             require(identifier(d["track"]) and d["track"] not in seen, "invalid or duplicate track")
             seen.add(d["track"])
-    row = compare(frame, [d["box"] for d in detections])
+    tie_keys = [(d["track"] or "", tuple(d["points"][k] or [] for k in points.JOINTS))
+                for d in detections]
+    row = compare(frame, [d["box"] for d in detections], tie_keys=tie_keys)
     if "hidden" in frame:
         row["hidden"] = frame["hidden"]
     for p, label in zip(row["people"], frame["people"], strict=True):
@@ -133,6 +168,9 @@ def score(windows, labels, run, *, allow_drafts=False):
     for output in run["frames"]:
         frame = pending.pop(frame_key(output), None)
         require(frame is not None, "duplicate or unknown frame")
+        if "index" in output:
+            require(type(output["index"]) is int and output["index"] == frame["index"],
+                    "frame index disagrees with timestamp")
         if observations:
             row = observations_for(frame, output, labels["canvas"])
         else:
