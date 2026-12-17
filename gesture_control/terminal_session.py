@@ -314,6 +314,12 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
                     print(f"Ruby could not archive the GestureLayer Terminal log: {error}", flush=True)
             if stop_requested or (status.exists() and status.read_text().strip() == "0"):
                 _terminal(_CLOSE, tty, title)
+        if vertical is Vertical.WORKSHOP:
+            ruby.leave_workshop()
+            for request in awaiting.values():
+                if request is not stop_request:
+                    print(f"The workshop closed before it did: {request.argument}", flush=True)
+            awaiting.clear()
         if asleep:
             ruby.speak(_SPOKEN[vertical][1])
             ruby.dismiss()
@@ -325,7 +331,8 @@ def run_terminal_session(ruby, root, record_path, arguments, *, two_hand, vertic
             launch = None
         if stop_request is not None:
             awaiting.pop(stop_request.turn, None)
-            ruby.action_result(stop_request.turn, "applied" if result == 0 else "failed",
+            turn = None if vertical is Vertical.WORKSHOP else stop_request.turn  # leaving it ended every turn
+            ruby.action_result(turn, "applied" if result == 0 else "failed",
                                _SPOKEN[vertical][1] if result == 0 else "GestureLayer ended with an error.",
                                {"gesture_layer": "stopped"})
         elif stop_requested and result == 0:

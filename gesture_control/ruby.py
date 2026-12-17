@@ -1361,6 +1361,20 @@ class RubyListener:
             if self._playback_cancel is not None:
                 self._playback_cancel.set()
 
+    def leave_workshop(self):
+        """The workshop has closed: what she still had to say or do there is dropped. Help in an emergency is not."""
+        kept = {EMERGENCY_REPLY, stop_words({"gesture_layer": "running", "vertical": Vertical.WORKSHOP.value}),
+                *(card.spoken for card in CARDS.values())}
+        with self._condition:
+            replies = [reply for reply in self._replies if reply.text in kept]
+            self._cancel_turn()
+            self._replies.extend(replies)
+            self._commands = deque((entry for entry in self._commands
+                                    if getattr(entry, "command", entry) is not Command.WORKSHOP_DO),
+                                   maxlen=self._commands.maxlen)
+            if self._playback_cancel is not None and self._speaking not in kept:
+                self._playback_cancel.set()
+
     def _cancel_turn(self):
         self._turn += 1
         self._pending = self._pending_task = self._finished_task = None

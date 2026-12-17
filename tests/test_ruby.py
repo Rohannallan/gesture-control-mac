@@ -908,6 +908,40 @@ class RubyLaunch(unittest.TestCase):
                 self.assertEqual(CommandRequest.decode(sent[0]).command, Command.WORKSHOP)
                 ruby.ask_again.assert_not_called()
 
+    def test_nothing_of_the_workshop_is_said_after_it_has_closed(self):  # owner, 17 December 2026
+        for asked_to_stop in (False, True):
+            listener = RubyListener()
+            listener._ready.set()
+            speaking = listener._playback_cancel = threading.Event()
+            listener._speaking = "The red led is lit."
+            listener._turn = 4
+            listener._commands.append(CommandRequest(Command.WORKSHOP_DO, 4, argument="[]"))
+            if asked_to_stop:
+                listener._commands.append(CommandRequest(Command.WORKSHOP_OFF, 4))
+
+            def terminal(script, *arguments):
+                if script is terminal_session._OPEN:
+                    words = shlex.split(arguments[0])
+                    self.bridge = Path(words[words.index("--ruby-session") + 1])
+                    (self.bridge / "pid").write_text(str(os.getpid()))
+                    return "/dev/test"
+                return ""
+
+            def wait(_seconds):
+                with (self.bridge / "replies").open("a") as replies:
+                    replies.write(json.dumps("The motor turns.") + "\n" + json.dumps(EMERGENCY_REPLY) + "\n")
+                (self.bridge / "status").write_text("0")
+
+            with tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(terminal_session, "_terminal", side_effect=terminal), \
+                    mock.patch.object(terminal_session.time, "sleep", side_effect=wait):
+                terminal_session.run_terminal_session(listener, Path(folder), Path(folder) / "take", (),
+                                                      two_hand=False, vertical=Vertical.WORKSHOP)
+            closed = ["The workshop is closed, sir."] if asked_to_stop else []
+            self.assertEqual([reply.text for reply in listener._replies], [EMERGENCY_REPLY, *closed])
+            self.assertTrue(speaking.is_set())
+            self.assertFalse(listener._commands)
+
     def test_a_command_asked_again_opens_the_workshop(self):
         listener = RubyListener()
         listener._ready.set()
