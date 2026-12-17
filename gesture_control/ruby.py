@@ -34,6 +34,7 @@ from gesture_control.openai_ruby import open_dialogue_model
 from gesture_control.theme import Theme
 from gesture_control.weather import Weather, refresh_in_background
 from gesture_control.whisper_ear import open_whisper_ear
+from gesture_control.workshop_talk import with_program
 from gesture_control.workshop_words import steps
 from gesture_control.whatsapp_chat import Chat, WhatsApp, words as chat_words
 from gesture_control.whatsapp_reply import MAX_REPLIES, NOTICE as WHATSAPP_NOTICE, Request as ChatRequest
@@ -2514,6 +2515,7 @@ class RubyListener:
             asked, line = directed and steps(f"ruby {phrase}", **status["workshop"]), None
         elif answer["label"] == "BENCH":
             asked, line = steps(f"ruby {answer['bench']}", **status["workshop"], alone=False), answer["say"]
+            asked = with_program(asked, answer.get("program"))
         else:
             return False
         if asked:

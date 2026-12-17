@@ -95,7 +95,7 @@ _OFF = {"ordered": (lambda bench: bench.workshop.ordered and bench.build is None
         "cut": (lambda bench: bench.cut is not None, "close cut"), "build": (lambda bench: bench.build, "end build"),
         "sound off": (lambda bench: not bench.sound, "sound on")}
 ALOUD = ("what", "hint", "commands", "open", "next model", "build", "measure", "projects", "export",
-         "open project")  # what is asked for to be answered, not only done
+         "open project", "programs")  # what is asked for to be answered, not only done
 _REFUSALS = ("I could not", "There is no", "Nothing in", "Put a hand", "Let go", "No build", "The build is on",
              "It is ", "There is ", "Those ", "Say which", "Say what", "Nothing", "In the lesson", "They are joined")
 _ONE_IS_ENOUGH = "The Kreo is not connected. This bench works the same with one camera."

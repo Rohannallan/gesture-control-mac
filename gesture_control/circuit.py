@@ -6,7 +6,8 @@ more.
 
 Time goes in small steps. In each, ngspice finds the steady state of a circuit in which a capacitor stands as a battery
 of the volts it has now behind a resistance of step / farads (backward Euler), a motor as the volts it makes by turning,
-and a chip's output as a small resistance to one of its supply pins. What each of them remembers is then moved on.
+and a chip's output as a small resistance to one of its supply pins. What each of them remembers is then moved on. The
+program of an Arduino runs along, step by step, outside (arduino.py): here are only its pins.
 """
 
 import ctypes
@@ -38,7 +39,7 @@ _CMOS_OHM, _CMOS_MOST_A, _CMOS_LEAST_V = 400.0, 0.01, 3.0  # a 4000 chip's outpu
 _RELAY_OHM, _RELAY_ON_V, _RELAY_OFF_V = 225.0, 6.5, 1.2
 DARK_OHM, ROOM_OHM = 1e6, 10_000.0  # a light sensor's, in the dark and in a lit room
 _WARM_B, _WARM_OHM = 3950.0, 10_000.0  # a temperature sensor's: how steeply it falls, and its ohms at 25 degrees
-MOVES = {"capacitor", "electrolytic", "inductor", "motor", "timer", "counter", "digits", "flip flop"}  # move
+MOVES = {"capacitor", "electrolytic", "inductor", "motor", "timer", "counter", "digits", "flip flop", "arduino"}
 _REMEMBERS = MOVES | {"gate", "relay"}
 
 
@@ -146,6 +147,12 @@ COUNTER_PINS = ("out 5", "out 1", "out 0", "out 2", "out 6", "out 7", "out 3", "
 DIGIT_PINS = ("clock", "stop", "show", "show out", "carry", "f", "g", "ground", "d", "a", "e", "b", "c", "c always",
               "reset", "supply")
 DISPLAY_PINS = "e", "d", "common", "c", "dot", "b", "a", "common 2", "f", "g"
+# An Arduino Nano's, round from the corner of D1. Those a program works, in the order the chip has them:
+NANO_PINS = ("d1", "d0", "reset", "ground", *(f"d{n}" for n in range(2, 14)), "3v3", "aref",
+             *(f"a{n}" for n in range(8)), "5v", "reset 2", "ground 2", "vin")
+NANO_WORKED = *(f"d{n}" for n in range(14)), *(f"a{n}" for n in range(6))
+PIN_MOST_A, PIN_MOST_V = 0.040, 5.5  # of one of its pins: more harms a real one
+_PIN_OHM, _PULL_OHM, _NANO_OHM, _NANO_LEAST_V = 25.0, 35_000.0, 265.0, 2.7
 AMP_PINS = "1 out", "1 minus", "1 plus", "ground", "2 plus", "2 minus", "2 out", "supply"
 _GATES = {"nand": lambda a, b: not (a and b), "nor": lambda a, b: not (a or b), "and": lambda a, b: a and b,
           "or": lambda a, b: a or b, "xor": lambda a, b: a != b}
@@ -172,6 +179,8 @@ def _new(device):
         return dict.fromkeys(outs, False)
     if device.kind == "flip flop":
         return {"1": False, "2": False, "clocks": (True, True)}
+    if device.kind == "arduino":
+        return {"pins": ("in",) * len(NANO_WORKED), "owed": (0.0,) * len(NANO_WORKED)}
     if device.kind in ("counter", "digits"):
         return {"count": 0, "show": True, "clock": True}
     return {"timer": False, "relay": False}.get(device.kind, 0.0)
@@ -249,10 +258,39 @@ def _lines(device, number, node, state, dt):
         return [meter, f"Rr{n} {x} {last} {1e7 if how == 'volts' else 0.1}"]
     if kind in _CHIPS:
         return _chip(device, n, node, kept, burnt)
+    if kind == "arduino":
+        return [f"Vm{n} {node('vin')} x{n} 0", *_arduino(n, node, kept)]
     return [meter, f"Rr{n} {x} {last} {device.value or WIRE_OHM}"]  # a resistor, a wire; a button:
 
 
 _CHIPS = {"timer", "gate", "flip flop", "counter", "digits", "amp"}
+
+
+def _arduino(n, node, kept):
+    """Its regulators, which only ever give, and its pins as the program has them now."""
+    ground, five = node("ground"), node("5v")
+
+    def regulator(name, source, out, volts, ohms, keeps_v):  # the diode, nearly a perfect one, keeps it from taking
+        s = f"{name}{n}"
+        return [f"Bg{s} g{s} {ground} V=min({volts + 0.06},max(0,v({source})-v({ground})-{keeps_v}))",
+                f"Vg{s} g{s} h{s} 0", f"Rg{s} h{s} k{s} {ohms}", f"Dg{s} k{s} {out} reg{s}",
+                f".model reg{s} D(IS=1e-12 N=0.1)", f"Fg{s} {source} {ground} Vg{s} 1"]
+
+    found = [*regulator("v", f"x{n}", five, 5.0, 0.1, 1.1), *regulator("w", five, node("3v3"), 3.3, 2.0, 0.1),
+             f"Rq{n} {five} {ground} {_NANO_OHM}", f"Rg{n} {ground} {node('ground 2')} {WIRE_OHM}",
+             f"Rr{n} {node('reset')} {node('reset 2')} {WIRE_OHM}", f"Rp{n} {node('reset')} {five} 10000"]
+    for pin, how in zip(NANO_WORKED, kept["pins"]):
+        if how != "in":
+            rail, ohms = ground if how == "low" else five, _PULL_OHM if how == "pull" else _PIN_OHM
+            found.append(f"Rd{n}{pin} {node(pin)} {rail} {ohms}")
+    return found
+
+
+def pin_amps(name, pin, kept, at):
+    """What comes out of a pin of an Arduino that drives something, less than nothing when it goes in."""
+    how = kept["pins"][NANO_WORKED.index(pin)]
+    rail = {"low": "ground", "high": "5v"}.get(how)
+    return 0.0 if rail is None else (at[name, rail] - at[name, pin]) / _PIN_OHM
 
 
 def _chip(device, n, node, kept, burnt):
@@ -314,8 +352,9 @@ def solve(devices, nodes, state, dt=None):
     for number, device in enumerate(devices):
         amps, name = found[wanted[number]], device.name
         first, last = {"npn": (2, 0), "pnp": (2, 0), "nmos": (1, 2), "relay": (0, 1)}.get(device.kind, (0, -1))
-        if device.kind in _CHIPS:
-            first, last = device.ends.index("supply"), device.ends.index("ground")
+        if device.kind in _CHIPS | {"arduino"}:
+            first = device.ends.index("5v" if device.kind == "arduino" else "supply")
+            last = device.ends.index("ground")
         volts = at[name, device.ends[first]] - at[name, device.ends[last]]
         readings[name] = Reading(volts, -amps if device.kind == "battery" else amps)
     return Solved(readings, at)
@@ -373,7 +412,8 @@ def _moved_on(device, kept, reading, at, dt, held):
 class Live:
     """A circuit as time goes on: `step` moves it, `settle` finds how it is at rest after a change."""
 
-    def __init__(self):
+    def __init__(self, boards=None):
+        self._boards = boards  # an arduino.Boards, which runs the programs, where there are any
         self.moving = False
         self.too_fast = set()  # chips that turn round faster than is followed
         self.average = {}  # name -> its amps over the last `step`: what the eye makes of a light that flickers
@@ -386,7 +426,8 @@ class Live:
             if device.kind not in _REMEMBERS:
                 continue
             was = state.memory[device.name]
-            now = _moved_on(device, was, solved[device.name], solved.at, dt, device.name in state.pressed)
+            now = (self._ran(device, was, solved.at, dt, device.name in state.burnt) if device.kind == "arduino" else
+                   _moved_on(device, was, solved[device.name], solved.at, dt, device.name in state.pressed))
             state.memory[device.name] = now
             if isinstance(was, (dict, bool)):
                 turned = now != was
@@ -400,6 +441,30 @@ class Live:
             else:
                 most = max(most, abs(now - was) / (1.0 if device.kind != "motor" else 100.0))
         return most
+
+    def _ran(self, device, kept, at, dt, burnt):
+        """An Arduino after its program has run for `dt` seconds. A pin that is switched faster than that is on in as
+        many steps as it was on of the time, which comes to the same for what follows slower."""
+        name = device.name
+        ground = at[name, "ground"]
+        supply = at[name, "5v"] - ground
+        if burnt or supply < _NANO_LEAST_V or at[name, "reset"] - ground < 0.2 * supply:
+            self._boards.off(name)
+            return _new(device)
+        ran = self._boards.run(name, dt, [at[name, pin] - ground for pin in (*NANO_WORKED, "a6", "a7")], supply)
+        if ran is None:
+            return _new(device)
+        pins, owed = [], []
+        for (how, share), before in zip(ran, kept["owed"]):
+            if how in ("low", "high"):
+                before += share
+                how = "high" if before >= 0.5 else "low"
+                before -= how == "high"
+            else:
+                before = 0.0
+            pins.append(how)
+            owed.append(before)
+        return {"pins": tuple(pins), "owed": tuple(owed)}
 
     def settle(self, devices, nodes, state):
         """How it is just after a change. Chips answer one another until none of them changes, or goes round."""
@@ -424,7 +489,7 @@ class Live:
             most = self._remember(devices, state, solved, seconds / steps)
         self.average = total
         if most < _SETTLED * min(seconds / steps / STEP_S, 1.0) and not any(
-                device.kind == "timer" for device in devices):
+                device.kind in ("timer", "arduino") for device in devices):
             self.moving = False
         return solved
 
@@ -450,6 +515,10 @@ class Heat:
                 goal, seconds = 2.0 * (reading.volts < -_CAP_REVERSE_V), _CAP_REVERSE_S
             elif device.kind == "meter":
                 goal, seconds = 2.0 * (abs(reading.amps) > FUSE_A), 0.05
+            elif device.kind == "arduino":
+                ground = readings.at[name, "ground"]
+                given = [readings.at[name, pin] - ground for pin in (*NANO_WORKED, "a6", "a7", "5v", "3v3")]
+                goal, seconds = 2.0 * (max(given) > 1.2 * PIN_MOST_V or min(given) < -1.0), 0.3
             else:
                 continue
             was = self.share.get(name, 0.0)

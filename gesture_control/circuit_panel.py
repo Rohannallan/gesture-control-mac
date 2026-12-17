@@ -17,8 +17,9 @@ _CARD, _EDGE, _FAINT = (244, 248, 249), (186, 190, 192), (216, 220, 222)  # BGR
 _INK, _SOFT, _DO, _RED = (34, 32, 30), (84, 80, 76), (150, 84, 20), (40, 40, 200)
 _NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "slow": "Slow motion",
           "projects": "Projects",
-          "rewind": "Rewind 5 s"}
+          "rewind": "Rewind 5 s", "code": "Program"}
 _ROWS, _COLUMNS = 5, 3
+_LINES, _LINE = 26, 17  # of a program, and how high each is
 
 
 class Panel:
@@ -34,9 +35,12 @@ class Panel:
         left, top, right, low = _box(_PLACE, w, h)
         taught = shop.lesson is not None
         shelf = tuple(shop.shelf or ())
-        what = h, w, tuple(sorted(pointed)), taught, shelf, (_lesson if taught else _instruments)(shop)
+        code = None if shop.program is None or shelf or taught else _code(shop)
+        what = h, w, tuple(sorted(pointed)), taught, shelf, code, (_lesson if taught else _instruments)(shop)
         if shelf:
             low = _box(BUTTONS[f"shelf {len(shelf)}"], w, h)[3] + round(18 * h / 980)
+        elif code:
+            low = top + round((98 + _LINE * max(len(code[1]), 8)) * h / 980)
         elif not taught:  # no taller than what is on it
             low = top + round((104 + 28 * min(max(len(what[-1][1]), 1), _ROWS)) * h / 980)
         if what != self._made:
@@ -45,6 +49,8 @@ class Panel:
             self._card[:] = _CARD
             if shelf:
                 self._words("Your projects. Pinch one to open it", 24, 34, 15, _DO, 500)
+            elif code:
+                self._draw_code(*code)
             else:
                 (self._draw_lesson if taught else self._draw_instruments)(*what[-1])
             for name in shop.buttons():
@@ -54,7 +60,8 @@ class Panel:
                     continue
                 answer = name.startswith("answer")
                 words = f"{name[-1]}   {shop.lesson.step.asks[int(name[-1]) - 1]}" if answer else (
-                    "Instruments" if name == "projects" and shelf else "Normal speed" if name == "slow"
+                    "Instruments" if name == "projects" and shelf or name == "code" and code else "Normal speed"
+                    if name == "slow"
                     and shop.pace != 1.0 else _NAMES[name])
                 self._button(words, (x - left, y - top, x2 - left, y2 - top), name in pointed,
                              strong=answer or name == "next")
@@ -91,6 +98,17 @@ class Panel:
                 cv2.line(self._card, self._at(x, y + 7), self._at(x + 270, y + 7), _FAINT, 1)
                 cv2.line(self._card, self._at(x, y + 7), self._at(x + 270 * min(share, 1), y + 7),
                          _RED if share > 1 else _DO, max(round(2 * self._unit), 1))
+
+    def _draw_code(self, board, lines, serial):
+        """A program, and beside it what it has written."""
+        self._words(f"The program on the {board}", 24, 34, 15, _DO, 500)
+        self._words("Serial monitor", 640, 92, 14, _DO, 500)
+        for i, line in enumerate(lines):
+            note = line.lstrip().startswith("//")
+            self._words(line.lstrip(), 24 + 9 * (len(line) - len(line.lstrip())), 84 + _LINE * i, 13.5,
+                        _SOFT if note else _INK)
+        for i, line in enumerate(serial):
+            self._words(line, 640, 114 + _LINE * i, 13.5, _INK)
 
     def _at(self, x, y):
         return round(x * self._unit), round(y * self._unit)
@@ -145,6 +163,15 @@ def _box(place, w, h):
 def _lesson(shop):
     lesson, step = shop.lesson, shop.lesson.step
     return lesson.at, step.title, lesson.words(step.do), lesson.words(step.why), lesson.trouble()
+
+
+def _code(shop):
+    """(the Arduino, the lines of its program that there is room for, the last ones that it wrote)."""
+    source = shop.programs()[shop.program].rstrip().split("\n")
+    lines = source if len(source) <= _LINES else [*source[:_LINES - 1], f"// and {len(source) - _LINES + 1} more lines"]
+    room = max(len(lines), 8) - 3
+    wrote = [line for line in shop.boards.serial.get(shop.program, ()) if line][-room:]
+    return shop.program, tuple(line[:88] for line in lines), tuple(line[:34] for line in wrote)
 
 
 def _instruments(shop):

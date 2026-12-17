@@ -132,6 +132,43 @@ together into one piece of equipment, and combine projects "just like how Iron M
 - **Not there:** motors stay outside a module, as their body does, and get pins; 16 pins at most; only a module's first button or switch
   is worked by hand, the rest by name; no way yet to delete from the bench (the folders can be).
 
+## The programmable board (17 December 2026)
+
+Number 1 of the list below, the first half of it: an Arduino Nano.
+
+- **The program is real.** `arduino-cli` makes it with the compiler that a real Arduino uses (0.3 s each, some seconds the first time),
+  and `avr8js` runs the machine code on a simulated ATmega328P, five times faster than real time here. Both are on this Mac.
+- **The circuit is real to it.** Each step of 2 ms, the volts at its pins go in, and how the pins are goes back to ngspice. Its pins
+  have 25 ohms, its pull-ups 35k, its regulator needs about 6 volts. Below 2.7 volts it stops, and starts again from the beginning.
+- **Measured:** a dial at 75 percent dims an LED to 25 percent of its current, within 3; a light sensor and a 10k resistor read 512
+  of 1023, as they should; about 4 ms of a picture.
+- **PWM** is followed as whole steps that are on as often as the pin is. Right for lamps, motors and averages; not for a servo's pulse
+  or the ripple after a filter. An edge can come 2 ms late to the circuit. Inside the chip times are exact.
+- **What breaks:** 9 V on a pin destroys it. More than 40 mA is said and not burnt: how long a real one lasts is not known.
+- **Programs** are kept with the project, in a module, and exported as `.ino`. A program is refused when it names a file of the Mac:
+  the compiler would read it.
+- **Ruby writes programs** too. Her code goes only on the simulated chip. For that, the program that is on the board and the last lines
+  it wrote go to OpenAI with the rest of the circuit.
+- **Not there:** servo and other libraries, I2C and SPI parts, the Pico, USB power, two boards that talk by serial.
+
+**Licences** of what was looked at (17 December 2026):
+
+| For | Use | Not inside ours |
+|---|---|---|
+| Chips that run code | `avr8js` (MIT, in `third_party/`), `rp2040js` (MIT) for the Pico | simavr (GPL), Velxio (AGPL) |
+| Making programs | `arduino-cli`, as a program of its own (GPL) | |
+| Chips from gates, up to a processor | `amaranth` (BSD), `yosys` (ISC), `digitaljs` (BSD) | hneemann/Digital, Icarus Verilog (GPL) |
+| The robot's body | MuJoCo (Apache), SO-ARM100 arm (Apache) | |
+| Boards to have made | `atopile`, `tscircuit`, `skidl` (MIT), KiCad beside us | |
+| A chip of his own, made for real | Tiny Tapeout's tools (Apache) | |
+
+**The way on**, each a thing that can be built and tried:
+
+1. *Moves and sees*: servo, distance sensor, motor driver, AA and USB power.
+2. *A robot*: two wheels in MuJoCo, run by the same program, that avoids a wall.
+3. *Into the chip*: an adder from his own gates, a memory, then a small processor, opened up from a module down to one transistor.
+4. *For real*: a schematic, a circuit board, and the first one built from the export.
+
 ## Against real electronics and robotics: what is missing
 
 In the order in which it holds him back. The first four are what stands between this bench and a robot.

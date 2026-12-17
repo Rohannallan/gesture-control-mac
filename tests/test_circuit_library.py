@@ -168,7 +168,7 @@ class Library(unittest.TestCase):
             ("export it", ("export", None)),
             ("save the world please", None),
         ):
-            self.assertEqual(understood(said), means, said)
+            self.assertEqual(understood(said, {}), means, said)
 
 
 @needs_spice

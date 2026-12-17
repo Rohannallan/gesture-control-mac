@@ -8,6 +8,7 @@ model asks in plain sentences; workshop_words.py reads them as if he had said th
 import json
 import re
 
+_PROGRAM = re.compile(r"```[a-z+]*[ \t]*\n(.*?)(```|\Z)", re.DOTALL)
 _DO = re.compile(r"^DO:\s*BENCH\b[:\s]*(.*)$", re.MULTILINE)
 
 _MACHINES = """
@@ -96,14 +97,29 @@ and each is a PART, its pins ends of it: "blinker signal". The simulator works o
 modules, one job each, tried alone before they are joined. Bring out the legs that others will need first; battery plus
 and minus become pins by themselves. Changing a module changes it in every project that has it.
 
+An "arduino nano" runs real programs, made by the real compiler. "arduinos" in Bench has the program on each, what is
+wrong with it, what it writes to its serial monitor and its pins now. Sentences for it: load NAME on the arduino nano
+(blink, button, fade, dial, night light) / show the program / restart the arduino nano / edit the program (opens it in
+his editor). Its ends are d0 to d13, a0 to a7, 5v, 3v3, vin, ground. The battery goes to vin and ground, never to 5v or
+a pin. To write a program yourself: program the arduino nano, and the whole of it, at most 60 lines, after what you say,
+between ``` lines. It must be plain Arduino C++ without extra libraries. Explain its idea in a sentence or two, never
+read code aloud, and change what is there rather than start anew when he asks for a change. He sees it on the screen.
+Look at "wrong_with_it" and the pins before you say it works. Example:
+DO: BENCH program the arduino nano
+Now it flashes twice as fast. The two delays set the pace: try making them unequal.
+```
+void setup() { pinMode(13, OUTPUT); }
+void loop() { digitalWrite(13, HIGH); delay(250); digitalWrite(13, LOW); delay(250); }
+```
+
 When he wants something built or designed, ask what it must do if that is not clear, name the parts and why, and build
 it with him in steps that each can be tried. Join battery plus to the plus rail and battery minus to the minus rail
 first, and feed every chip its supply and ground. Work out values before you place them, take ones that are sold (10,
 12, 15, 18, 22, 27, 33, 39, 47, 56, 68, 82 and their tens), and say the sum in one line. A circuit of yours is a
 proposal until the simulator has run it: look at "simulator_says_now", "to_know" and "blinks", which counts how often
-an LED comes on, before you say it works. There are no programmable boards, servos, batteries of other voltages or
-wheels on this bench yet: say so when it needs one. Its simulator follows changes slower than about a hundredth of a
-second; for faster ones use slow motion.
+an LED comes on, before you say it works. There are no servos, distance or motion sensors, motor
+driver chips, batteries of other voltages or wheels on this bench yet: say so when it needs one. Its simulator follows
+changes slower than about a hundredth of a second; for faster ones use slow motion.
 """
 
 
@@ -116,6 +132,22 @@ def instruction(status):
     kind = _ELECTRONICS if told.get("bench") == "electronics" else _MACHINES
     return kind + _HOW + "\nBench: " + without_names(
         json.dumps(told, ensure_ascii=False), status.get("own_models", ()))
+
+
+def program_in(text):
+    """(the reply without the program that she wrote in it, that program or None: there is none, or it is cut off)."""
+    found = _PROGRAM.search(text)
+    if found is None:
+        return text, None
+    return text[:found.start()] + text[found.end():], found[1] if found[2] else None
+
+
+def with_program(asked, program):
+    """The steps asked for, with the program that she wrote in the one that puts it on an Arduino."""
+    if program is None or not asked:
+        return asked
+    return tuple((command, [what[0], None, program]) if command == "program" and what[1] is None else (command, what)
+                 for command, what in asked)
 
 
 def asked_for(text):

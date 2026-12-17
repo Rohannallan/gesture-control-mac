@@ -157,6 +157,9 @@ These come from the V2 handoff (`docs/v2/`) and add to everything above.
   line is spoken only once it is done. The names of his own models, their parts and the files stay on the Mac and out
   of git. On the electronics bench (owner, 17 December 2026) what is told is the circuit and what the simulator says of it.
   ngspice, run on the Mac (`gesture_control/circuit.py`), decides every volt, amp and what burns; her model only explains it.
+  Her model may also write a program for the Arduino on the bench (he asked on 17 December 2026 for programmable chips with her
+  help). It runs only on the simulated chip (`gesture_control/arduino.py`), never on the Mac, and one that names a file of the Mac
+  is refused before it is compiled. The program on that board and the last lines it wrote are told with the circuit.
   A symptom or a call for help never waits for any of it. Opening it closes gesture control, never a medical watch.
 
 - Weather (owner, 9 December 2026: "get the weather data from internet"): Ruby fetches the day's

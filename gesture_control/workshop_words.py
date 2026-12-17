@@ -309,7 +309,8 @@ def understood(text, parts, models=(), loosely=False):
     if circuit_words.BENCH in models and circuit_words.opens(text):
         return "open", circuit_words.BENCH
     if BOARD in parts:
-        if (found := circuit_words.understood(text)) is not None and not _TALK[named].search(" ".join(words)):
+        found = circuit_words.understood(text, circuit_words.stored(parts))
+        if found is not None and not _TALK[named].search(" ".join(words)):
             return found
         parts = ()  # the rest is for the view: its parts are not taken off or run
     found, words = _plainly(text, parts, models), words[named:]

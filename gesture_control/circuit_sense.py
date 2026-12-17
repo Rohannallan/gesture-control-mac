@@ -13,10 +13,14 @@ from gesture_control.circuit import (
     LED_REVERSE_V,
     LED_SEEN_A,
     MOVES,
+    NANO_WORKED,
+    PIN_MOST_A,
+    PIN_MOST_V,
     RESISTOR_MOST_W,
     SHORT_A,
     Reading,
     State,
+    pin_amps,
     solve,
 )
 from gesture_control.circuit_library import kind_of
@@ -84,6 +88,8 @@ def findings(shop, readings=None, on=None):
             found[f"lit {name}"] = f"The {name} sounds"
         elif kind == "motor" and turns(shop, name) > 100:
             found[f"lit {name}"] = f"The {name} turns"
+        elif kind == "arduino" and on:
+            found.update(_of_arduino(shop, name, readings, nodes, beside))
         elif kind in CHIPS and on and reading.volts < 3:
             found[f"dead {name}"] = (f"The {name} has no supply. Its supply pin, number "
                                      f"{device.ends.index('supply') + 1}, goes to plus, and its ground to minus")
@@ -105,6 +111,28 @@ def findings(shop, readings=None, on=None):
             found[f"hot {name}"] = f"The {name} is getting hot: {reading.watts:.1f} watts, and it is made for {most}"
     for name in shop.live.too_fast:
         found[f"fast {name}"] = f"The {name} switches faster than I can follow here. Say slow motion"
+    return found
+
+
+def _of_arduino(shop, name, readings, nodes, beside):
+    """What is wrong at the pins of an Arduino."""
+    ground, found = readings.at[name, "ground"], {}
+    if shop.boards.trouble is not None:
+        found[f"dead {name}"] = shop.boards.trouble
+    elif readings[name].volts < 4.5:
+        found[f"dead {name}"] = (f"The {name} has too little supply: {max(readings[name].volts,
+                                                                          0.0):.1f} volts where it "
+                                 "wants 5. Join the battery's plus to its vin, and the minus to its ground")
+    for pin in NANO_WORKED:
+        amps = pin_amps(name, pin, shop.state.memory[name], readings.at)
+        volts = readings.at[name, pin] - ground
+        if abs(amps) > PIN_MOST_A:
+            found[f"much {name} {pin}"] = (
+                f"Pin {pin} of the {name} has {amps_in_words(abs(amps))} to carry, and {PIN_MOST_A * 1000:.0f} is the "
+                "most for a real one. Put a resistor in its way, or let it work a transistor")
+        if volts > PIN_MOST_V and beside.get(nodes.get((name, pin)), 0) > 1:
+            found[f"over {name} {pin}"] = (f"Pin {pin} of the {name} gets {volts:.1f} volts, and more than 5 destroys "
+                                           "it. Share the volts out with two resistors")
     return found
 
 
@@ -245,6 +273,10 @@ def told(shop):
             name: f"{abs(r.volts):.2f} V, {amps_in_words(abs(r.amps))}" for name, r in shop.readings.items()
             if name in shop.devices or name in shop.inner and shop.inner[name].kind in ("led", "motor", "buzzer")
         } if state.on else "the power is off",
+        "arduinos": {name: {"program": source, "wrong_with_it": shop.boards.wrong.get(name),
+                            "serial_monitor": list(shop.boards.serial.get(name, ()))[-8:],
+                            "pins_now": {pin: how for pin, how in zip(NANO_WORKED, shop.state.memory.get(name, {}).get(
+                                "pins", ())) if how != "in"}} for name, source in shop.programs().items()},
         "to_know": list(findings(shop).values()),
         "next_step": advice(shop) if shop.lesson is None else "as the lesson has it",
         "simulator_says_if": what_if(shop) or "not worked out: this one changes with time, so try it",

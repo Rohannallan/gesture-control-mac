@@ -7,7 +7,7 @@ model, in workshop_words.py, and what neither knows goes to Ruby's conversation 
 
 import re
 
-from gesture_control.circuit_library import DRAWERS, KINDS, MODULES, WIRES, kind_of, resistor
+from gesture_control.circuit_library import DRAWERS, KINDS, WIRES, kind_of, resistor
 from gesture_control.circuit_parts import BOARD
 
 _NUMBER = r"\d+(?:\.\d+)?"
@@ -17,6 +17,12 @@ _SAME = (  # what is heard -> what it is called here
     (r"(\d),(?=\d{3}\b)", r"\1"),
     (r"\b(?:four seventy|four hundred (?:and )?seventy|470)(?: ohms?)?\b", "470 ohm"),
     (r"\b(?:a hundred|one hundred|100) ohms?\b|\b(?:a hundred|one hundred|100)(?= (?:one|resistor)\b|$)", "100 ohm"),
+    (r"\b(?:arduino(?: (?:nano|uno|board|chip))?|nano|micro ?controller|programmable (?:board|chip|computer))\b",
+     "arduino nano"),
+    (r"\banalog(?: pin| input)? (\d)\b|\ba (?:zero|oh)\b", lambda found: f"a{found[1] or 0}"),
+    (r"\bdigital(?: pin)? (\d+)\b", r"d\1"),
+    (r"\bpin ([ad]\d+|\dv\d?|vin)\b|\b([ad]\d+|\dv\d?|vin) pin\b", lambda found: found[1] or found[2]),
+    (r"\b(?:5|five) ?v(?:olts?)?(?: pin)?\b", "5v"),
     (r"\b(?:ten k|ten kilo|ten thousand)\b", "10k"),
     (rf"\b({_NUMBER}) ?(?:k|kilo)(?: ?ohms?)?\b", r"\1k"),
     (r"\b(\d+)k(\d)\b", r"\1.\2k"),
@@ -64,7 +70,7 @@ _KIND = (rf"(?:(?:red|green|yellow|blue|white) )?led|(?:{_NUMBER}(?: ohm|k|m) )?
 # The ends that a sentence can name without doubt. Any pin has its number too.
 _ENDS = {end for kind in KINDS.values() for end in kind.device.ends
          if len(end) > 2 and end not in ("out", "dot", "common", "supply", "ground")}
-_END = "|".join(["left leg", "right leg", r"pin \d+", "ground", "supply", "common",
+_END = "|".join(["left leg", "right leg", r"pin \d+", r"[ad]\d+", "5v", "ground", "supply", "common",
                  *sorted(map(re.escape, _ENDS), key=len, reverse=True)])
 _COPY = r"(?: \d+\b(?! (?:ohm|uf|nf)\b))?"  # "red led 2", and not "timer chip, 47 ohm resistor"
 _ONE = rf"(?:{_KIND}){_COPY}(?: (?:in|inside) module\d+{_COPY})?"
@@ -81,9 +87,25 @@ _SHARES = {"all way": "100", "full": "100", "maximum": "100", "max": "100", "all
 _DRAWER_WORDS = (r"basics|leds?|wires?", r"resistors?", r"capacitors?|sensors?|diodes?|store|stores|sense",
                  r"switch(?:es|ing)?|power|transistors?|timers?|switch and power", r"logic|gates?|chips?|displays?")
 _SECONDS = r"(\d+|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty)"
+_NANO = r"(arduino nano(?: \d+)?)"
+_PROGRAM = r"(?:program|code|sketch)"
+_SERIAL = r"(?:serial(?: monitor| port| output)?)"
 _WAYS = [
     (re.compile(way), command)
     for way, command in (
+        (rf"(?:load|upload|flash|install|send|put|run) (?:.+ )?{_PROGRAM}(?: .+)? (?:on|onto|into|to|in) {_NANO}"
+         rf"|(?:load|upload|flash|install) .+ (?:on|onto|into|to|in) {_NANO}|program {_NANO}(?: (?:with|to|as) .+)?",
+         "program"),
+        (rf"(?:edit|change|write|open)(?: own| new)? {_PROGRAM}(?: (?:of|on|for|in) {_NANO})?|(?:edit|change) {_NANO}"
+         rf" {_PROGRAM}", "edit program"),
+        (rf"(?:(?:what|which|list|show)(?: other)? )?(?:{_PROGRAM}s|examples)(?: (?:are there|do i have|are in here))?",
+         "programs"),
+        (rf"(?:(?:show|see|look at|read) )?(?:{_PROGRAM}|{_SERIAL}|{_PROGRAM} and {_SERIAL})"
+         rf"(?: (?:of|on|for|from|in) {_NANO})?|(?:show|see) {_NANO} (?:{_PROGRAM}|{_SERIAL})", "code"),
+        (rf"(?:reset|restart|reboot|start) (?:program (?:on|of) )?{_NANO}(?: (?:again|over))?"
+         rf"|(?:reset|restart) {_PROGRAM}",
+         "restart"),
+        (rf"(?:close|hide|put away) (?:{_PROGRAM}|{_SERIAL})", "no code"),
         (r"(?:slow motion|slow (?:time|it|everything)(?: down)?|slow down(?: time)?|slower)", "slow"),
         (r"(?:pause|freeze|stop)(?: time)|pause|freeze(?: it)?", "pause"),
         (r"(?:normal|full|real) (?:speed|time)|resume|play|unfreeze|unpause|speed(?: it)?|real time", "normal speed"),
@@ -236,16 +258,26 @@ def opens(text):
     return _OPEN.fullmatch(_plain(text)) is not None
 
 
-def _known(text):
+def named(modules):
+    """{module: its pins} as names to pass on with those of the parts, for Ruby, who reads sentences elsewhere."""
+    return tuple(f"{name}: {', '.join(pins)}" for name, pins in modules.items())
+
+
+def stored(names):
+    """The {module: its pins} that are among some names."""
+    return {name: tuple(pins.split(", ")) for name, _, pins in (one.partition(": ") for one in names) if pins}
+
+
+def _known(text, modules):
     """(the sentence with "module0" and "pin 2" for a module of his and its pin, {that: what it is called})."""
     said, names = text.lower(), {}
-    for name in sorted(MODULES, key=len, reverse=True):
+    for name in sorted(modules, key=len, reverse=True):
         stand_in = f"module{len(names)}"
         said, count = re.subn(rf"\b{r'[ -]'.join(name.split())}(?:s\b|\b)", stand_in, said)
         if not count:
             continue
         names[stand_in] = name
-        pins = MODULES[name].device.ends
+        pins = modules[name]
         for i in sorted(range(len(pins)), key=lambda i: -len(pins[i])):
             pin, what = re.escape(pins[i]), r"(?:pin|leg|lead|side|end|output|input)"
             said = re.sub(rf"\b{pin}(?: {what})? (?:of|on|from) (?:the |my )?({stand_in}(?: \d+)?)\b",
@@ -254,13 +286,14 @@ def _known(text):
     return said, names
 
 
-def understood(text):
-    """(command, what or None) for a sentence that asks for one thing on the bench, or None: see _understood."""
-    said, names = _known(text)
+def understood(text, modules):
+    """(command, what or None) for a sentence that asks for one thing on the bench, or None: see _understood.
+    `modules`: {the name of each that he has in storage: its pins}."""
+    said, names = _known(text, modules)
 
     def by_name(found):
         name, pin = names.get(found[1], found[1]), int(found[3] or 0)
-        pins = MODULES[name].device.ends if name in MODULES else ()
+        pins = modules.get(name, ())
         return name + found[2] + ("" if not pin else f" {pins[pin - 1]}" if pin <= len(pins) else f" pin {pin}")
 
     def back(what):
@@ -316,6 +349,8 @@ _IN_HIS_WORDS = {
     "move project": r"(?:to|into|in)(?: space)? (.+?)(?: space)?",
     "add project": r"project(?: called)? (.+?)(?: (?:to|into|in|with) (?:it|this|this one|this project|here))?",
     "take from": r"(?:from|out of)(?: project)?(?: called)? (.+?)(?: project)?(?: as (.+))?",
+    "program": r"(?:program .+ (?:with|to|as)|load|upload|flash|install|send|put|run)(?: (?:program|sketch))? (.+?)"
+               r"(?: (?:program|sketch|code))?(?: (?:on|onto|into|to|in) (?:arduino|nano|micro ?controller)\b.*)?",
     "label": r"connector(?: \d+)?(?: as)? (.+)",
     "bring out": r"(?:as|called|named) (.+)",
 }
@@ -326,6 +361,8 @@ def _in_his_words(command, text, groups):
     said = re.sub(r"\b(?:ruby|the|a|an|my|please|now)\b", " ", re.sub(r"[^a-z0-9]+", " ", text.lower()))
     found = re.search(rf"\b{_IN_HIS_WORDS[command]}$", " ".join(said.split()))
     called = [None, None] if found is None else [*found.groups(), None][:2]
+    if command == "program":
+        return command, [groups[0], None if found is None else found[1]]
     things = [_name(one[0]) for one in re.finditer(_THING, groups[0])] if groups else []
     if command in ("label", "bring out"):
         return command, [things[0], called[0]]

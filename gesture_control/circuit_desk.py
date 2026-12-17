@@ -4,7 +4,11 @@ What was built in one project gets into another as a module (circuit_module.py),
 make the blinker better, and it is better in every project that has one. The files are circuit_project.py's.
 """
 
+import subprocess
+from pathlib import Path
+
 from gesture_control import circuit_project
+from gesture_control.arduino import sketches
 from gesture_control.circuit_library import MODULES, base_of, kind_of
 from gesture_control.circuit_module import cut, modules_in
 from gesture_control.circuit_parts import BOARD
@@ -12,7 +16,7 @@ from gesture_control.workshop_words import steps, understood
 
 LAST = circuit_project.LAST
 ASKED = ("save", "open project", "projects", "shelf", "export", "new project", "move project", "add project",
-         "take from", "store", "edit module", "used in")
+         "take from", "store", "edit module", "used in", "program", "programs", "edit program")
 SHELF = 8  # projects shown at once
 _NO_NAME = "Say its name too, such as: {}"
 
@@ -22,6 +26,7 @@ class Desk:
 
     def __init__(self, folder):
         self.folder = folder
+        self._edited = {}  # Arduino -> (the file its program is in while he works on it, when that was last changed)
         self.unread = []  # what is in storage and cannot be read
 
     def begin(self, shop):
@@ -37,6 +42,8 @@ class Desk:
             return "Let go of it first"
         if command != "shelf":
             shop.shelf = None
+        if "program" not in command:
+            shop.program = None
         try:
             return getattr(self, command.replace(" ", "_"))(shop, what)
         except ValueError as error:  # in words for him
@@ -101,6 +108,7 @@ class Desk:
     def _lay_out(self, shop, layout, project):
         """Puts a build on the bench, and keeps the one that is there if it is a project."""
         self._keep(shop)
+        self._edited.clear()
         shop.lesson = shop.editing = None
         shop.lay_out(layout)
         shop.project = project
@@ -162,6 +170,52 @@ class Desk:
         self._keep(shop)
         shop.project = circuit_project.move(self.folder, shop.project, space)
         return f"It is in {space} now, with {_listed(one for one in self._mine() if one.startswith(f'{space}/'))}"
+
+    # Programs
+
+    def _programs(self, shop):
+        """{name: source} of those that come with the bench, and of the files in his project."""
+        mine = {} if shop.project is None else {
+            circuit_project.folder_name(path.stem): path.read_text(encoding="utf-8")
+            for path in (Path(self.folder) / shop.project).glob("*.ino")}
+        return {**sketches(), **mine}
+
+    def programs(self, shop, what):
+        return f"There are: {', '.join(self._programs(shop))}. Say: load fade on the Arduino"
+
+    def program(self, shop, what):
+        """Puts a program on an Arduino: one by its name, or one that Ruby wrote, the third of `what`."""
+        board, called, source = (*what, None)[:3]
+        board = shop.asking.arduino(board)
+        if source is None:
+            there, name = self._programs(shop), circuit_project.folder_name(called or "")
+            if name is None:
+                return f"Say which program. There are: {', '.join(there)}"
+            if name not in there:
+                return f"There is no program {name}. There are: {', '.join(there)}"
+            source = there[name]
+        self._edited.pop(board, None)
+        shop.remember()
+        shop.state.turned[board] = source
+        return f"Making the program {called} for the {board}" if called else f"Making the program for the {board}"
+
+    def edit_program(self, shop, what):
+        board = shop.asking.arduino(what)
+        path = circuit_project.save(self.folder, shop.project or LAST, shop.layout()) / f"{board}.ino"
+        path.write_text(shop.programs()[board], encoding="utf-8")
+        self._edited[board] = path, path.stat().st_mtime
+        subprocess.run(["/usr/bin/open", "-t", str(path)], check=False)
+        return f"It is open in your editor. Each time you save it, it goes on the {board}"
+
+    def look(self, shop):
+        """Puts a program that he has saved in his editor on its Arduino."""
+        for board, (path, when) in list(self._edited.items()):
+            if board not in shop.devices or not path.exists():
+                del self._edited[board]
+            elif (now := path.stat().st_mtime) != when:
+                self._edited[board] = path, now
+                shop.remember()
+                shop.state.turned[board] = path.read_text(encoding="utf-8")
 
     # Storage
 

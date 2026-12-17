@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from gesture_control.arduino import Boards, sketches
 from gesture_control.assembly import Pose
 from gesture_control.circuit import (
     BUZZER_V, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, Reading, State,
@@ -50,6 +51,7 @@ _EYE_S = 0.03  # an eye does not see a light go off sooner than about this
 _COVERED, _COVERS_S = 0.05, 0.15  # how light it is under a hand, and how soon
 _HAND_C, _ROOM_C, _HOT_C, _WARMS_S = 34.0, 25.0, 60.0, 4.0  # degrees, and how soon a sensor follows
 _KEPT, _KEPT_EVERY_S = 160, 0.25  # what there is to go back to in time
+_SOLD_WITH = sketches()["blink"]  # the program of a new Arduino
 METER_MODES = "volts", "amps", "ohms"
 # Where what can be pinched on the screen is: left, low, right, high, in halves of the screen's height from its middle.
 BUTTONS = {
@@ -58,6 +60,7 @@ BUTTONS = {
     "lesson": (0.62, 0.84, 0.94, 0.92),
     "slow": (0.14, 0.84, 0.36, 0.92),
     "rewind": (0.38, 0.84, 0.60, 0.92),
+    "code": (0.62, 0.765, 0.94, 0.83),
     "projects": (-0.12, 0.84, 0.12, 0.92),
     **{f"shelf {i + 1}": (-0.94 + 0.95 * (i % 2), 0.66 - 0.13 * (i // 2), -0.02 + 0.95 * (i % 2),
                           0.77 - 0.13 * (i // 2))
@@ -111,7 +114,8 @@ class CircuitShop(Workshop):
     def __init__(self):
         super().__init__([part for part in board_parts() if part.name == BOARD])
         self.solid, self.pose = True, FACING
-        self.state, self.live = State(), Live()
+        self.boards = Boards()  # what the Arduinos run
+        self.state, self.live = State(), Live(self.boards)
         self.devices = {}  # name -> what is on the bench, on the board or beside it
         self.bodies = {}  # what stays on the mat and has wires of its own -> where its middle is
         self.spots = {}  # what can be taken -> where it is: x, y, quarter turns
@@ -130,6 +134,7 @@ class CircuitShop(Workshop):
         self.inner = {}  # what is inside the modules on the bench, "red led in blinker" -> the device
         self.editing = None  # the module that is open on the board, to be changed and stored again
         self.shelf = None  # his projects, (what it is called, a line about it), while they are shown to choose from
+        self.program = None  # the Arduino whose program and serial monitor are shown
         self.wanted = deque()  # (command, what) that is asked for here and is the Bench's to do
         self.pace = 1.0  # how fast time goes on the bench
         self.project = None  # what he calls what is built here
@@ -192,6 +197,8 @@ class CircuitShop(Workshop):
         self._shown = {key: self._shown.get(key, self._rest(key)) for key in self.spots}
         self._in_hand = {track: held for track, held in self._in_hand.items() if held.key in self.spots}
         self._presses = {track: press for track, press in self._presses.items() if press[0] in here}
+        if self.program not in here:
+            self.program = None
 
     def _rest(self, key):
         x, y, quarter = self.spots[key]
@@ -324,9 +331,21 @@ class CircuitShop(Workshop):
         """The hole at a place on the board, or None."""
         return _AT_PLACE.get(_by_place(x, y))
 
+    def covers(self, key, holes):
+        """The holes that nothing else can be in when a thing is in these: its own, and what is under its body."""
+        if len(holes) < 5 or self.devices[key[0]].kind == "module":  # that one's board stands out beside its pins
+            return set(holes.values())
+        at = np.array([HOLES[hole] for hole in holes.values()])
+        low, high = at.min(0) - 0.1, at.max(0) + 0.1
+        return {_HOLES[i] for i in np.flatnonzero(((_PLACES > low) & (_PLACES < high)).all(1))}
+
     def taken_by_others(self, key):
         mine = self.leads(key)
         taken = {hole for lead, hole in self.holes.items() if lead not in mine}
+        for name, device in self.devices.items():
+            if name != key[0] and len(device.ends) > 4 and self.placed(name):
+                taken |= self.covers((name, None), {(name, end): self.holes[name, end] for end in device.ends
+                                                    if (name, end) in self.holes})
         for held in self._in_hand.values():
             if held.key != key and held.aims and held.aims[-1][2]:
                 taken |= set(held.aims[-1][2].values())
@@ -342,7 +361,7 @@ class CircuitShop(Workshop):
             if away[at] > reach:
                 return None
             found = self.holes_for(key, _HOLES[at], quarter)
-            if found is not None and not taken & set(found.values()):
+            if found is not None and not taken & self.covers(key, found):
                 return found
         return None
 
@@ -374,7 +393,9 @@ class CircuitShop(Workshop):
     def buttons(self):
         """The names in BUTTONS of those that are there now."""
         if self.lesson is None:
-            return "projects", "slow", "rewind", "lesson", *(f"shelf {i + 1}" for i in range(len(self.shelf or ())))
+            nano = ("code",) if any(device.kind == "arduino" for device in self.devices.values()) else ()
+            return "projects", "slow", "rewind", "lesson", *nano, *(f"shelf {i + 1}" for i in range(len(self.shelf
+                                                                                                        or ())))
         step = self.lesson.step
         first = [f"answer {i + 1}" for i in range(len(step.asks))] or (["next"] if step.done is None else [])
         return (*first, "expert")
@@ -489,6 +510,8 @@ class CircuitShop(Workshop):
 
     def _pressed(self, now, button):
         command, _, which = button.partition(" ")
+        if command == "code" and self.program is not None:
+            command = "no code"
         if command == "projects":
             self.wanted.append(("shelf", None))
             return
@@ -705,6 +728,7 @@ class CircuitShop(Workshop):
             self.work_out()
         self.pose = self.view.advance(dt, self.pose)
         self._sense(dt)
+        self._news.extend((words, True) for words in self.boards.want(self.programs()))
         on_bench = dt * self.pace
         if on_bench:
             self._clock += on_bench
@@ -767,11 +791,17 @@ class CircuitShop(Workshop):
             "led": f"{went}it is made for {LED_RATED_A * 1000:.0f} milliamps",
             "resistor": f"{went}it can take a quarter of a watt and got {reading.watts:.1f}",
             "electrolytic": f"The {name} popped. It was in the wrong way round: its plus has to be the higher side",
+            "arduino": f"The {name} is gone. One of its pins got more than 5 volts, or less than nothing",
             "meter": f"The fuse of the {name} went. Measuring amps, it is like a plain wire, so it belongs in the "
             f"way of "
                      "the current and never across the battery",
         }.get(kind, f"{went}it could not lose {reading.watts:.1f} watts of heat"), aloud))
         self.work_out()
+
+    def programs(self):
+        """{Arduino: the source of its program}. One has the program it is sold with until it gets another."""
+        return {name: self.state.turned.get(name, _SOLD_WITH) for name, device in self.things()
+                if device.kind == "arduino"}
 
     def _measure(self):
         for name, device in self.devices.items():
@@ -883,7 +913,7 @@ class CircuitShop(Workshop):
         """Begins the lesson, with what it needs on the mat."""
         self._in_hand.clear()
         self.lesson, self.pace, self.project = Lesson(self), 1.0, None
-        self.editing = self.shelf = None
+        self.editing = self.shelf = self.program = None
         self.clear(now)
         self._layouts.clear()  # nothing goes back to before it: what it needs was not on the mat then
         self._kept.clear()
@@ -1042,6 +1072,8 @@ class CircuitShop(Workshop):
                  for part in shape(name)}
         found.update({lamp_name(name): 2.0 * self.light(name) for name, device in self.inner.items()
                       if device.kind == "led"})
+        found.update({f"{name}/light": 1.6 for name, device in self.devices.items() if device.kind == "arduino"
+                      and self.state.memory.get(name, {}).get("pins", ())[13:14] == ("high",)})
         found.update(dict.fromkeys(self.colours(), 0.6))
         found.update({bar: 1.5 * share for bar, share in self.bars().items()})
         samples = set()

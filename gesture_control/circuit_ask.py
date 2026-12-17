@@ -6,8 +6,9 @@ A part that is named and is not on the bench yet comes out of the parts box. Sen
 import math
 
 from gesture_control.assembly import Pose
+from gesture_control.circuit import Device
 from gesture_control.circuit_library import base_of, kind_of
-from gesture_control.circuit_module import cut
+from gesture_control.circuit_module import cut, roots
 from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, drawers, legs, loose, strip
 from gesture_control.circuit_sense import advice, reached
 from gesture_control.config import CIRCUIT_PRESS_S, CIRCUIT_REWIND_S, CIRCUIT_SLOW
@@ -52,6 +53,11 @@ class Asking:
                 return f"The drawer with {name.lower()}"
             return f"In storage: {', '.join(kinds)}" if kinds else (
                 "The storage is empty. Build something, then say: store this as, and a name")
+        if command == "no code":
+            shop.program = None
+            return None
+        if command in ("code", "restart"):
+            return self._arduino(command, what)
         if command in ("label", "bring out"):
             return self._pin(command, *what)
         if command in ("run", "stop"):
@@ -112,6 +118,25 @@ class Asking:
         shop.pace = {"slow": CIRCUIT_SLOW, "pause": 0.0, "normal speed": 1.0}[command]
         return {"slow": f"Slow motion: {1 / CIRCUIT_SLOW:.0f} times slower", "pause": "Time stands still",
                 "normal speed": "Normal speed"}[command]
+
+    def arduino(self, name):
+        """The Arduino that is meant, the only one there is if none was named. Raises ValueError, in words for him."""
+        found = self.which(name or "arduino nano")
+        if found is None or self.shop.devices[found].kind != "arduino":
+            raise ValueError("There is no Arduino on this bench. Say: put an Arduino in")
+        return found
+
+    def _arduino(self, command, name):
+        shop = self.shop
+        try:
+            board = self.arduino(name)
+        except ValueError as error:
+            return str(error)
+        if command == "restart":
+            shop.boards.off(board)
+            return f"The program of the {board} starts again"
+        shop.program, shop.shelf = board, None
+        return None
 
     def _power(self, command):
         shop = self.shop
@@ -288,7 +313,7 @@ class Asking:
                 if module and (hole[1], quarter) not in (("a", 0), ("j", 2)):
                     continue  # its board stands out over the edge, and hides no holes
                 holes = shop.holes_for(key, hole, quarter)
-                if holes is None or taken & set(holes.values()):
+                if holes is None or taken & shop.covers(key, holes):
                     continue
                 nodes = {other: strip(h)[0] for other, h in holes.items()}
                 free = [n for other, n in nodes.items() if other != lead]
@@ -388,11 +413,24 @@ class Asking:
         if wire is None:
             return "There is no wire left to join those"
         for end, to in zip(shop.devices[wire].ends, (at, other)):
-            found = self.find_place((wire, end), (wire, end), to)
+            found = next((place for node in (to, *self._also(to))
+                          if (place := self.find_place((wire, end), (wire, end), node)) is not None), None)
             if found is None:
                 return "There is no hole free there for a wire"
             shop.put((wire, end), found[0], (0, 0, 0))
         return None
+
+    def _also(self, node):
+        """Other holes that come to the same as these: joined to them by a wire, or inside an Arduino."""
+        shop = self.shop
+        devices, nodes = list(shop.devices.values()), shop.nodes()
+        for name in [device.name for device in devices if device.kind == "arduino" and shop.placed(device.name)]:
+            for pin in ("ground", "reset"):  # it has two of each
+                twins = Device(f"{pin} in {name}", "wire", (pin, f"{pin} 2"))
+                devices.append(twins)
+                nodes.update({(twins.name, end): nodes[name, end] for end in twins.ends})
+        root = roots(devices, nodes)
+        return [other for other, top in root.items() if other != node and top == root.get(node, node)]
 
     def _node(self, lead):
         return strip(rail(lead[1]))[0] if lead[0] == "rail" else self.shop.nodes().get(lead)
@@ -635,6 +673,8 @@ def _end(device, said):
     if said in device.ends:
         return said
     words = said.split()
+    if device.kind == "arduino" and words[:1] == ["pin"]:  # its makers count those that a program works
+        return f"d{words[-1]}" if f"d{words[-1]}" in device.ends else None
     if words[:1] == ["pin"] and words[-1].isdigit() and 1 <= int(words[-1]) <= len(device.ends):
         return device.ends[int(words[-1]) - 1]
     return None

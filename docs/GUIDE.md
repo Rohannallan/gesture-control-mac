@@ -305,8 +305,8 @@ A quick pinch on the battery or a switch throws it. Dots show the current, and a
 give a part too much and it gets hot, smokes and burns out. You can also say "connect the battery's plus to the resistor",
 "flip the LED", "swap the 470 for the 100 ohm", "what if I used the 10k?", "why did it burn?" or "give me a hint".
 
-In expert mode there is a **parts box** on the table, with five drawers and 53 kinds of part: LEDs, resistors, capacitors, sensors,
-transistors, a relay, a regulator, a motor, a 555 timer, logic chips, a number display and a meter.
+In expert mode there is a **parts box** on the table, with five drawers and 54 kinds of part, and a sixth for what you stored yourself: LEDs, resistors, capacitors, sensors,
+an Arduino, transistors, a relay, a regulator, a motor, a 555 timer, logic chips, a number display and a meter.
 
 | Do | Say | Key |
 |---|---|---|
@@ -320,12 +320,39 @@ transistors, a relay, a regulator, a motor, a 555 timer, logic chips, a number d
 | Keep a project and open it again. What you build is also kept by itself, as "last build" | "Save this as night light", "show my projects", "open the project night light" | `k` |
 | Write everything out | "Export it" | `x` |
 
+**Build big things out of small ones.** What works can be stored and used again as one part, a *module*. The simulator still works
+out every part inside it. Change a module, and it is changed in every project that has it.
+
+| Do | Say |
+|---|---|
+| Bring a place in the circuit out as a pin. Battery plus and minus are pins by themselves | "Bring out timer chip pin 3 as signal" |
+| Store what is on the board, or some of it | "Store this as blinker", "store the red LED and the resistor as lamp" |
+| Use it: from the Storage drawer, or by name | "Open the storage", "give me a blinker", "connect the blinker's signal to the lamp's plus" |
+| Change it | "Open the blinker", change it, "store it" |
+| Begin a project, in a space if you like | "New project arm in robots" |
+| See your projects, and open one: the Projects button, or | "Show my projects", "open project arm" |
+| Put projects together | "Add the project lamp to this", "take the 47k resistor from the project clock", "which projects use the blinker" |
+
+**The Arduino.** Once: `brew install arduino-cli node`, then `arduino-cli core install arduino:avr`. "Put an Arduino in", battery
+plus to its vin and minus to its ground. It runs real Arduino programs, made by the real compiler, and they read and switch
+the circuit around it.
+
+| Do | Say |
+|---|---|
+| Put a program on it: blink, button, fade, dial or night light | "Load fade on the Arduino" |
+| See the program and what it writes: the Program button, or | "Show the program" |
+| Write your own in your text editor; each save goes on the board | "Edit the program" |
+| Let Ruby write or change it | "Ruby, program the Arduino to blink three times and then wait" |
+| Start it again | "Restart the Arduino" |
+
+A pin takes 5 volts and gives 40 milliamps at most. Nine volts on a pin destroys it, as on a real one.
+
 Any resistor from 1 ohm to 10M and any capacitor from 1 nF to 10,000 uF can be asked for by its value. The second of a kind is "red LED 2".
 You can also ask Ruby for a result: "Ruby, I want an LED that blinks once a second, design it with me." She picks the
 values, says why, and wires it in steps.
 
 **Export** writes a folder in `projects/` (git leaves it out): `build.md`, hole by hole, to build the real one from;
-`parts.csv`, what to buy; `wiring.csv`; `circuit.net` for KiCad; `circuit.cir` for a SPICE simulator; `bench.glb`, the bench in
+`parts.csv`, what to buy; `wiring.csv`; `circuit.net` for KiCad; the Arduino's program as an `.ino` file; `circuit.cir` for a SPICE simulator; `bench.glb`, the bench in
 3D; and a picture. Check each part's own data sheet before you build: the simulator uses typical values.
 
 `j`, or "sound off", silences the clicks and the engine.

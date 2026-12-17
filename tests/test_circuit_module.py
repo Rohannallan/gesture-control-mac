@@ -5,15 +5,17 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from gesture_control.bench import Bench
-from gesture_control.circuit_library import MODULES, make
+from gesture_control.circuit_library import MODULES
 from gesture_control.circuit_module import cut
 from gesture_control.circuit_parts import HOLES, drawers, in_box, module_size, shape
 from gesture_control.circuit_project import LAST, load, saved
 from gesture_control.circuit_shop import BUTTONS
 from gesture_control.circuit_words import BENCH, understood
 from gesture_control.manipulate import Hand
+from gesture_control.workshop_words import steps
 from tests.test_circuit import HALF_UP, _Bench, needs_spice
 
 BLINKER = ("connect the battery plus to the plus rail", "connect the battery minus to the minus rail",
@@ -142,6 +144,13 @@ class Storage(_Desk):
         self.assertEqual(self.shop.holes["lamp", "plus"], (9, "a"))
         self.assertLess(module_size("lamp")[0], 0)
 
+    def test_ruby_who_reads_sentences_in_another_program_knows_what_is_in_storage(self):
+        self.lamp()
+        names = json.loads(json.dumps(self.bench.names))
+        with mock.patch.dict(MODULES, clear=True):
+            found = steps("ruby connect the lamp's plus to the battery plus then store it", names, [BENCH], alone=False)
+        self.assertEqual(found, (("connect", ["lamp plus", "battery plus"]), ("store", [[], None])))
+
     def test_what_burns_inside_is_said_and_a_new_one_works(self):
         self.ask("connect the battery plus to the red led long leg")
         self.ask("connect the red led short leg to the battery minus")
@@ -264,8 +273,6 @@ class Spaces(_Desk):
 
 class Words(unittest.TestCase):
     def test_ways_to_say_it(self):
-        self.addCleanup(MODULES.clear)
-        MODULES["motor driver"] = type("Kind", (), {"device": make("npn transistor")})()
         for text, meant in (
                 ("Store this in storage as motor brain", ("store", [[], "motor brain"])),
                 ("make this a module called LED bar", ("store", [[], "led bar"])),
@@ -285,7 +292,7 @@ class Words(unittest.TestCase):
                 ("combine this with the project night light", ("add project", ["night light", None])),
                 ("label the connector signal", ("label", ["connector", "signal"])),
                 ("put it in", ("put", None)), ("put the red LED in", ("put", "red led"))):
-            self.assertEqual(understood(text), meant, text)
+            self.assertEqual(understood(text, {"motor driver": ("emitter", "base", "collector")}), meant, text)
 
 
 if __name__ == "__main__":

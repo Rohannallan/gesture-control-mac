@@ -34,7 +34,7 @@ from gesture_control.languages import instruction as language_instruction
 from pathlib import Path
 
 from gesture_control.layers import LAYERS, PRESETS, model_labels
-from gesture_control.workshop_talk import asked_for, instruction as workshop_instruction, without_names
+from gesture_control.workshop_talk import asked_for, instruction as workshop_instruction, program_in, without_names
 
 MODEL = "gpt-6.2-sol"
 URL = "https://api.openai.com/v1/responses"
@@ -262,7 +262,8 @@ class OpenAIRuby:
         except (urllib.error.URLError, OSError, ValueError):
             print("Ruby could not reach OpenAI. Exact phrases still work.", flush=True)
             return None
-        whole, bench = asked_for("".join(pieces))
+        whole, program = program_in("".join(pieces))
+        whole, bench = asked_for(whole)
         say, label = reply_parts(whole)
         if not say and spoken:
             say = spoken
@@ -271,6 +272,7 @@ class OpenAIRuby:
         answer = {"say": say, "label": label}
         if label == "BENCH":
             answer["bench"] = bench
+            answer["program"] = program
         if spoken:
             answer["spoken"] = spoken
         return answer

@@ -29,9 +29,10 @@ _FILE, _MODULE_FILE, _VERSION = "project.json", "module.json", 1
 _REFS = {"battery": "BT", "resistor": "R", "led": "D", "diode": "D", "capacitor": "C", "electrolytic": "C",
          "inductor": "L", "button": "SW", "switch": "SW", "dial": "RV", "buzzer": "BZ", "motor": "M", "relay": "K",
          "npn": "Q", "pnp": "Q", "nmos": "Q", "light sensor": "R", "temperature sensor": "TH", "display": "DS",
-         "connector": "J"}
+         "connector": "J", "arduino": "A"}
 _BACKWARDS = {"led", "diode"}  # KiCad counts their cathode as pin 1
 _FOOTPRINTS = {
+    "arduino": "Module:Arduino_Nano",
     "resistor": "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "led": "LED_THT:LED_D5.0mm",
     "capacitor": "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm",
     "electrolytic": "Capacitor_THT:CP_Radial_D5.0mm_P2.50mm", "npn": "Package_TO_SOT_THT:TO-92_Inline",
@@ -215,6 +216,8 @@ def export(shop, folder, name):
                 rows.writerow((refs.get(device.name, ""), device.name, end, number, f"on the {inside}" if inside else
                                hole_in_words(shop.holes.get((device.name, end))),
                                net_of.get((device.name, end), "")))
+    for board, source in shop.programs().items():
+        (place / f"{board}.ino").write_text(source, encoding="utf-8")
     (place / "circuit.cir").write_text(_spice(name, devices, refs, joined), encoding="utf-8")
     (place / "circuit.net").write_text(_kicad(name, devices, refs, joined), encoding="utf-8")
     (place / "build.md").write_text(_guide(name, shop, devices, refs, joined), encoding="utf-8")
@@ -315,6 +318,10 @@ def _guide(name, shop, devices, refs, joined):
                   *(f"- {pin}: the {end} of the {part}" for pin, (part, end) in inside.pins.items())]
     lines += ["", "## Build", "", *_steps([device for name, device in shop.devices.items() if shop.placed(name)],
                                          shop.holes)]
+    if boards := shop.programs():
+        lines += ["", "## Program", "",
+                  "Open the file in the Arduino program, choose the board Arduino Nano, and upload.", ""]
+        lines += [f"- {board}: {board}.ino" for board in boards]
     lines += ["", "## What is joined", ""]
     lines += [f"- {net}: {', '.join(f'{refs[part]} {end}' for part, end in leads)}" for net, leads in joined.items()]
     dials = [f"- {device.name}: turned to {100 * shop.state.turned.get(device.name, 0.5):.0f} percent"

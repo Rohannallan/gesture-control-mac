@@ -8,7 +8,8 @@ import time
 from collections import deque
 
 from gesture_control.challenge import Build
-from gesture_control import circuit_desk, circuit_project
+from gesture_control import circuit_desk, circuit_project, circuit_words
+from gesture_control.circuit_library import MODULES
 from gesture_control.circuit_parts import BOARD
 from gesture_control.circuit_sense import advice
 from gesture_control.circuit_shop import CircuitShop
@@ -30,7 +31,8 @@ _SAY_CIRCUIT = ("You can say: put the resistor in, connect the battery's plus to
                 "look inside the board, expert mode, or undo")
 _SAY_EXPERT = ("You can say: give me a 4.7k resistor, put a timer chip in, connect its pin 3 to the LED, "
                "measure the LED, open the logic drawer, slow motion, rewind, store this as blinker, show the "
-               "storage, new project, show my projects, take a part from another project, export it, or undo")
+               "storage, new project, show my projects, take a part from another project, export it, "
+               "load fade on the Arduino, show the program, or undo")
 _AUTOSAVE_S = 2.0
 
 
@@ -54,7 +56,10 @@ class Bench:
     def names(self):
         """What can be named on the bench."""
         shop = self.workshop
-        return (BOARD, *shop.devices) if isinstance(shop, CircuitShop) else tuple(shop.assembly.parts)
+        if isinstance(shop, CircuitShop):
+            pins = {name: kind.device.ends for name, kind in MODULES.items()}
+            return BOARD, *shop.devices, *circuit_words.named(pins)
+        return tuple(shop.assembly.parts)
 
     def models(self):
         """{name: how to get its parts} of every model there is."""
@@ -170,6 +175,8 @@ class Bench:
             shop = CircuitShop() if name == ELECTRONICS else Workshop(parts)
         except (OSError, ValueError) as error:
             return f"I could not open the {name}: {error}"
+        if isinstance(self.workshop, CircuitShop):
+            self.workshop.boards.close()
         eye = self.workshop.eye
         self.name, self.parts, self.workshop = name, shop.drawn if isinstance(shop, CircuitShop) else parts, shop
         self.workshop.eye = eye
@@ -188,6 +195,7 @@ class Bench:
         shop, (layout, looked) = self.workshop, self._kept
         if self._projects is None or shop.lesson is not None or now - looked < _AUTOSAVE_S or shop.held_parts():
             return
+        self._desk.look(shop)
         new = shop.layout()
         if new != layout and shop.holes:
             circuit_project.save(self._projects, circuit_project.LAST, new)
@@ -266,7 +274,7 @@ class Bench:
 def _several(what):
     """The names in what was asked for, those in lists in it too."""
     if what is None or isinstance(what, str):
-        return [] if what is None else [what]
+        return [] if what is None or "\n" in what else [what]  # a program is not named
     return [name for one in what for name in _several(one)]
 
 

@@ -9,7 +9,8 @@ import re
 from dataclasses import dataclass, replace
 
 from gesture_control.circuit import (
-    AMP_PINS, COUNTER_PINS, DIGIT_PINS, DISPLAY_PINS, FLIP_PINS, GATE_PINS, NOT_PINS, TIMER_PINS, Device,
+    AMP_PINS, COUNTER_PINS, DIGIT_PINS, DISPLAY_PINS, FLIP_PINS, GATE_PINS, NANO_PINS, NOT_PINS, TIMER_PINS,
+    Device,
 )
 
 _LEGS, _SIDES, _ENDS = ("long leg", "short leg"), ("left leg", "right leg"), ("one end", "other end")
@@ -112,6 +113,11 @@ _FIXED = [
           "lights. Tie stop and reset to ground.", "CD4017BE"),
     _kind("digit chip", "digits", DIGIT_PINS, "It counts clocks from 0 to 9 and lights the right bars of a number "
           "display. Tie show to the supply, stop and reset to ground.", "CD4026BE"),
+    _kind("arduino nano", "arduino", NANO_PINS,
+          "A small computer that runs your program for ever: it reads its pins and "
+          "switches them, 16 million steps a second. D2 to D13 are on or off, A0 to A7 also measure volts. Give it the "
+          "battery at vin and ground; its 5v pin then feeds the rest. A pin gives 20 milliamps, so motors need a "
+          "transistor.", "Arduino Nano, ATmega328P, with headers"),
     _kind("connector", "connector", ("contact",), "A pin to bring a place in your circuit out. When the circuit is "
           "stored as a module, this becomes one of its pins. Give it a name: label the connector, signal.",
           "Pin header, 1 x 1"),
@@ -157,7 +163,7 @@ DRAWERS = (
     ("Switch, power", ("npn transistor", "pnp transistor", "mosfet", "relay", "regulator", "timer chip", "op amp",
                        "connector")),
     ("Logic", ("nand chip", "nor chip", "and chip", "or chip", "xor chip", "not chip", "flip flop chip", "counter chip",
-               "digit chip", "number display")),
+               "digit chip", "number display", "arduino nano")),
 )
 _RESISTOR_NAME = re.compile(r"(\d+(?:\.\d+)?)( ohm|k|m) resistor")
 _CAPACITOR_NAME = re.compile(r"(\d+(?:\.\d+)?) (nf|uf) capacitor")

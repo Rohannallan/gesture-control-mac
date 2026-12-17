@@ -467,7 +467,7 @@ class Words(unittest.TestCase):
             ("put the switch on the board", ("put", "switch")),
             ("the LED looks nice on your desk", None),
         ):
-            self.assertEqual(understood(said), means, said)
+            self.assertEqual(understood(said, {}), means, said)
 
     def test_it_is_opened_by_its_name_and_leaves_the_engine_alone(self):
         models = ("engine", BENCH)

@@ -66,7 +66,7 @@ def _legs(base):
     elif device.kind in _IN_HOLES:
         at = _IN_HOLES[device.kind]
     else:  # two rows, numbered round from the lower left: a chip
-        half, across = len(device.ends) // 2, 6 if device.kind == "display" else 3
+        half, across = len(device.ends) // 2, 6 if device.kind in ("display", "arduino") else 3
         at = [(x, 0) for x in range(half)] + [(x, across) for x in reversed(range(half))]
     return {end: (x * PITCH, y * PITCH) for end, (x, y) in zip(device.ends, at)}
 
@@ -520,6 +520,35 @@ def _connector(name, kind):
                   _pins((0, 0), up=0.35 + 8 * MM)),)
 
 
+def _arduino(name, kind):
+    """Its socket is at the end with D13, its small lights by the other."""
+    wide, high, fine = 43.2 * MM, 17.8 * MM, 44
+    middle_, top = (7 * PITCH, 3 * PITCH), 1.5
+    face = np.empty((round(high * fine), round(wide * fine), 3), np.uint8)
+    face[:] = 16, 84, 122
+
+    def on_face(x, y):
+        return round((x - middle_[0] + wide / 2) * fine), round((middle_[1] + high / 2 - y) * fine)
+
+    short = {"ground": "GND", "ground 2": "GND", "reset": "RST", "reset 2": "RST", "aref": "REF"}
+    for pin, (x, y) in _legs(name).items():
+        cv2.circle(face, on_face(x, y), round(0.34 * fine), (206, 170, 92), -1, cv2.LINE_AA)
+        _write(face, short.get(pin, pin.upper()), on_face(x, y + (0.72 if y == 0 else -0.72)), 22, (240, 244, 246), 600)
+    _write(face, "ARDUINO NANO", on_face(3.1 * PITCH, 3 * PITCH), 25, (240, 244, 246), 600)
+    _write(face, "L", on_face(11.6 * PITCH, 3.75 * PITCH), 20, (240, 244, 246), 600)
+    return (
+        Part(name, *slab((wide, high, 0.75), (*middle_, top - 0.375), 0.1), (0.06, 0.33, 0.48), metal=0.1,
+             printed=face),
+        _made(f"{name}/pins", _pins(*_legs(name).values(), up=top + 0.1, down=-1.2),
+              (box((7 * MM, 7 * MM, 1.0 * MM), (7.2 * PITCH, 3 * PITCH, top + 0.5 * MM)), _BLACK, 0.1),
+              (slab((9.2 * MM, 7.7 * MM, 3.9 * MM), (13.9 * PITCH, 3 * PITCH, top + 1.95 * MM), 0.1), _METAL, 0.9),
+              (slab((3.4 * MM, 3.4 * MM, 1.6 * MM), (9.9 * PITCH, 3 * PITCH, top + 0.8 * MM), 0.1), _METAL, 0.8),
+              (_can(0.8 * MM, top, top + 2.2 * MM, (9.9 * PITCH, 3 * PITCH)), (0.9, 0.9, 0.88), 0.0)),
+        Part(f"{name}/light", *box((0.62, 0.4, 0.3), (11.6 * PITCH, 3.1 * PITCH, top + 0.15)), (0.80, 0.72, 0.55),
+             metal=0.0),
+    )
+
+
 _DEEP, _CARD_Z = 6.0, 1.5  # of a module's board: holes from front to back, and how high it stands
 _CARD, _COPPER, _SILK = (0.05, 0.26, 0.17), (44, 112, 70), (226, 236, 228)
 
@@ -604,7 +633,7 @@ _SHAPES = {"battery": _battery, "led": _led, "resistor": _resistor, "diode": _di
            "button": _button, "switch": _switch, "dial": _dial, "buzzer": _buzzer, "motor": _motor, "meter": _meter,
            "electrolytic": _electrolytic, "capacitor": _capacitor, "light sensor": _light_sensor,
            "temperature sensor": _temperature_sensor, "npn": _transistor, "pnp": _transistor, "nmos": _tabbed,
-           "regulator": _tabbed, "relay": _relay, "display": _display,
+           "regulator": _tabbed, "relay": _relay, "display": _display, "arduino": _arduino,
            "connector": _connector, "module": _module}
 _ON_ITS_SIDE = {"led", "resistor", "diode", "inductor", "electrolytic", "capacitor", "light sensor",
                 "temperature sensor", "npn", "pnp", "nmos", "regulator"}
