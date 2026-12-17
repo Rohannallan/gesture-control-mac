@@ -78,8 +78,8 @@ Each step is used by him before the next is begun.
   simulator's circuit shows it, however he got there, and comes back if it stops being true. He guesses before he switches on, burns
   an LED on purpose, mends it, and then builds alone with no help shown. `circuit_panel.py` is the glass: the lesson, or the
   instruments. The whole lesson was done by made-up hands in the tests; no beginner has tried it yet.
-- **The look** (he chose "Stark, toned down a little"). `workshop_view.py` lights and shades every model, and draws his hands
-  from the hand model's 21 points at 0.6 of their size, so that they hide less. The room behind is one picture,
+- **The look** (he chose "Stark, toned down a little"). `workshop_view.py` lights and shades every model. His
+  hands drawn as light were tried and taken out the same day: he did not like them. The room behind is one picture,
   `looks/lab.jpg`, made with an image model (GPT Image 2.6 through vidIQ); nothing in front of it is. An LED lights the bench,
   and the room dims for it.
 - **Left out:** a parts library to open, a meter to hold, slowing time, a shelf of finished projects, any resistor value, more of each part, capacitors, saving a circuit, two changes at once in "what if".

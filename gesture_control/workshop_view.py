@@ -23,10 +23,6 @@ _EMPTY = (1.0, 0.7, 0.28)  # RGB of a part's empty place
 _LAMP = np.array((-0.35, 0.80, 0.50)) / np.linalg.norm((-0.35, 0.80, 0.50))  # where the light over the bench is
 _SHADE, _REACH = 1536, 34.0  # the shadow map's size, and how many cm from the middle it covers
 _LAMPS = 3  # things on the bench that can light what is round them
-_BONES = ((0, 1, 1.25), (1, 2, 1.15), (2, 3, 0.95), (3, 4, 0.80), (0, 5, 1.35), (5, 6, 0.80), (6, 7, 0.70),
-          (7, 8, 0.62), (0, 9, 1.35), (9, 10, 0.82), (10, 11, 0.72), (11, 12, 0.64), (0, 13, 1.30), (13, 14, 0.78),
-          (14, 15, 0.68), (15, 16, 0.60), (0, 17, 1.25), (17, 18, 0.70), (18, 19, 0.60), (19, 20, 0.54),
-          (5, 9, 1.05), (9, 13, 1.05), (13, 17, 1.0))  # from, to, and how thick in cm of a real hand
 
 _VERTEX = """
 #version 330
@@ -171,72 +167,6 @@ void main() {
     result = vec4(seen * bright + glow, 1.0);
 }
 """
-_SQUARE = """
-#version 330
-in vec2 corner;
-out vec2 on;
-uniform vec4 part;  // left, low, right, high, from -1 to 1
-void main() {
-    on = mix(part.xy, part.zw, corner * 0.5 + 0.5);
-    gl_Position = vec4(on, 0.0, 1.0);
-}
-"""
-_HAND = """
-#version 330
-uniform vec3 eye;
-uniform vec2 window;  // half its width and height, in cm
-uniform vec4 from[24];  // a bone's end, and how thick it is there
-uniform vec4 to[24];
-uniform float soft;  // over how far one bone runs into the next
-uniform vec2 far;  // how far from the eye the hand begins and ends
-uniform vec3 colour;
-uniform float alpha;
-uniform vec3 tips;  // between thumb and finger
-uniform float pinched;
-in vec2 on;
-out vec4 result;
-
-float off(vec3 p) {
-    float all = 1e3;
-    for (int i = 0; i < 24; i++) {
-        vec3 along = to[i].xyz - from[i].xyz, away = p - from[i].xyz;
-        float share = clamp(dot(away, along) / max(dot(along, along), 1e-5), 0.0, 1.0);
-        float one = length(away - along * share) - mix(from[i].w, to[i].w, share);
-        float mixed = max(soft - abs(all - one), 0.0) / soft;
-        all = min(all, one) - mixed * mixed * soft * 0.25;
-    }
-    return all;
-}
-void main() {
-    vec3 way = normalize(vec3(on * window, 0.0) - eye);
-    float gone = far.x, nearest = 1e3;
-    bool hit = false;
-    for (int i = 0; i < 40 && gone < far.y; i++) {
-        float d = off(eye + way * gone);
-        nearest = min(nearest, d);
-        if (d < 0.02) { hit = true; break; }
-        gone += max(d * 0.9, 0.02);
-    }
-    vec3 p = eye + way * gone;
-    float fade = smoothstep(-1.0, 4.0, length(from[23].xyz - to[23].xyz) - length(p - from[23].xyz) * step(0.0,
-        dot(p - from[23].xyz, to[23].xyz - from[23].xyz)));
-    float warm = pinched * exp(-dot(p - tips, p - tips) / 1.6);
-    vec3 tint = mix(colour, vec3(1.0, 0.62, 0.22), clamp(warm, 0.0, 1.0));
-    if (!hit) {
-        float halo = exp(-max(nearest, 0.0) * 5.0) * 0.22 * alpha * fade;
-        result = vec4(tint * halo, 0.0);
-        return;
-    }
-    vec2 e = vec2(0.03, 0.0);
-    vec3 n = normalize(vec3(off(p + e.xyy) - off(p - e.xyy), off(p + e.yxy) - off(p - e.yxy),
-                            off(p + e.yyx) - off(p - e.yyx)));
-    float facing = max(dot(n, -way), 0.0), rim = pow(1.0 - facing, 2.2);
-    float sheen = pow(max(dot(reflect(way, n), normalize(vec3(-0.35, 0.8, 0.5))), 0.0), 24.0);
-    float strong = alpha * fade;
-    result = vec4((tint * (0.20 + 1.15 * rim) + vec3(0.55, 0.75, 0.9) * sheen * 0.35 + tint * warm * 0.5) * strong,
-                  (0.34 + 0.30 * rim) * strong);
-}
-"""
 
 
 class WorkshopView:
@@ -249,7 +179,6 @@ class WorkshopView:
         self._line = ctx.program(vertex_shader=_VERTEX, fragment_shader=_LINE)
         self._shade = ctx.program(vertex_shader=_FLAT, fragment_shader=_NOTHING)
         self._room = ctx.program(vertex_shader=_WALL, fragment_shader=_ROOM)
-        self._hand = ctx.program(vertex_shader=_SQUARE, fragment_shader=_HAND)
         self._target = ctx.framebuffer(ctx.renderbuffer(size, samples=4), ctx.depth_renderbuffer(size, samples=4))
         self._flat = ctx.framebuffer(ctx.renderbuffer(size))
         self._shadows = ctx.depth_texture((_SHADE, _SHADE))
@@ -258,14 +187,12 @@ class WorkshopView:
         self._window = HALF_UP * w / h, HALF_UP  # what the screen shows of the scene at its own depth, half of it
         corners = ctx.buffer(np.array((-1, -1, 1, -1, -1, 1, 1, 1), "f4").tobytes())
         self._wall = ctx.vertex_array(self._room, [(corners, "2f", "corner")])
-        self._square = ctx.vertex_array(self._hand, [(corners, "2f", "corner")])
         lab = cv2.cvtColor(cv2.imread(str(_LAB)), cv2.COLOR_BGR2RGB)
         self._lab = ctx.texture(lab.shape[1::-1], 3, lab.tobytes())
         self._lab.build_mipmaps()
         back = (WORKSHOP_EYE_CM + _DEEP) / WORKSHOP_EYE_CM * _OVER
         share = max(self._window[0] / (lab.shape[1] / lab.shape[0]), self._window[1]) * back
         self._room["size"].value = share * lab.shape[1] / lab.shape[0], share, _DEEP
-        self._hand["window"].value = self._window
         side = np.cross((0.0, 0.0, 1.0), _LAMP)
         side /= np.linalg.norm(side)
         shade = np.eye(4)
@@ -298,14 +225,13 @@ class WorkshopView:
         skin.write(corners.at(vertices))
         points.write(vertices.astype("f4").tobytes())
 
-    def draw(self, placed, lit, outlined=(), eye=STRAIGHT, clear=None, cut=None, whole=(), lamps=(), hands=(),
-             bright=1.0, colours=()):
+    def draw(self, placed, lit, outlined=(), eye=STRAIGHT, clear=None, cut=None, whole=(), lamps=(), bright=1.0,
+             colours=()):
         """The parts in `placed`, {name: 4x4}, as a BGR picture. `lit`: {name: 0 to 1}, brighter while held.
         `outlined`: {name: 4x4}, places to put parts in, drawn in outline. `eye`: where it is seen from. The
         screen is a window at z = 0. `clear`: the one part to show clearly, the others faint, or None. `cut`: (a
         direction, how far), what is further along it is cut away, but for the parts `whole`; shells are solid then.
-        `lamps`: (where, RGB) of what shines on the bench, three at most. `hands`: (its 21 points, whether it is
-        pinched, how clearly it shows) of each hand. `bright`: how light the room is.
+        `lamps`: (where, RGB) of what shines on the bench, three at most. `bright`: how light the room is.
         `colours`: {name: RGB} of parts that are not their own colour now."""
         ctx = self._ctx
         matrices = {name: at.T.astype("f4").tobytes() for name, at in placed.items()}
@@ -362,10 +288,6 @@ class WorkshopView:
             if part.name in outlined:
                 self._line["model"].write(outlined[part.name].T.astype("f4").tobytes())
                 lines.render(moderngl.LINES)
-        ctx.disable(moderngl.DEPTH_TEST)
-        ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
-        for points, pinched, clearly in hands:
-            self._light_hand(np.asarray(points, float), pinched, clearly, eye)
         self._target.depth_mask = True
         ctx.copy_framebuffer(self._flat, self._target)
         w, h = self.size
@@ -383,36 +305,6 @@ class WorkshopView:
             if part.name in matrices and not part.shell and clear in (None, part.name):
                 self._shade["model"].write(matrices[part.name])
                 dark.render(moderngl.TRIANGLES)
-
-    def _light_hand(self, points, pinched, clearly, eye):
-        """A hand made of light, from its 21 points in the scene."""
-        size = np.linalg.norm(points[9] - points[0]) / 9.0  # against a real hand's palm
-        arm = points[0] - points[9]
-        arm = points[0] + arm / max(np.linalg.norm(arm), 1e-6) * 9.0 * size
-        ends = [(*points[a], thick * size, *points[b], thick * size * 0.94) for a, b, thick in _BONES]
-        ends.append((*points[0], 1.5 * size, *arm, 1.9 * size))
-        ends = np.array(ends)
-        away = np.linalg.norm(np.vstack((points, arm)) - eye, axis=1)
-        seen = [self.place(point, eye) for point in (*points, arm)]
-        if None in seen:
-            return
-        w, h = self.size
-        seen, margin = np.array(seen), 3.2 * size
-        low, high = seen[:, :2] - margin * seen[:, 2:], seen[:, :2] + margin * seen[:, 2:]
-        left, top = np.clip(low.min(0) / (w, h), 0, 1) * 2 - 1
-        right, down = np.clip(high.max(0) / (w, h), 0, 1) * 2 - 1
-        if left >= right or top >= down:
-            return
-        hand = self._hand
-        hand["part"].value = left, -down, right, -top
-        hand["eye"].value = tuple(map(float, eye))
-        hand["from"].write(ends[:, :4].astype("f4").tobytes())
-        hand["to"].write(ends[:, 4:].astype("f4").tobytes())
-        hand["soft"].value = 1.1 * size
-        hand["far"].value = away.min() - 3 * size, away.max() + 3 * size
-        hand["colour"].value, hand["alpha"].value = (0.24, 0.56, 0.92), clearly
-        hand["tips"].value, hand["pinched"].value = tuple((points[4] + points[8]) / 2), float(pinched)
-        self._square.render(moderngl.TRIANGLE_STRIP)
 
     def _through(self, eye):
         """The projection of what is behind the window for an eye that need not be in front of its middle."""

@@ -31,7 +31,7 @@ from gesture_control.config import (
     CAMERAS, CAMERA_GIVE_UP_S, CAMERA_STALL_S, ENGINE_GLOW, KREO_FRESH_S, KREO_LEAD_S,
     MAC_FOCAL, RIG_BETTER, RIG_LOST, RIG_SETTLED, RIG_SETUP_S, RIG_SLIPPED, RIG_SLIPPED_LOOKS, RIG_WATCH,
     SWIPE_TURN_DEG, WORKSHOP_LOWERED, WORKSHOP_NEAR_CM, WORKSHOP_NOTICE_S, WORKSHOP_PULL_CLEAR, WORKSHOP_PULL_INDEX,
-    WORKSHOP_HAND_EASE, WORKSHOP_HAND_SIZE, WORKSHOP_READ_S,
+    WORKSHOP_READ_S,
 )
 from gesture_control.circuit_shop import CircuitShop
 from gesture_control.depth import layer, together
@@ -45,7 +45,7 @@ from gesture_control.identity import TRACK_IDS, HandIdentities
 from gesture_control.lead import Lead
 from gesture_control.lens import FOCALS, load as load_lenses
 from gesture_control.manipulate import Hand, in_scene
-from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, THUMB_TIP, FaceLandmarker, HandLandmarker
+from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, FaceLandmarker, HandLandmarker
 from gesture_control.practice import Practice
 from gesture_control.signals import to_ns
 from gesture_control.swipe import Swipes
@@ -163,7 +163,6 @@ class Hands:
         self._joined = {name: JoinedTurn() for name in TRACK_IDS}
         self._turns = {name: SmoothTurn() for name in TRACK_IDS}
         self._last = {}  # track -> its last (point, turn, arm)
-        self._shapes = {}  # track -> how the hand is drawn
 
     def step(self, reading, kreo):
         """{track: Hand} for one Mac reading beside the Kreo's of the same moment, or None."""
@@ -207,18 +206,8 @@ class Hands:
             elif not closed and not pulling:  # a held hand lost for a moment stays where it was
                 continue
             point, turn, arm = self._last[name]
-            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling,
-                               self._shape(name, seen.get(name)))
+            hands[name] = Hand(point, turn, closed and name not in self._ignored, name in placed, arm, pulling)
         return hands
-
-    def _shape(self, name, hand):
-        """How a hand is drawn: smaller than it is, so that it hides less. The last, when it is not seen."""
-        if hand is not None and hand.world_landmarks is not None:
-            solid = np.array([(p.x, -p.y, p.z) for p in hand.world_landmarks]) * 100 * WORKSHOP_HAND_SIZE
-            solid -= (solid[THUMB_TIP] + solid[INDEX_TIP]) / 2
-            before = self._shapes.get(name, solid)
-            self._shapes[name] = before + (solid - before) * WORKSHOP_HAND_EASE
-        return self._shapes.get(name)
 
     def _pulling(self, name, index, middle, point, now):
         """Whether thumb and middle finger are together with the index finger clear of them."""
@@ -407,9 +396,6 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
                         workshop.alone if workshop.before_zoom else None,
                         None if cut is None else cut.plane(workshop.pose), workshop.assembly.moved.keys(),
                         circuit_view.lamps(workshop) if electronics else (),
-                        [*(circuit_view.showing(workshop, now) if electronics else ()),
-                         *((hand.point + hand.shape, hand.pinched, 1.0 if hand.seen else 0.4)
-                           for hand in hands.values() if hand.shape is not None)],
                         1.0 - 0.35 * workshop.dusk if electronics else 1.0, workshop.colours() if electronics else ())
     if electronics:
         circuit_view.over(picture, view, workshop, hands, now)
@@ -420,7 +406,7 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         if at is None:
             continue
         x, y, scale = at
-        centre, radius = (round(x), round(y)), int(np.clip((0.8 if hand.shape is None else 0.3) * scale, 5, 60))
+        centre, radius = (round(x), round(y)), int(np.clip(0.8 * scale, 5, 60))
         cv2.circle(picture, centre, radius, _AMBER if hand.pinched else _WHITE,
                    2 if hand.pinched or name in near else 1, cv2.LINE_AA)
         if hand.pinched or hand.pulling:

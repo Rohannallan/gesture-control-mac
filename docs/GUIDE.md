@@ -294,7 +294,7 @@ wrong one.
 
 **The electronics bench.** Once: `brew install libngspice`. Then "Ruby, open the electronics bench", or
 `--model "electronics bench"`. It opens in **learner mode**: a lesson, "Light your first LED", says on the glass what to do
-and why, and a see-through hand shows the move. Pinch "Next" or an answer, or say "Ruby, next", "two", "go back", "say that
+and why, and a dotted line shows the move. Pinch "Next" or an answer, or say "Ruby, next", "two", "go back", "say that
 again", "do this one for me" or "give me a hint". It goes on by itself when the circuit is right, and ends with you building
 it alone. **Expert mode** (key `l`, or say it) has no lesson, only the instruments. "Look inside the board" (key `v`) shows the
 metal strips in it and, with the power on in expert mode, the volts on each.

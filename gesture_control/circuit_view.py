@@ -17,15 +17,8 @@ _DIM, _PALE, _WHITE, _AMBER, _FLOW = (150, 140, 130), (200, 190, 178), (245, 240
 _GLOWS = {"red led": (60, 60, 255), "green led": (90, 255, 110)}
 _DOT_EVERY = 1.6  # cm
 _LAMPS = {"red led": (1.0, 0.10, 0.07), "green led": (0.10, 1.0, 0.25)}  # RGB of the light they give
-_SHOWN_S = 2.6  # how long the see-through hand takes to show a move
 _BESIDE = {"470 ohm resistor": "470 ohm", "100 ohm resistor": "100 ohm", "10k resistor": "10k ohm",
            "red led": "red LED", "green led": "green LED", "switch": "switch"}
-# A right hand that pinches: its 21 points in cm, from between thumb and finger. It is the one that shows a move.
-_PINCH = np.array((
-    (5.5, -10.0, 4.0), (2.8, -8.2, 4.4), (0.9, -5.4, 3.8), (-0.1, -2.7, 2.2), (0.0, -0.4, 0.5), (3.0, -2.2, 1.6),
-    (2.2, 1.5, 0.9), (0.9, 1.9, -0.6), (0.0, 0.5, -0.5), (4.8, -1.9, 1.2), (4.6, 2.2, 0.0), (3.8, 2.9, -2.0),
-    (3.2, 1.6, -3.0), (6.5, -2.5, 1.5), (6.6, 1.2, 0.2), (6.0, 1.8, -1.8), (5.4, 0.6, -2.8), (8.0, -3.6, 2.1),
-    (8.4, -0.6, 1.0), (8.0, 0.1, -0.7), (7.5, -0.8, -1.8)))
 _panel = Panel()
 
 
@@ -33,20 +26,6 @@ def lamps(shop):
     """(where in the scene, RGB) of what shines on the bench."""
     return [(shop.in_scene((*shop.middle(name), 4.5)), np.array(colour) * 1.5 * light)
             for name, colour in _LAMPS.items() if (light := shop.light(name)) > 0]
-
-
-def showing(shop, now):
-    """The hand that shows the move to make, as WorkshopView.draw has hands; empty when there is none to show."""
-    target = None if shop.lesson is None or shop.held_parts() else shop.lesson.target()
-    if target is None:
-        return []
-    share = now % _SHOWN_S / _SHOWN_S
-    along = min(max((share - 0.2) / 0.55, 0.0), 1.0)
-    along = along * along * (3 - 2 * along)
-    start, end = _move(shop, target[0])
-    at = start + (end - start) * along + np.array((0, 0, 3.0)) * 4 * along * (1 - along) + (0, 0, 1.2)
-    clearly = 0.6 * min(share / 0.12, 1.0, (1 - share) / 0.15)
-    return [(shop.in_scene(at) + _PINCH * 0.6, 0.12 < share < 0.8, clearly)]
 
 
 def _move(shop, holes):

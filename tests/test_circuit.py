@@ -153,7 +153,7 @@ class Lessons(_Bench):
         self.see({"Right": Hand(self.at(x, y), None, False)}, 0.4)
 
     def follow(self):
-        """Does with a hand what the see-through one shows."""
+        """Does with a hand what the dotted line shows."""
         holes, quarter = self.shop.lesson.target()
         (name, end), hole = next(iter(holes.items()))
         self.carry(self.shop.end_at(name, end)[:2], HOLES[hole], turn=70 * quarter)
