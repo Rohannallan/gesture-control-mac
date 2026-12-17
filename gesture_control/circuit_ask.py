@@ -336,16 +336,16 @@ class Asking:
     def _join(self, leads):
         """Joins two leads, (device, end or None). What to say when it cannot be, or None."""
         shop = self.shop
+        leads = [(name, end or self._free_end(name)) for name, end in leads]
         # What lies on the board stays; what is loose comes to it, and of those a wire or a battery lead comes last.
         fixed, free = sorted(leads, key=lambda lead: (not self._is_in(lead), (lead[0], None) not in shop.spots))
         if not self._is_in(fixed):
-            key = self._keyed(fixed[0], fixed[1] or self._free_end(fixed[0]))
+            key = self._keyed(*fixed)
             found = self.find_place(key)
             if found is None:
                 return "There is no room for it on the board"
             shop.put(key, found[0], (0, 0, found[1]))
-        (fixed, at), (free, other) = ((lead, self._node(lead)) for lead in (
-            (one[0], one[1] or self._free_end(one[0])) for one in (fixed, free)))
+        at, other = self._node(fixed), self._node(free)
         if at == other:
             return "They are joined already"
         if other is None:

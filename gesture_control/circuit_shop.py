@@ -129,7 +129,7 @@ class CircuitShop(Workshop):
         self._bright, self._fans, self._drawn = {}, {}, ((), ())
         self.trace = {}  # meter -> deque of (seconds on the bench's clock, what it read)
         self._blinks = {}  # LED -> (whether it is lit, the last three times it came on)
-        self._clock, self._release = 0.0, []  # the bench's clock; (name, when) of buttons that were pressed by a word
+        self._clock, self._let_up = 0.0, []  # the bench's clock; (name, when) of buttons that were pressed by a word
         self.unsolved = False
         self.asking = Asking(self)
         self._upright = None  # how the board was held before it came nearer to a hand that brings something, or None
@@ -173,6 +173,8 @@ class CircuitShop(Workshop):
             for name in kept.keys() - here:
                 del kept[name]
         self._shown = {key: self._shown.get(key, self._rest(key)) for key in self.spots}
+        self._in_hand = {track: held for track, held in self._in_hand.items() if held.key in self.spots}
+        self._presses = {track: press for track, press in self._presses.items() if press[0] in here}
 
     def _rest(self, key):
         x, y, quarter = self.spots[key]
@@ -565,7 +567,7 @@ class CircuitShop(Workshop):
     def press(self, name, now, seconds):
         """Holds a button down, or a motor still, for so long."""
         self.state.pressed.add(name)
-        self._release.append((name, now + seconds))
+        self._let_up.append((name, now + seconds))
         self.work_out()
 
     # What comes of it
@@ -592,8 +594,8 @@ class CircuitShop(Workshop):
 
     def advance(self, now, dt):
         super().advance(now, dt)
-        for name, when in [one for one in self._release if now >= one[1]]:
-            self._release.remove((name, when))
+        for name, when in [one for one in self._let_up if now >= one[1]]:
+            self._let_up.remove((name, when))
             self.state.pressed.discard(name)
             self.work_out()
         self._lean(now, dt)
@@ -983,6 +985,9 @@ class CircuitShop(Workshop):
         if key is None or isinstance(key, str):
             return key
         return (DRAWERS[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
+
+    def _to_hold(self, point):
+        return None  # only the whole board: `hands` takes the parts up itself
 
     def part_of(self, track):
         return self._in_hand[track].key[0] if track in self._in_hand else None

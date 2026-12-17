@@ -219,6 +219,10 @@ class Workshop:
             return self._any_part_at(point)
         return self._any_part_at(point, self.assembly.moved)
 
+    def _to_hold(self, point):
+        """What a hold that begins at `point` is of: a part, or None: the whole model."""
+        return self.part_at(point)
+
     def _any_part_at(self, point, among=None):
         if self.alone is not None or self.solid:
             return None
@@ -630,7 +634,7 @@ class Workshop:
         if self.mode != "hold":
             self._remember()
             self._since = now
-            self.part = None if len(held) == 2 else self.part_at(*(hand.point for hand in held.values()))
+            self.part = None if len(held) == 2 else self._to_hold(*(hand.point for hand in held.values()))
         elif self.part is not None and len(held) == 2 and now - self._since <= WORKSHOP_BOTH_S:
             _, _, moved = self._undo[-1]
             self.assembly.moved, self.part = dict(moved), None

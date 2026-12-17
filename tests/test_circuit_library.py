@@ -19,7 +19,7 @@ from gesture_control.circuit_parts import BOX_AT, HOLES, box_parts, cell_at, sam
 from gesture_control.circuit_project import LAST, load, nets
 from gesture_control.circuit_shop import FACING
 from gesture_control.circuit_words import BENCH, understood
-from gesture_control.manipulate import Hand
+from gesture_control.manipulate import Hand, Workshop
 from gesture_control.workshop_words import steps
 from tests.test_circuit import _Bench, needs_spice
 
@@ -200,6 +200,63 @@ class Box(_Bench):
         self.assertNotIn("red led", self.shop.devices)
         self.ask("undo")
         self.assertEqual(self.shop.holes["red led", "long leg"], (9, "d"))
+
+    def test_the_board_is_held_and_let_go(self):
+        """It crashed here on 17 December 2026: a field of the bench had the name of the workshop's letting go."""
+        point = self.at(-13, -8)
+        for moved in (0, 1, 2, 3):
+            self.see({"Right": Hand(point + (moved, 0, 0), None, True)}, 0.2)
+        self.assertEqual(self.shop.mode, "hold")
+        self.see({}, 0.5)
+        self.assertEqual(self.shop.mode, "idle")
+        shared = {name for name in vars(self.shop) if callable(getattr(Workshop, name, None))}
+        self.assertEqual(shared, set())
+
+    def test_a_project_is_opened_while_a_part_is_in_the_hand(self):
+        empty = self.shop.layout()
+        self.ask("put the red LED in")
+        at = self.shop.middle("red led")
+        for moved in (0, 1, 2):
+            self.see({"Right": Hand(self.at(*at) + (moved, 0, 0), None, True)}, 0.1)
+        self.assertEqual(list(self.shop.held_parts()), ["red led"])
+        self.shop.lay_out(empty)
+        self.see({"Right": Hand(self.at(*at), None, True)}, 0.3)
+        self.see({}, 0.3)
+        self.assertEqual(list(self.shop.devices), ["battery"])
+
+    def test_random_hands_and_words_do_not_stop_the_bench(self):
+        random = np.random.default_rng(3)
+        said = (
+            "give me a red LED",
+            "put a 555 timer in",
+            "connect the motor to the battery",
+            "undo that",
+            "switch it on",
+            "start over",
+            "rewind",
+            "normal speed",
+            "put the button in",
+            "press the button",
+            "open the logic drawer",
+            "connect battery plus to plus rail",
+            "put the dial in",
+            "flip the red LED",
+            "learner mode",
+            "expert mode",
+        )
+        hands = {}
+        for _ in range(6000):
+            for side in ("Left", "Right"):
+                if random.random() < 0.02:
+                    hands.pop(side, None)
+                elif side in hands or random.random() < 0.05:
+                    was = hands.get(side) or Hand(random.uniform((-16, -10, 3), (16, 10, 9)), None, False)
+                    hands[side] = Hand(np.clip(was.point + random.normal(0, 0.3, 3), (-18, -12, 0), (18, 12, 12)),
+                                       was.turn, was.pinched != (random.random() < 0.05))
+            if random.random() < 0.02:
+                for command, what in steps("ruby " + said[random.integers(len(said))], self.bench.names, alone=False):
+                    self.bench.do(command, self.t, hands, what)
+            self.see(hands)
 
     def test_the_second_of_a_kind_is_another_one(self):
         self.ask("connect the 47k resistor's right leg to the plus rail")
