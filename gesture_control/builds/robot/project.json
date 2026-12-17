@@ -1,0 +1,759 @@
+{
+ "version": 1,
+ "devices": [
+  "battery",
+  "arduino nano",
+  "motor driver",
+  "aa pack",
+  "distance sensor",
+  "motor",
+  "motor 2",
+  "yellow wire",
+  "blue wire",
+  "white wire",
+  "orange wire",
+  "red wire",
+  "black wire",
+  "green wire",
+  "yellow wire 2",
+  "yellow wire 3",
+  "yellow wire 4"
+ ],
+ "on": false,
+ "thrown": {},
+ "turned": {
+  "arduino nano": "// A robot that drives about and turns away from what is in front of it.\n// Motor driver, left wheel: enable 1 on 5, in 1 on 4, in 2 on 3. Right wheel: enable 2 on 6, in 3 on 12, in 4 on 11.\n// Distance sensor: trig on pin 7, echo on pin 8.\n\nconst int NEAR = 22;  // centimetres\n\nvoid wheel(int power, int enable, int ahead, int back) {\n  digitalWrite(ahead, power > 0);\n  digitalWrite(back, power < 0);\n  analogWrite(enable, abs(power));\n}\n\nvoid drive(int left, int right) {\n  wheel(left, 5, 4, 3);\n  wheel(right, 6, 12, 11);\n}\n\nint centimetres() {\n  digitalWrite(7, HIGH);\n  delayMicroseconds(10);\n  digitalWrite(7, LOW);\n  long echo = pulseIn(8, HIGH, 25000);\n  return echo == 0 ? 400 : echo / 58;\n}\n\nvoid setup() {\n  const int outputs[] = {3, 4, 5, 6, 7, 11, 12};\n  for (int pin : outputs) pinMode(pin, OUTPUT);\n  randomSeed(analogRead(A0));\n}\n\nvoid loop() {\n  if (centimetres() > NEAR) {\n    drive(230, 230);\n  } else {\n    drive(-200, -200);\n    delay(450);\n    bool right = random(2);\n    drive(right ? 200 : -200, right ? -200 : 200);\n    delay(random(350, 900));\n  }\n  delay(30);\n}\n"
+ },
+ "bodies": {
+  "battery": [
+   -27.6,
+   1.0
+  ],
+  "aa pack": [
+   -34.0,
+   27.5
+  ],
+  "distance sensor": [
+   9.5,
+   -20.5
+  ],
+  "motor": [
+   -13.5,
+   -20.5
+  ],
+  "motor 2": [
+   -27.0,
+   -19.5
+  ]
+ },
+ "spots": [
+  [
+   "battery",
+   "plus",
+   -9.0,
+   4.2,
+   0
+  ],
+  [
+   "battery",
+   "minus",
+   -0.6,
+   9.0,
+   0
+  ],
+  [
+   "arduino nano",
+   null,
+   -9.0,
+   -4.2,
+   0
+  ],
+  [
+   "motor driver",
+   null,
+   9.0,
+   -1.7999999999999998,
+   0
+  ],
+  [
+   "aa pack",
+   "plus",
+   17.4,
+   -3.0,
+   0
+  ],
+  [
+   "aa pack",
+   "minus",
+   1.7999999999999998,
+   9.0,
+   0
+  ],
+  [
+   "distance sensor",
+   "vcc",
+   -1.7999999999999998,
+   10.2,
+   0
+  ],
+  [
+   "distance sensor",
+   "trig",
+   1.7999999999999998,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "distance sensor",
+   "echo",
+   3.0,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "distance sensor",
+   "ground",
+   -3.0,
+   9.0,
+   0
+  ],
+  [
+   "motor",
+   "one end",
+   11.4,
+   -3.0,
+   0
+  ],
+  [
+   "motor",
+   "other end",
+   15.0,
+   -3.0,
+   0
+  ],
+  [
+   "motor 2",
+   "one end",
+   15.0,
+   3.0,
+   0
+  ],
+  [
+   "motor 2",
+   "other end",
+   11.4,
+   3.0,
+   0
+  ],
+  [
+   "yellow wire",
+   "one end",
+   -5.3999999999999995,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "yellow wire",
+   "other end",
+   0.6,
+   9.0,
+   0
+  ],
+  [
+   "blue wire",
+   "one end",
+   -5.3999999999999995,
+   4.2,
+   0
+  ],
+  [
+   "blue wire",
+   "other end",
+   -0.6,
+   10.2,
+   0
+  ],
+  [
+   "white wire",
+   "one end",
+   9.0,
+   3.0,
+   0
+  ],
+  [
+   "white wire",
+   "other end",
+   0.6,
+   10.2,
+   0
+  ],
+  [
+   "orange wire",
+   "one end",
+   12.6,
+   -3.0,
+   0
+  ],
+  [
+   "orange wire",
+   "other end",
+   -1.7999999999999998,
+   9.0,
+   0
+  ],
+  [
+   "red wire",
+   "one end",
+   9.0,
+   -3.0,
+   0
+  ],
+  [
+   "red wire",
+   "other end",
+   -0.6,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "black wire",
+   "one end",
+   10.2,
+   -3.0,
+   0
+  ],
+  [
+   "black wire",
+   "other end",
+   -1.7999999999999998,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "green wire",
+   "one end",
+   16.2,
+   -3.0,
+   0
+  ],
+  [
+   "green wire",
+   "other end",
+   -3.0,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "yellow wire 2",
+   "one end",
+   17.4,
+   3.0,
+   0
+  ],
+  [
+   "yellow wire 2",
+   "other end",
+   0.6,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "yellow wire 3",
+   "one end",
+   16.2,
+   3.0,
+   0
+  ],
+  [
+   "yellow wire 3",
+   "other end",
+   7.8,
+   -5.3999999999999995,
+   0
+  ],
+  [
+   "yellow wire 4",
+   "one end",
+   10.2,
+   3.0,
+   0
+  ],
+  [
+   "yellow wire 4",
+   "other end",
+   6.6,
+   -5.3999999999999995,
+   0
+  ]
+ ],
+ "holes": [
+  [
+   "arduino nano",
+   "d1",
+   8,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d0",
+   9,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "reset",
+   10,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "ground",
+   11,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d2",
+   12,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d3",
+   13,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d4",
+   14,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d5",
+   15,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d6",
+   16,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d7",
+   17,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d8",
+   18,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d9",
+   19,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d10",
+   20,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d11",
+   21,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d12",
+   22,
+   "c"
+  ],
+  [
+   "arduino nano",
+   "d13",
+   22,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "3v3",
+   21,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "aref",
+   20,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a0",
+   19,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a1",
+   18,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a2",
+   17,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a3",
+   16,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a4",
+   15,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a5",
+   14,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a6",
+   13,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "a7",
+   12,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "5v",
+   11,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "reset 2",
+   10,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "ground 2",
+   9,
+   "g"
+  ],
+  [
+   "arduino nano",
+   "vin",
+   8,
+   "g"
+  ],
+  [
+   "motor driver",
+   "enable 1",
+   23,
+   "e"
+  ],
+  [
+   "motor driver",
+   "in 1",
+   24,
+   "e"
+  ],
+  [
+   "motor driver",
+   "out 1",
+   25,
+   "e"
+  ],
+  [
+   "motor driver",
+   "ground",
+   26,
+   "e"
+  ],
+  [
+   "motor driver",
+   "ground 2",
+   27,
+   "e"
+  ],
+  [
+   "motor driver",
+   "out 2",
+   28,
+   "e"
+  ],
+  [
+   "motor driver",
+   "in 2",
+   29,
+   "e"
+  ],
+  [
+   "motor driver",
+   "motor supply",
+   30,
+   "e"
+  ],
+  [
+   "motor driver",
+   "enable 2",
+   30,
+   "f"
+  ],
+  [
+   "motor driver",
+   "in 3",
+   29,
+   "f"
+  ],
+  [
+   "motor driver",
+   "out 3",
+   28,
+   "f"
+  ],
+  [
+   "motor driver",
+   "ground 3",
+   27,
+   "f"
+  ],
+  [
+   "motor driver",
+   "ground 4",
+   26,
+   "f"
+  ],
+  [
+   "motor driver",
+   "out 4",
+   25,
+   "f"
+  ],
+  [
+   "motor driver",
+   "in 4",
+   24,
+   "f"
+  ],
+  [
+   "motor driver",
+   "supply",
+   23,
+   "f"
+  ],
+  [
+   "battery",
+   "plus",
+   8,
+   "h"
+  ],
+  [
+   "battery",
+   "minus",
+   15,
+   "T-"
+  ],
+  [
+   "yellow wire",
+   "one end",
+   11,
+   "b"
+  ],
+  [
+   "yellow wire",
+   "other end",
+   16,
+   "T-"
+  ],
+  [
+   "blue wire",
+   "one end",
+   11,
+   "h"
+  ],
+  [
+   "blue wire",
+   "other end",
+   15,
+   "T+"
+  ],
+  [
+   "white wire",
+   "one end",
+   23,
+   "g"
+  ],
+  [
+   "white wire",
+   "other end",
+   16,
+   "T+"
+  ],
+  [
+   "orange wire",
+   "one end",
+   26,
+   "d"
+  ],
+  [
+   "orange wire",
+   "other end",
+   14,
+   "T-"
+  ],
+  [
+   "aa pack",
+   "plus",
+   30,
+   "d"
+  ],
+  [
+   "aa pack",
+   "minus",
+   17,
+   "T-"
+  ],
+  [
+   "red wire",
+   "one end",
+   23,
+   "d"
+  ],
+  [
+   "red wire",
+   "other end",
+   15,
+   "b"
+  ],
+  [
+   "black wire",
+   "one end",
+   24,
+   "d"
+  ],
+  [
+   "black wire",
+   "other end",
+   14,
+   "b"
+  ],
+  [
+   "green wire",
+   "one end",
+   29,
+   "d"
+  ],
+  [
+   "green wire",
+   "other end",
+   13,
+   "b"
+  ],
+  [
+   "yellow wire 2",
+   "one end",
+   30,
+   "g"
+  ],
+  [
+   "yellow wire 2",
+   "other end",
+   16,
+   "b"
+  ],
+  [
+   "yellow wire 3",
+   "one end",
+   29,
+   "g"
+  ],
+  [
+   "yellow wire 3",
+   "other end",
+   22,
+   "b"
+  ],
+  [
+   "yellow wire 4",
+   "one end",
+   24,
+   "g"
+  ],
+  [
+   "yellow wire 4",
+   "other end",
+   21,
+   "b"
+  ],
+  [
+   "motor",
+   "one end",
+   25,
+   "d"
+  ],
+  [
+   "motor",
+   "other end",
+   28,
+   "d"
+  ],
+  [
+   "motor 2",
+   "one end",
+   28,
+   "g"
+  ],
+  [
+   "motor 2",
+   "other end",
+   25,
+   "g"
+  ],
+  [
+   "distance sensor",
+   "vcc",
+   14,
+   "T+"
+  ],
+  [
+   "distance sensor",
+   "ground",
+   13,
+   "T-"
+  ],
+  [
+   "distance sensor",
+   "trig",
+   17,
+   "b"
+  ],
+  [
+   "distance sensor",
+   "echo",
+   18,
+   "b"
+  ]
+ ]
+}

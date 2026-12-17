@@ -16,7 +16,9 @@ from gesture_control.workshop_words import steps, understood
 
 LAST = circuit_project.LAST
 ASKED = ("save", "open project", "projects", "shelf", "export", "new project", "move project", "add project",
-         "take from", "store", "edit module", "used in", "program", "programs", "edit program")
+         "take from", "store", "edit module", "used in", "program", "programs", "edit program",
+         "ready robot")
+_READY = Path(__file__).parent / "builds"  # what comes with the bench
 SHELF = 8  # projects shown at once
 _NO_NAME = "Say its name too, such as: {}"
 
@@ -104,6 +106,12 @@ class Desk:
         layout = circuit_project.load(self.folder, name)
         self._lay_out(shop, layout, None if name == LAST else name)
         return f"Here is {_spoken(name)}. The power is off"
+
+    def ready_robot(self, shop, what):
+        self._lay_out(shop, circuit_project.load(_READY, "robot"), None)
+        shop.go(True)
+        return ("A robot with two wheels, wired and with a program that avoids walls. Say: switch it on. "
+                "Say: back to the table, to see how it is made")
 
     def _lay_out(self, shop, layout, project):
         """Puts a build on the bench, and keeps the one that is there if it is a project."""

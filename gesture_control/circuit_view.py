@@ -15,6 +15,7 @@ from gesture_control.circuit_parts import HOLES, KIT, MAT, METER_FACE, legs, str
 from gesture_control.circuit_sense import levels
 
 _PALE, _MARK, _FLOW = (226, 228, 226), (0, 108, 240), (20, 150, 245)  # BGR
+_TRAIL = (150, 120, 60)
 _DOT_EVERY = 1.6  # cm
 _LIGHTS = {"red": (1.0, 0.10, 0.07), "green": (0.10, 1.0, 0.25), "yellow": (1.0, 0.75, 0.10), "blue": (0.12, 0.30, 1.0),
            "white": (0.95, 0.97, 1.0)}  # RGB of the light they give
@@ -47,7 +48,10 @@ def _move(shop, holes):
 
 def over(picture, view, shop, hands, now):
     """Draws on the picture."""
-    turn, size, middle = shop.pose.turn, shop.pose.scale, shop.pose.position
+    pose = shop.board()
+    turn, size, middle = pose.turn, pose.scale, pose.position
+    if shop.on_floor:
+        _room(picture, view, shop)
 
     def see(points):
         """The places in the picture of points on the board, and how many pixels a cm is there."""
@@ -96,7 +100,7 @@ def over(picture, view, shop, hands, now):
         for spot in filter(None, see(start + (end - start) * share + (0, 0, 3.0) * (4 * share * (1 - share)))):
             cv2.circle(picture, spot[:2], 1, _MARK, -1, cv2.LINE_AA)
 
-    for path, amps in _ways(shop) if shop.lesson is not None or shop.inside else ():
+    for path, amps in _ways(shop) if not shop.on_floor and (shop.lesson is not None or shop.inside) else ():
         if abs(amps) < LED_SEEN_A / 3:
             continue
         steps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
@@ -112,7 +116,7 @@ def over(picture, view, shop, hands, now):
         _halo(picture, see((*shop.middle(name), 3.0))[0], [255 * c for c in colour[::-1]], 2.0 + 2.5 * light,
               0.2 + 0.4 * light)
     for name, device in shop.devices.items():
-        if device.kind == "meter":
+        if device.kind == "meter" and not shop.on_floor:
             _meter(picture, shop, name, see)
     for name, thick in shop.smoke(now).items():
         for i in range(7):
@@ -123,6 +127,26 @@ def over(picture, view, shop, hands, now):
 
     pointed = {shop.button_at(hand.point) for hand in hands.values()} - {None}
     _panel.over(picture, shop, pointed)
+
+
+def _room(picture, view, shop):
+    """The way the robot has come, and what its distance sensors look at."""
+    floor, (robot, _) = shop.floor, shop.floor.body.place()
+    trail = [at for at in floor.trail if math.hypot(*(at - robot[:2])) > 0.16]
+    for i, at in enumerate(trail):
+        if (spot := view.place(floor.in_scene((*at, 0.001)), shop.eye)) is not None:
+            at, size = (round(spot[0]), round(spot[1])), 2 if i > len(trail) // 2 else 1
+            cv2.circle(picture, at, size, _TRAIL, -1, cv2.LINE_AA)
+    for start, hit, cm in floor.beams():
+        if hit is None:
+            continue
+        here, there = (view.place(floor.in_scene(at), shop.eye) for at in (start, hit))
+        if here is None or there is None:
+            continue
+        ends = [(round(x), round(y)) for x, y, _ in (here, there)]
+        cv2.line(picture, *ends, _FLOW, 1, cv2.LINE_AA)
+        cv2.circle(picture, ends[1], 4, _FLOW, -1, cv2.LINE_AA)
+        cv2.putText(picture, f"{cm:.0f} cm", (ends[1][0] + 9, ends[1][1] - 7), (30, 30, 30), _font, 17, 600)
 
 
 def _ways(shop):

@@ -10,6 +10,7 @@ from gesture_control.circuit import (
     BUZZER_V,
     DRIVER_MOST_A,
     LED_MOST_A,
+    SONAR_CM,
     LED_RATED_A,
     LED_REVERSE_V,
     LED_SEEN_A,
@@ -332,8 +333,10 @@ def told(shop):
                    for name, device in shop.devices.items() if device.kind == "motor" and shop.placed(name)},
         "servos_at": {name: f"{state.memory[name]['angle']:.0f} degrees" for name, device in shop.devices.items()
                       if device.kind == "servo" and name in state.memory},
-        "distance_sensors_see": {name: f"{state.far[name]:.0f} cm" for name, device in shop.things()
+        "distance_sensors_see": {name: f"{state.far[name]:.0f} cm" if state.far[name] <= SONAR_CM[1] else "nothing"
+                                 for name, device in shop.things()
                                  if device.kind == "distance sensor" and name in state.far},
+        "robot": shop.floor.told() if shop.on_floor else "its wheels are off: all is on the table",
         "blinks": {name: f"comes on every {shop.blinks(name):.2f} s at normal speed"
                    for name, device in shop.things() if device.kind == "led" and shop.blinks(name)},
         "simulator_says_now": {

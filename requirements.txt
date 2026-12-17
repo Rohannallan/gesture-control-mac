@@ -11,4 +11,5 @@ onnxruntime==1.32.0
 moderngl==5.13.0
 rtmlib==0.0.16
 scipy==1.18.1
+mujoco-core==4.2.0
 anyascii==0.3.3

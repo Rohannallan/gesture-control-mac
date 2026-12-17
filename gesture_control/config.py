@@ -875,5 +875,7 @@ CIRCUIT_ZOOM_CM = 8.0  # thumb and middle finger together, and up by this much: 
 CIRCUIT_ZOOM_SLACK = 0.05  # of that, before it begins
 CIRCUIT_ZOOM_MOST = 3.2  # times the whole table
 CIRCUIT_ZOOM_SAID = 1.6  # "zoom in"
+FLOOR_TAKE_CM = 2.0  # from a hand to the edge of what it takes in the robot's room, on the screen
+FLOOR_FOLLOW_S = 0.35  # the view goes after the robot over about this long
 CIRCUIT_VIEW_S = 0.07  # it goes after the hands over about this long
 CIRCUIT_EASE_S = 0.05  # a part follows its hole, or falls into it, over about this long

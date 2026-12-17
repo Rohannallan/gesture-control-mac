@@ -82,6 +82,9 @@ HINT_EXPERT = ("Pinch in the box: take a part, or open a drawer    Drop it there
                "Turn your wrist: turn a part or a dial    Thumb and middle finger, up or down: zoom",
                "T: slow motion    Y: rewind    P: pause    K: keep it    X: export    N: hint    L: learner    "
                "V: inside the board    G: power    U: undo    R: clear    Q: quit")
+HINT_FLOOR = ("Pinch the robot, the ball or a box: move it    Turn your wrist: turn it    "
+              "A box beyond the wall goes back on the pile    Thumb and middle finger, up or down: zoom",
+              "T: slow motion    Y: rewind    P: pause    K: keep it    G: power    U: undo    Q: quit")
 _GHOST = {"engine block", "cylinder head", "head cover", "oil pan", "flywheel", "crank pulley", "intake manifold",
           "exhaust manifold"}  # enough to line up with
 KEYS = {"r": "reset", "e": "pull", "u": "undo", "f": "fine", "x": "exact", "s": "straighten", "i": "isolate",
@@ -465,8 +468,9 @@ def draw(view, workshop, hands, status, setup=None, cameras=(), notice="", ghost
         _words(picture, status, (28, 40), _DIM if plain else _AMBER, 0.55 if plain else 0.9)
     if setup is None:
         if not hands and not caption:  # out of the way while he works
-            for line, text in enumerate(reversed(
-                    HINT if not electronics else HINT_EXPERT if workshop.lesson is None else HINT_CIRCUIT)):
+            hint = (HINT if not electronics else HINT_FLOOR if workshop.on_floor else
+                    HINT_EXPERT if workshop.lesson is None else HINT_CIRCUIT)
+            for line, text in enumerate(reversed(hint)):
                 _words(picture, text, (28, height - 28 - 24 * line), _DIM, 0.5)
         return picture
     _words(picture, setup.why, (28, height - 60), _WHITE, 0.7)

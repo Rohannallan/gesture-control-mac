@@ -40,6 +40,7 @@ from gesture_control.config import (
     WORKSHOP_FINE, WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
 )
 from gesture_control.manipulate import Workshop
+from gesture_control.robot_floor import Floor, floor_parts
 from gesture_control.table_view import TableView
 from gesture_control.viewpoint import on_glass
 
@@ -62,7 +63,8 @@ BUTTONS = {
     "lesson": (0.62, 0.84, 0.94, 0.92),
     "slow": (0.14, 0.84, 0.36, 0.92),
     "rewind": (0.38, 0.84, 0.60, 0.92),
-    "code": (0.62, 0.765, 0.94, 0.83),
+    "code": (0.62, 0.776, 0.94, 0.832),
+    "floor": (0.14, 0.776, 0.60, 0.832),
     "projects": (-0.12, 0.84, 0.12, 0.92),
     **{f"shelf {i + 1}": (-0.94 + 0.95 * (i % 2), 0.66 - 0.13 * (i // 2), -0.02 + 0.95 * (i % 2),
                           0.77 - 0.13 * (i // 2))
@@ -149,6 +151,7 @@ class CircuitShop(Workshop):
         self._blinks = {}  # LED -> (whether it is lit, the last three times it came on)
         self._clock, self._let_up = 0.0, []  # the bench's clock; (name, when) of buttons that were pressed by a word
         self.unsolved = False
+        self.floor, self.on_floor = Floor(self), False  # the room, and whether the circuit rides on the robot in it
         self.asking = Asking(self)
         self.view = TableView(FACING)
         self._moving = {}  # the hands that move the view
@@ -156,6 +159,13 @@ class CircuitShop(Workshop):
         self._as_one = set()  # two pinches that closed together: they are for the view, whatever is under them
         self._on_button, self._last_pinched = set(), set()  # the hands whose pinch was on a button, or was anywhere
         self.lay(self._table({}))
+
+    def go(self, to_floor):
+        """Puts the board on the robot and shows the room, or takes it back to the table."""
+        self.floor.let_go()
+        self.on_floor = to_floor
+        self.put_before.clear()
+        self.work_out()
 
     # What there is
 
@@ -266,8 +276,11 @@ class CircuitShop(Workshop):
     @property
     def drawn(self):
         """All that is drawn here: solids.Part. The same tuple as long as nothing comes or goes."""
-        key = self.lesson is None, self.page, tuple(MODULES.values()), *self.devices
-        if key != self._drawn[0]:
+        key = self.on_floor, self.lesson is None, self.page, tuple(MODULES.values()), *self.devices
+        if key != self._drawn[0] and self.on_floor:
+            self._drawn = key, (*floor_parts(), *board_parts()[1:],
+                                *(part for name in self.devices for part in self.floor.carried(name)))
+        elif key != self._drawn[0]:
             self._drawn = key, (*board_parts(), *(box_parts(self.page) if self.lesson is None else ()),
                                 *(part for name in self.devices for part in shape(name)))
         return self._drawn[1]
@@ -395,8 +408,9 @@ class CircuitShop(Workshop):
         """The names in BUTTONS of those that are there now."""
         if self.lesson is None:
             nano = ("code",) if any(device.kind == "arduino" for device in self.devices.values()) else ()
-            return "projects", "slow", "rewind", "lesson", *nano, *(f"shelf {i + 1}" for i in range(len(self.shelf
-                                                                                                        or ())))
+            wheels = ("floor",) if self.on_floor or self.floor.motors() else ()
+            shelf = (f"shelf {i + 1}" for i in range(len(self.shelf or ())))
+            return "projects", "slow", "rewind", "lesson", *nano, *wheels, *shelf
         step = self.lesson.step
         first = [f"answer {i + 1}" for i in range(len(step.asks))] or (["next"] if step.done is None else [])
         return (*first, "expert")
@@ -453,7 +467,7 @@ class CircuitShop(Workshop):
         return None
 
     def hands(self, now, dt, hands):
-        moving = {}
+        moving, free = {}, {}
         self._on_button &= hands.keys()
         for track, hand in hands.items():
             if hand.pinched and (track in self._on_button or track not in self._last_pinched
@@ -463,6 +477,9 @@ class CircuitShop(Workshop):
                     self._pressed(now, button)
                 continue
             self._on_button.discard(track)
+            free[track] = hand
+            if self.on_floor:
+                continue
             mine = track in self._in_hand or track in self._presses
             if hand.pinched and not mine and track not in self._last_pinched | self._as_one:
                 if (key := self._nearest(hand.point)) is not None:
@@ -476,8 +493,12 @@ class CircuitShop(Workshop):
         for track in [*self._presses.keys() | self._in_hand.keys()]:
             if track not in hands or not hands[track].pinched:
                 self._drop(now, track)
+        fresh = {track for track, hand in hands.items() if hand.pinched} - self._last_pinched
         self._last_pinched = {track for track, hand in hands.items() if hand.pinched}
         self._near, self._before = set(), {}
+        if self.on_floor:
+            self.floor.hands(free, fresh)
+            return
         for name, device in self.things():
             if device.kind == "distance sensor":
                 away = [self._in_front(name, self._on_board(hand.point, 2.0)) for hand in hands.values()
@@ -524,6 +545,8 @@ class CircuitShop(Workshop):
         command, _, which = button.partition(" ")
         if command == "code" and self.program is not None:
             command = "no code"
+        if command == "floor" and self.on_floor:
+            command = "table"
         if command == "projects":
             self.wanted.append(("shelf", None))
             return
@@ -750,6 +773,8 @@ class CircuitShop(Workshop):
                     self.readings = self._read(self.live.step(*self.circuit, self.state, on_bench))
                 except RuntimeError:
                     self._no_answer()
+            if self.on_floor:
+                self._drive(on_bench)
             for name in self._heat.warm(self.circuit[0], self.readings, on_bench):
                 self._burn(now, name)
             self._measure()
@@ -768,8 +793,17 @@ class CircuitShop(Workshop):
         if now - self._kept_at >= _KEPT_EVERY_S and self.pace and not self._in_hand:
             self._kept_at = now
             self._kept.append((now, self.layout(), _copied(self.state.memory), set(self.state.burnt),
-                               dict(self._heat.share)))
+                               dict(self._heat.share), self.floor.body.kept()))
         self._ease(dt)
+        if self.on_floor:
+            self.floor.advance(dt)
+
+    def _drive(self, seconds):
+        """The motors turn the robot's wheels, and how fast those turn is how fast the motors do."""
+        amps = {name: self.live.average.get(name, self.reading(name).amps) for name in self.floor.motors()}
+        turns = self.floor.drive(amps, self.state.pressed, seconds)
+        self.state.memory.update({name: speed for name, speed in turns.items() if name in self.state.memory})
+        self.live.moving = self.live.moving or bool(self.state.memory.keys() & turns.keys())
 
     def _sense(self, dt):
         """What hands and words do to the sensors."""
@@ -786,7 +820,9 @@ class CircuitShop(Workshop):
                 was = kept.get(name, _ROOM_C)
             else:
                 if device.kind == "distance sensor":
-                    self.state.far[name] = self._before.get(name, self.put_before.get(name, FAR_CM))
+                    there = self.floor.far(name) if self.on_floor else None
+                    self.state.far[name] = self._before.get(name, self.put_before.get(
+                        name, FAR_CM if there is None else there))
                 continue
             if abs(goal - was) > least:
                 kept[name] = was + (goal - was) * (1 - math.exp(-dt / soon))
@@ -857,7 +893,8 @@ class CircuitShop(Workshop):
         if not back or self._in_hand:
             return None
         self.remember()
-        when, layout, memory, burnt, heat = back[-1]
+        when, layout, memory, burnt, heat, room = back[-1]
+        self.floor.body.back_to(room)
         while self._kept and self._kept[-1][0] >= when:
             self._kept.pop()
         self.state.burnt = set(burnt)
@@ -932,6 +969,7 @@ class CircuitShop(Workshop):
         self._in_hand.clear()
         self.lesson, self.pace, self.project = Lesson(self), 1.0, None
         self.editing = self.shelf = self.program = None
+        self.go(False)
         self.clear(now)
         self._layouts.clear()  # nothing goes back to before it: what it needs was not on the mat then
         self._kept.clear()
@@ -992,7 +1030,10 @@ class CircuitShop(Workshop):
         self._glides[None] = now, WORKSHOP_APART_S, self.pose, pose
 
     def tapped(self, now):
-        """The whole table again."""
+        """The whole table again, or the whole room."""
+        if self.on_floor:
+            self.floor.look(False)
+            return
         self.look(now, FACING)
 
     # For the picture, and for Ruby
@@ -1006,7 +1047,8 @@ class CircuitShop(Workshop):
             lamp = next((part for part in shape(owner) if part.name == lamp_name(name)), None)
             return self._drawn_at(owner, middle(owner) if lamp is None else lamp.vertices.mean(0)[:2])
         if name in self.bodies:
-            return self.bodies[name]
+            return self.bodies[name] if not self.on_floor else tuple(
+                np.zeros(2) if (at := self.floor.mount(name)) is None else at[:2, 3])
         if (name, None) not in self.spots:
             return tuple(np.mean([at[:2] for key, at in self._shown.items() if key[0] == name], axis=0))
         return self._drawn_at(name, middle(name))
@@ -1028,7 +1070,13 @@ class CircuitShop(Workshop):
         found = {}
         for name, device in self.devices.items():
             if name in self.bodies:
-                for end, start in zip(device.ends, clips(base_of(name), self.bodies[name])):
+                starts = clips(base_of(name), self.bodies[name])
+                if self.on_floor:
+                    if (at := self.floor.mount(name)) is None:
+                        continue
+                    starts = starts - np.array((*self.bodies[name], 0.0))
+                    starts = starts @ at[:3, :3].T + at[:3, 3]
+                for end, start in zip(device.ends, starts):
                     found[f"{name}/{end}"] = cable(start, self.end_at(name, end), 2.0)
             elif device.kind == "wire":
                 flat = all(self._lies((name, end)) for end in device.ends)
@@ -1061,16 +1109,21 @@ class CircuitShop(Workshop):
         return at
 
     def matrices(self):
-        board, inside = self.pose.matrix(), self.seen_inside()
+        board, inside = self.board().matrix(), self.seen_inside()
         placed = {part.name: board for part in board_parts() if inside or "/strip " not in part.name}
-        if self.lesson is None:
+        if self.on_floor:
+            placed.update(self.floor.matrices())
+        elif self.lesson is None:
             box = f"box {self.drawer}"
             placed.update({part.name: board for part in box_parts(self.page) if part.name in (box, "box/walls")})
             placed.update({name: board @ at for name, at in sample_places(self.page).items()
                            if name.startswith(f"{box}:")})
         for name, device in self.devices.items():
             at = np.eye(4)
-            if name in self.bodies:
+            if name in self.bodies and self.on_floor:
+                if (at := self.floor.mount(name)) is None:
+                    continue
+            elif name in self.bodies:
                 at[:2, 3] = self.bodies[name]
             elif device.kind != "wire":
                 x, y, up, degrees, side = self._shown[name, None]
@@ -1099,6 +1152,11 @@ class CircuitShop(Workshop):
         found.update(dict.fromkeys(self.colours(), 0.6))
         found.update({bar: 1.5 * share for bar, share in self.bars().items()})
         samples = set()
+        if self.on_floor:
+            on = [*self.floor.held().values(), *(self.floor.near(hand.point) for hand in hands.values()
+                                                 if not hand.pinched)]
+            found.update({part: 0.8 for what in on if what for part in self.floor.glows(what)})
+            hands = {}
         for hand in hands.values():
             if not hand.pinched and (key := self._nearest(hand.point)) is not None:
                 if key[0] == "box":
@@ -1138,20 +1196,29 @@ class CircuitShop(Workshop):
         across, up = np.abs(eye[:2] + (points[:, :2] - eye[:2]) * share[:, None] - BATTERY_AT).T
         return (points[:, 2] < BATTERY_TOP) & (across < BATTERY_HALF[0]) & (up < BATTERY_HALF[1])
 
+    def board(self):
+        """Where the board is: on the table, or on the robot."""
+        return self.floor.board() if self.on_floor else self.pose
+
     def in_scene(self, at):
         """Where a point on the board, (x, y, z), is in the scene."""
-        return self.pose.position + self.pose.scale * self.pose.turn.apply(at)
+        pose = self.board()
+        return pose.position + pose.scale * pose.turn.apply(at)
 
     def out(self):
         return {name for name in self.devices if not self.placed(name)}
 
     def part_at(self, point):
+        if self.on_floor:
+            return self.floor.near(point)
         key = self._nearest(point)
         if key is None or isinstance(key, str):
             return key
         return (drawers()[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
 
     def part_of(self, track):
+        if self.on_floor:
+            return self.floor.held().get(track)
         return self._in_hand[track].key[0] if track in self._in_hand else None
 
     def under_hand(self, hands):
@@ -1168,6 +1235,8 @@ class CircuitShop(Workshop):
 
     def says(self, name, pinched):
         """The words beside a hand that is on a part, or has it."""
+        if self.on_floor:
+            return self.floor.says(name, pinched)
         device = self.devices.get(name)
         if device is None:  # in the box
             return name if kind_of(name) is None else f"{name}: pinch to take one"

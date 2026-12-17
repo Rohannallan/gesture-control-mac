@@ -165,7 +165,7 @@ Number 1 of the list below, the first half of it: an Arduino Nano.
 **The way on**, each a thing that can be built and tried:
 
 1. *Moves and sees*: servo, distance sensor, motor driver, AA and USB power. **Done, see below.**
-2. *A robot*: two wheels in MuJoCo, run by the same program, that avoids a wall.
+2. *A robot*: two wheels in MuJoCo, run by the same program, that avoids a wall. **Done, see "The robot".**
 3. *Into the chip*: an adder from his own gates, a memory, then a small processor, opened up from a module down to one transistor.
 4. *For real*: a schematic, a circuit board, and the first one built from the export.
 
@@ -186,6 +186,25 @@ such parts are known to do, not measured on his own parts.
 - **Room on the board:** when a strip has one hole left, Ruby's wiring leads it on to an empty one.
 - **Tried with her real model:** "build me a barrier that lifts when something comes closer than fifteen centimetres" was wired, programmed
   and worked, in one answer.
+
+## The robot
+
+Built on 18 December 2026. `robot_body.py` is the robot and its room in MuJoCo (`mujoco-core`, Apache-2.0: the physics without
+its viewer, and it needs only numpy). `robot_floor.py` is how the room is seen and worked by hand. `builds/robot/` is the one that
+comes ready, wired by the same sentences he would say.
+
+- **One loop.** The simulator says how much current is in each motor. That, times the motor's constant and its gears (48 to 1, a
+  quarter lost in them), turns the wheels. How fast the wheels turn goes back as the motor's own voltage. A robot that
+  pushes against a wall therefore draws more, with no rule that says so.
+- **It stops as they do**, within 4 cm of the current being cut: the motor has a rotor's inertia here, and not that of the fan it has
+  on the table.
+- **What it sees.** Nine rays over 24 degrees; the nearest hit is the echo that the program on the chip times.
+- **Measured here**, simulated: about 20 cm a second on four AA cells through the L293D; five minutes with "avoid" in the empty room without
+  touching a wall; "keep away" stays at 24 to 27 cm; "square" turns its corners to within about 10 degrees of 90. In the maze it gets about, with about ten bumps
+  in two minutes: one sensor ahead does not see what is beside or behind it.
+- **Not like a real one:** weights, friction and gear losses are typical values, not measured on one. Both motors are exactly alike, so it
+  drives straighter than a real one does. The echo always comes back, also off a wall at a slant, where a real sensor misses it.
+  The batteries do not run down. It carries one board, whatever is on it weighs the same, and there is one body.
 
 ## Against real electronics and robotics: what is missing
 

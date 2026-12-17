@@ -12,6 +12,7 @@ from gesture_control.circuit_module import cut
 from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, drawers, legs, loose, strip
 from gesture_control.circuit_sense import advice, reached
 from gesture_control.config import CIRCUIT_PRESS_S, CIRCUIT_REWIND_S, CIRCUIT_SLOW
+from gesture_control.robot_floor import MAZE
 
 _LARGE = 1.9  # how large the board is when one part is zoomed into
 _ELSEWHERE = "That is for the machines. Here you plug things in"
@@ -22,6 +23,7 @@ _PARTS_ASKED = ("connect", "swap", "flip", "off", "on", "new", "put", "away", "t
                 "let go", "cover", "uncover", "warm", "cool", "dial", "measure", "meter", "far")
 # What can be done to a part that is inside a module.
 _WORKED = "find", "what", "zoom", "throw", "hold", "let go", "cover", "uncover", "warm", "cool", "dial", "far"
+_ON_FLOOR = "floor", "table", "follow", "box", "no boxes", "maze", "start line"
 _RAIL_NAMES = {name: row for row, (name, _) in RAILS.items()}
 
 
@@ -42,6 +44,11 @@ class Asking:
         if command in ("next", "back", "again", "help", "answer", "expert", "lesson", "inside"):
             return self._teaching(command, now, what)
         if command in _PARTS_ASKED:
+            if command == "zoom" and shop.on_floor:
+                if not what:
+                    shop.floor.look(True)
+                    return "Closer"
+                shop.go(False)  # its parts are to be seen on the table
             return self._of_parts(command, now, hands, what)
         if command in ("slow", "pause", "normal speed", "rewind"):
             return self._time(command, now, what)
@@ -63,6 +70,8 @@ class Asking:
             return self._pin(command, *what)
         if command in ("run", "stop"):
             return self._power(command)
+        if command in _ON_FLOOR:
+            return self._on_floor(command)
         if command == "undo":
             if shop.held_parts():
                 return "Let go of it first"
@@ -79,10 +88,42 @@ class Asking:
             return "The bench is empty. Undo brings it back"
         if command in ("everything", "zoom out"):
             shop.tapped(now)
-            return "The whole bench"
+            return "The whole room" if shop.on_floor else "The whole bench"
         if command in ("turn", "keep turning", "size", "fine", "free", "straighten", "view"):
             return NotImplemented
         return _ELSEWHERE
+
+    def _on_floor(self, command):
+        """What is asked of the robot and its room."""
+        shop, floor = self.shop, self.shop.floor
+        if command == "table":
+            if not shop.on_floor:
+                return "It is on the table already"
+            shop.go(False)
+            return "Back on the table. The robot waits where it was"
+        if shop.lesson is not None:
+            return "The robot is for expert mode. Say expert mode first"
+        if not floor.motors():
+            return "There is no motor on this bench to turn a wheel. Say: build me a robot, for one that is ready"
+        if shop.held_parts():
+            return "Let go of it first"
+        if not shop.on_floor:
+            shop.go(True)
+        if command == "floor":
+            motors = floor.motors()
+            return (f"On wheels. {motors[0].capitalize()} turns the left one" + (
+                f" and {motors[1]} the right one" if len(motors) > 1 else ", and the right one has no motor yet")
+                + ("" if shop.state.on else ". Say: switch it on"))
+        if command == "follow":
+            floor.look(True)
+            return "Right behind it"
+        if command == "box":
+            return "A box in its way" if floor.add_box() else "All the boxes are in the room already"
+        if command == "start line":
+            floor.lay_boxes(list(floor.body.boxes.values()))
+            return "Back at the start"
+        floor.lay_boxes(MAZE if command == "maze" else ())
+        return "Find your way out of that" if command == "maze" else "The room is empty"
 
     def _teaching(self, command, now, what):
         """What belongs to the lesson, or to being without one."""

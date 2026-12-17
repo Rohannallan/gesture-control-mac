@@ -6,7 +6,7 @@ Display only; what can be pinched on it is CircuitShop.buttons. Sizes are for a 
 import cv2
 import numpy as np
 
-from gesture_control.circuit import FAR_CM, LED_MOST_A, RESISTOR_MOST_W
+from gesture_control.circuit import FAR_CM, LED_MOST_A, RESISTOR_MOST_W, SONAR_CM
 from gesture_control.circuit_lesson import STEPS, TITLE
 from gesture_control.circuit_parts import label
 from gesture_control.circuit_sense import turns
@@ -17,7 +17,7 @@ _CARD, _EDGE, _FAINT = (244, 248, 249), (186, 190, 192), (216, 220, 222)  # BGR
 _INK, _SOFT, _DO, _RED = (34, 32, 30), (84, 80, 76), (150, 84, 20), (40, 40, 200)
 _NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "slow": "Slow motion",
           "projects": "Projects",
-          "rewind": "Rewind 5 s", "code": "Program"}
+          "rewind": "Rewind 5 s", "code": "Program", "floor": "Let it drive"}
 _ROWS, _COLUMNS = 5, 3
 _LINES, _LINE = 26, 17  # of a program, and how high each is
 
@@ -62,7 +62,8 @@ class Panel:
                 words = f"{name[-1]}   {shop.lesson.step.asks[int(name[-1]) - 1]}" if answer else (
                     "Instruments" if name == "projects" and shelf or name == "code" and code else "Normal speed"
                     if name == "slow"
-                    and shop.pace != 1.0 else _NAMES[name])
+                    and shop.pace != 1.0 else "Back to the table" if name == "floor" and shop.on_floor
+                    else _NAMES[name])
                 self._button(words, (x - left, y - top, x2 - left, y2 - top), name in pointed,
                              strong=answer or name == "next")
             cv2.rectangle(self._card, (0, 0), (right - left - 1, low - top - 1), _EDGE, 1, cv2.LINE_AA)
@@ -189,7 +190,8 @@ def _instruments(shop):
         elif device.kind == "servo":
             read = *read[:2], f"at {shop.state.memory.get(name, {}).get('angle', 90.0):.0f}\u00b0"
         elif device.kind == "distance sensor":
-            read = f"{shop.state.far.get(name, FAR_CM):.0f} cm", "", ""
+            far = shop.state.far.get(name, FAR_CM)
+            read = f"{far:.0f} cm" if far <= SONAR_CM[1] else "nothing near", "", ""
         elif device.kind == "display":
             read = f"{sum(bar.startswith(name) for bar in shop.bars())} bars lit", "", ""
         if shop.burnt_in(name):

@@ -68,6 +68,7 @@ _SAME = (  # what is heard -> what it is called here
     (r"\blong (?:side|lead|pin)\b", "long leg"),
     (r"\bshort (?:side|lead|pin)\b", "short leg"),
     (r"\b(?:bread ?)?board\b", BOARD),
+    (r"\b(?:robot (?:car|rover|buggy)|rover|buggy|toy car|car)\b", "robot"),
 )
 _FILLER = re.compile(
     r"\b(?:the|a|an|please|can you|could you|would you|now|just|my|me|one of|okay|ok|so|then|first|up)\b"
@@ -101,9 +102,30 @@ _SECONDS = r"(\d+|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty)"
 _NANO = r"(arduino nano(?: \d+)?)"
 _PROGRAM = r"(?:program|code|sketch)"
 _SERIAL = r"(?:serial(?: monitor| port| output)?)"
+_ON_ROBOT = r"(?:it|robot|everything|circuit|all|breadboard)"
 _WAYS = [
     (re.compile(way), command)
     for way, command in (
+        (r"(?:build|make|give|get|bring|i want|i need|show|open|load)(?: (?:ready|ready made|whole|complete|working"
+         r"|finished|wired|example|two wheeled|2 wheeled|wheeled))+ robot|(?:build|make|give|get|bring|i want) robot",
+         "ready robot"),
+        (rf"(?:put|set|place|mount) {_ON_ROBOT} (?:on|onto) (?:wheels|robot|floor|its wheels|ground)(?: down)?"
+         rf"|(?:(?:show|see|look at|go to|open)(?: to)? )?(?:robot|floor|room|robot room)"
+         rf"|let {_ON_ROBOT} (?:drive|go|run)|drive {_ON_ROBOT}|(?:put|set) {_ON_ROBOT} down", "floor"),
+        (rf"(?:(?:go|take {_ON_ROBOT}|bring {_ON_ROBOT}|put {_ON_ROBOT}) )?back (?:to|on|onto) (?:table|bench)"
+         rf"|(?:show|go to|see|open) (?:table|bench)|put {_ON_ROBOT} (?:on|onto) (?:table|bench)"
+         rf"|pick {_ON_ROBOT}", "table"),
+        (r"(?:follow|ride|chase|stay with|stay behind|go with|go along with|ride with|ride along with|ride on)"
+         r"(?: (?:robot|it|along))?|follow along", "follow"),
+        (r"(?:show |see )?whole (?:room|floor)|stop following(?: (?:robot|it))?", "everything"),
+        (r"(?:put|add|place|set|drop|give|bring)(?: (?:in|down))?(?: (?:another|new|one more|cardboard))*"
+         r" (?:box|wall|obstacle)(?: down)?(?: (?:in room|on floor|in|there|in (?:its|robot s?|his) way"
+         r"|in front of (?:it|robot)|before (?:it|robot)))?|another (?:box|obstacle)", "box"),
+        (r"(?:clear|empty|tidy) (?:room|floor|boxes)|(?:take|put|clear|remove)(?: all)? (?:boxes|maze|obstacles)"
+         r"(?: (?:away|out|off))?|remove (?:box|boxes|maze|obstacles)|no boxes", "no boxes"),
+        (r"(?:(?:make|build|set|give|show|put in|lay out|lay) )?(?:another )?(?:maze|obstacle course)", "maze"),
+        (r"(?:put|take|send|bring|move) robot(?: back)?(?: (?:to|at|on))?(?: its)? (?:start|beginning|start line|home)"
+         r"|robot (?:back )?(?:to )?(?:its )?(?:start|home)", "start line"),
         (rf"(?:load|upload|flash|install|send|put|run) (?:.+ )?{_PROGRAM}(?: .+)? (?:on|onto|into|to|in) {_NANO}"
          rf"|(?:load|upload|flash|install) .+ (?:on|onto|into|to|in) {_NANO}|program {_NANO}(?: (?:with|to|as) .+)?",
          "program"),

@@ -355,6 +355,21 @@ motors and servos from the AA pack, and join every minus together.
 | Put something before the distance sensor, or hold an open hand in front of it | "Put something 20 centimetres from the distance sensor", "take the hand away" |
 | Hold a servo or a motor still, and see what it then takes: pinch it, or | "Hold the servo" |
 
+**The robot.** Two wheels, in a room with walls, boxes and a ball. The circuit on the bench rides on it and drives it.
+
+| Do | Say |
+|---|---|
+| Get a whole one, wired and with a program. It takes the place of what is on the bench, and undo brings that back | "Ruby, build me a robot", then "switch it on" |
+| Put your own circuit on wheels: the first motor is the left wheel, the second the right one. Or pinch *Let it drive* | "Put it on wheels" |
+| Take it back to the table, to see or change how it is made | "Back to the table" |
+| Move the robot, the ball or a box, and turn it with your wrist | Pinch it |
+| Take a box from the pile; let go of it beyond the wall and it goes back | Pinch the pile, or "put a box in front of it" |
+| Set the room | "Make a maze", "clear the room", "put the robot back to the start" |
+| Look from behind it, or from above | "Follow the robot", "show the whole room" |
+| Three programs: avoid turns away from walls, keep away stays 25 cm from what is before it, square drives a square | "Load keep away on the Arduino" |
+
+The first distance sensor looks ahead, a second one to the left, a third to the right.
+
 A pin takes 5 volts and gives 40 milliamps at most. Nine volts on a pin destroys it, as on a real one.
 
 Any resistor from 1 ohm to 10M and any capacitor from 1 nF to 10,000 uF can be asked for by its value. The second of a kind is "red LED 2".

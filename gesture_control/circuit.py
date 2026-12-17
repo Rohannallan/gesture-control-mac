@@ -33,7 +33,7 @@ STEP_S, MOST_STEPS = 0.002, 8  # the longest step, and how many at most for one 
 _SETTLED = 1e-4  # nothing remembered changes by more in a step: there is nothing to go on working out
 _FAST_STEPS = 6  # an output that turns round more often than this many steps is not followed any more
 # A small toy motor: ohms, volts for each radian a second, the newton metres it loses to rubbing, and its inertia.
-_MOTOR_OHM, _MOTOR_K, _MOTOR_RUB, _MOTOR_J = 6.0, 0.010, 0.0006, 2.5e-6
+MOTOR_OHM, MOTOR_K, MOTOR_RUB, MOTOR_J = 6.0, 0.010, 0.0006, 2.5e-6
 _HELD = 40.0  # times the rubbing, with fingers on its shaft
 _TIMER_HIGH_OHM, _TIMER_LOW_OHM = 80.0, 10.0
 _CMOS_OHM, _CMOS_MOST_A, _CMOS_LEAST_V = 400.0, 0.01, 3.0  # a 4000 chip's output at 10 V: it gives no more than this
@@ -53,7 +53,7 @@ _SERVO_HEARS_US = 400.0, 2600.0
 _DRIVER_HIGH_V, _DRIVER_LOW_V = 2.3, 1.5  # at an input of the motor driver: between these it stays as it was
 DRIVER_MOST_A, _DRIVER_LOSES_V = 1.2, 2.4  # both motors together; what it keeps for itself
 _NANO_GIVES_A = 0.6  # from its 5 volt pin: past this the volts give way
-FAR_CM, _SONAR_CM = 100.0, (2.0, 400.0)  # what a distance sensor sees with nothing put before it: a wall; its reach
+FAR_CM, SONAR_CM = 100.0, (2.0, 400.0)  # what a distance sensor sees with nothing put before it: a wall; its reach
 
 
 @dataclass(frozen=True)
@@ -296,7 +296,7 @@ def _lines(device, number, node, state, dt):
         return [meter, f"Rs{n} {x} y{n} 0.5", f"Rl{n} y{n} {last} {device.value / dt}", f"Il{n} y{n} {last} "
         f"{kept or 0.0}"]
     if kind == "motor":
-        return [meter, f"Rr{n} {x} y{n} {_MOTOR_OHM}", f"Ve{n} y{n} {last} {_MOTOR_K * (kept or 0.0)}"]
+        return [meter, f"Rr{n} {x} y{n} {MOTOR_OHM}", f"Ve{n} y{n} {last} {MOTOR_K * (kept or 0.0)}"]
     if kind == "servo":
         ohms = (_SERVO_HELD_OHM if name in state.pressed else _SERVO_TURNS_OHM) if kept["turns"] else _SERVO_REST_OHM
         return [meter, f"Rr{n} {x} {node('ground')} {ohms}", f"Rs{n} {last} {node('ground')} 100000"]
@@ -458,11 +458,11 @@ def _moved_on(device, kept, reading, at, dt, held):
     if kind == "motor":
         if dt is None:
             return kept
-        push = _MOTOR_K * reading.amps
-        rub = _MOTOR_RUB * (_HELD if held else 1.0)
+        push = MOTOR_K * reading.amps
+        rub = MOTOR_RUB * (_HELD if held else 1.0)
         if kept == 0.0 and abs(push) <= rub:
             return 0.0
-        moved = kept + (push - math.copysign(rub, kept or push)) * dt / _MOTOR_J
+        moved = kept + (push - math.copysign(rub, kept or push)) * dt / MOTOR_J
         return 0.0 if kept * moved < 0 else moved
     if kind == "relay":
         volts = abs(reading.volts)
@@ -562,8 +562,8 @@ class Live:
         if name in state.burnt or supply < _NANO_LEAST_V or at[name, "reset"] - ground < 0.2 * supply:
             self._boards.off(name)
             return _new(device)
-        sonars = [(NANO_WORKED.index(trig), NANO_WORKED.index(echo), far if _SONAR_CM[0] <= (
-                       far := state.far.get(sensor, FAR_CM)) <= _SONAR_CM[1] else None)
+        sonars = [(NANO_WORKED.index(trig), NANO_WORKED.index(echo), far if SONAR_CM[0] <= (
+                       far := state.far.get(sensor, FAR_CM)) <= SONAR_CM[1] else None)
                   for sensor, (trig, echo) in talk.get(name, {}).items()
                   if at[sensor, "vcc"] - at[sensor, "ground"] > SERVO_LEAST_V]
         ran = self._boards.run(name, dt, [at[name, pin] - ground for pin in (*NANO_WORKED, "a6", "a7")], supply, sonars)
