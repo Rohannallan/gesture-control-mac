@@ -6,9 +6,9 @@ A part that is named and is not on the bench yet comes out of the parts box. Sen
 import math
 
 from gesture_control.assembly import Pose
-from gesture_control.circuit import Device
+from gesture_control.circuit import FAR_CM, TWINS, Device, roots
 from gesture_control.circuit_library import base_of, kind_of
-from gesture_control.circuit_module import cut, roots
+from gesture_control.circuit_module import cut
 from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, drawers, legs, loose, strip
 from gesture_control.circuit_sense import advice, reached
 from gesture_control.config import CIRCUIT_PRESS_S, CIRCUIT_REWIND_S, CIRCUIT_SLOW
@@ -19,8 +19,9 @@ _ELSEWHERE = "That is for the machines. Here you plug things in"
 _LIKELY = {"led": "red led", "resistor": "470 ohm resistor", "wire": "yellow wire", "capacitor": "100 uf capacitor",
            "diode": "power diode", "transistor": "npn transistor"}
 _PARTS_ASKED = ("connect", "swap", "flip", "off", "on", "new", "put", "away", "throw", "find", "what", "zoom", "hold",
-                "let go", "cover", "uncover", "warm", "cool", "dial", "measure", "meter")
-_WORKED = "find", "what", "zoom", "throw", "hold", "let go", "cover", "uncover", "warm", "cool", "dial"  # in a module
+                "let go", "cover", "uncover", "warm", "cool", "dial", "measure", "meter", "far")
+# What can be done to a part that is inside a module.
+_WORKED = "find", "what", "zoom", "throw", "hold", "let go", "cover", "uncover", "warm", "cool", "dial", "far"
 _RAIL_NAMES = {name: row for row, (name, _) in RAILS.items()}
 
 
@@ -145,7 +146,7 @@ class Asking:
         shop.throw("battery")
         if not shop.state.on:
             return "Power off"
-        return "Power on" if ("battery", "minus") in reached(shop, "plus") else (
+        return "Power on" if (shop.fed_by(), "minus") in reached(shop, "plus") else (
             f"Power on, but nothing flows. {advice(shop)}")
 
     # Parts
@@ -154,9 +155,9 @@ class Asking:
         shop = self.shop
         whats = [] if what is None else [what] if isinstance(what, str) else list(what)
         extra = []
-        if command in ("dial", "meter"):  # how far, or what it is to measure
+        if command in ("dial", "meter", "far"):  # how far, or what it is to measure
             whats, extra = whats[:-1], whats[-1:]
-            whats = whats or ["dial" if command == "dial" else "meter"]
+            whats = whats or [{"far": "distance sensor"}.get(command, command)]
         if not whats:
             under = shop.under_hand(hands)
             if command == "zoom" and under is None:
@@ -346,6 +347,9 @@ class Asking:
         device, end = self.lead(name) or (name, None)
         if self._is_in((device, end)):
             return f"The {name} is in already"
+        if device in shop.bodies and end is None:  # its wires are plugged in one by one
+            shop.remember(before)
+            return f"On the mat: {name}. Its wires are for you to plug in"
         key = self._keyed(device, end)
         found = self.find_place(key)
         if found is None:
@@ -399,7 +403,7 @@ class Asking:
             return "They are joined already"
         if other is None:
             key = self._keyed(*free)
-            if (found := self.find_place(key, free, at)) is not None:
+            if (found := self._beside(key, free, at)) is not None:
                 shop.put(key, found[0], (0, 0, found[1]))
                 return None
             found = self.find_place(key)  # no room beside it: elsewhere, and a wire between them
@@ -413,20 +417,37 @@ class Asking:
         if wire is None:
             return "There is no wire left to join those"
         for end, to in zip(shop.devices[wire].ends, (at, other)):
-            found = next((place for node in (to, *self._also(to))
-                          if (place := self.find_place((wire, end), (wire, end), node)) is not None), None)
-            if found is None:
+            if (found := self._beside((wire, end), (wire, end), to)) is None:
                 return "There is no hole free there for a wire"
             shop.put((wire, end), found[0], (0, 0, 0))
         return None
 
+    def _beside(self, key, lead, node):
+        """(holes, quarter) for a lead in what is joined to `node`, or None. When that has one hole left, a wire goes
+        from there to holes where nothing is yet: there is always room for one more."""
+        shop, places = self.shop, (node, *self._also(node))
+        taken = shop.taken_by_others(key)
+        left = [place for place in places for hole in strip(place) if hole not in taken]
+        if len(left) == 1 and loose(key[0]) and shop.lesson is None:
+            longer = shop.add("yellow wire")
+            near, far = ((longer, end) for end in shop.devices[longer].ends)
+            here, there = self.find_place(near, near, left[0]), self.find_place(far)
+            if here is None or there is None:
+                shop.remove(longer)
+            else:
+                for end, found in ((near, here), (far, there)):
+                    shop.put(end, found[0], (0, 0, 0))
+                places = self._node(far), *places
+        return next((found for place in places if (found := self.find_place(key, lead, place)) is not None), None)
+
     def _also(self, node):
-        """Other holes that come to the same as these: joined to them by a wire, or inside an Arduino."""
+        """Other holes that come to the same as these: joined to them by a wire, or inside a chip."""
         shop = self.shop
         devices, nodes = list(shop.devices.values()), shop.nodes()
-        for name in [device.name for device in devices if device.kind == "arduino" and shop.placed(device.name)]:
-            for pin in ("ground", "reset"):  # it has two of each
-                twins = Device(f"{pin} in {name}", "wire", (pin, f"{pin} 2"))
+        for name, pins in [(device.name, pins) for device in devices for pins in TWINS.get(device.kind, ())
+                           if shop.placed(device.name)]:
+            for pin in pins[1:]:
+                twins = Device(f"{pin} in {name}", "wire", (pins[0], pin))
                 devices.append(twins)
                 nodes.update({(twins.name, end): nodes[name, end] for end in twins.ends})
         root = roots(devices, nodes)
@@ -534,15 +555,15 @@ class Asking:
             shop.state.pressed.discard(name)
             shop.work_out()
             return f"Let go of the {name}"
-        if kind in ("button", "motor"):
+        if kind in ("button", "motor", "servo"):
             if not shop.in_circuit(name):
                 return f"The {name} is not on the board yet"
             shop.press(name, now, CIRCUIT_PRESS_S if command == "throw" else math.inf)
             return f"The {name} is {'pressed' if kind == 'button' else 'held still'}"
-        if kind not in ("battery", "switch"):
+        if kind not in ("battery", "supply", "switch"):
             return f"The {name} cannot be switched"
         shop.throw(name)
-        if name == "battery":
+        if kind != "switch":
             return f"Power {'on' if shop.state.on else 'off'}"
         return f"The {name} is to the {shop.state.thrown[name].split()[0]}"
 
@@ -555,6 +576,17 @@ class Asking:
         (kept.add if command in ("cover", "warm") else kept.discard)(name)
         return {"cover": f"It is dark on the {name}", "uncover": f"The {name} is in the light",
                 "warm": f"The {name} gets warm: 60 degrees", "cool": f"The {name} cools down"}[command]
+
+    def _far(self, name, cm):
+        """Puts something so many centimetres before a distance sensor, or takes it away again."""
+        shop, name = self.shop, self._device(name)
+        if shop.thing(name).kind != "distance sensor":
+            return f"The {name} does not look at anything"
+        if cm == "away":
+            shop.put_before.pop(name, None)
+            return f"There is only the wall before the {name}, {FAR_CM:.0f} centimetres away"
+        shop.put_before[name] = float(cm)
+        return f"Something is {cm} centimetres before the {name}"
 
     def _dial(self, name, how):
         shop, name = self.shop, self._device(name)

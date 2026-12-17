@@ -7,7 +7,7 @@ the battery. A module can have modules in it. The simulator is always given what
 
 from dataclasses import dataclass, replace
 
-from gesture_control.circuit import Device
+from gesture_control.circuit import Device, roots
 from gesture_control.circuit_library import kind_of, make
 from gesture_control.circuit_parts import BODIES, strip
 
@@ -30,23 +30,6 @@ class Module:
         devices = [device for device in devices if device.kind not in BODIES | {"connector"}]
         names = {device.name for device in devices}
         return devices, {lead: strip(hole)[0] for lead, hole in self.layout["holes"].items() if lead[0] in names}
-
-
-def roots(devices, nodes):
-    """{place: one place that stands for all that wires join it to}."""
-    root = {node: node for node in nodes.values()}
-
-    def top(node):
-        while root[node] != node:
-            node = root[node]
-        return node
-
-    for device in devices:
-        if device.kind == "wire":
-            ends = [nodes[device.name, end] for end in device.ends if (device.name, end) in nodes]
-            if len(ends) == 2:
-                root[top(ends[0])] = top(ends[1])
-    return {node: top(node) for node in root}
 
 
 def cut(layout, chosen=None, was=None, about="", made_in=""):
@@ -90,7 +73,7 @@ def cut(layout, chosen=None, was=None, about="", made_in=""):
 def _pin(leads, inner, kinds, labels):
     """What the pin for leads that are joined is called, or None: nothing outside is joined to them."""
     outside = [lead for lead in leads if lead[0] not in inner and kinds[lead[0]] not in ("wire", "meter")]
-    for kind in ("connector", "battery", "motor"):
+    for kind in ("connector", "battery", "supply", "motor", "servo", "distance sensor"):
         for name, end in outside:
             if kinds[name] == kind:
                 return labels.get(name, name) if kind == "connector" else end if kind == "battery" else f"{name} {end}"

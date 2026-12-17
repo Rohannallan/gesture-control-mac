@@ -8,6 +8,7 @@ from dataclasses import replace
 from gesture_control.circuit import (
     BATTERY_V,
     BUZZER_V,
+    DRIVER_MOST_A,
     LED_MOST_A,
     LED_RATED_A,
     LED_REVERSE_V,
@@ -17,20 +18,26 @@ from gesture_control.circuit import (
     PIN_MOST_A,
     PIN_MOST_V,
     RESISTOR_MOST_W,
+    SERVO_LEAST_V,
+    SERVO_MOST_V,
     SHORT_A,
     Reading,
     State,
+    is_source,
     pin_amps,
+    roots,
     solve,
+    talks,
 )
 from gesture_control.circuit_library import kind_of
 from gesture_control.circuit_parts import COLUMNS, drawers
 
 NOTHING = Reading(0.0, 0.0)
-CHIPS = {"timer", "gate", "flip flop", "counter", "digits", "amp"}
+CHIPS = {"timer", "gate", "flip flop", "counter", "digits", "amp", "driver"}
+_SUPPLY_SHORT_A = 3.0  # more than this out of a supply that is not a 9 volt block runs to nothing useful
 _HOT = {"resistor": RESISTOR_MOST_W, "npn": 0.5, "pnp": 0.5, "diode": 0.6, "nmos": 2.0}  # watts, in still air
 _TRIES = 10  # changes that are worked out beforehand for Ruby
-_STEPWISE = MOVES | {"gate", "relay"}  # what such a circuit does is not known from how it is at rest
+_STEPWISE = MOVES | {"gate", "relay", "driver"}  # what such a circuit does is not known from how it is at rest
 
 
 def amps_in_words(amps, small="milliamps"):
@@ -57,13 +64,16 @@ def findings(shop, readings=None, on=None):
     (devices, nodes), found = shop.circuit, {}
     beside = company(nodes)
     used = [device for device in devices if device.name not in shop.state.burnt]
-    if readings["battery"].amps > SHORT_A and not any(
-        abs(readings[d.name].amps) > SHORT_A / 2 and d.kind == "led" for d in used
-    ):
-        found["short"] = (
-            f"Short circuit. {amps_in_words(readings['battery'].amps)} run straight from plus to minus with "
-            "nothing to hold them back. A real battery gets hot. Switch it off"
-        )
+    for name in (device.name for device in devices if is_source(device)):
+        if readings[name].amps > (SHORT_A if name == "battery" else _SUPPLY_SHORT_A) and not any(
+            abs(readings[d.name].amps) > SHORT_A / 2 and d.kind in ("led", "motor", "driver", "servo") for d in used
+        ):
+            found["short"] = (
+                f"Short circuit. {amps_in_words(readings[name].amps)} run straight from plus to minus with "
+                "nothing to hold them back. A real battery gets hot. Switch it off"
+            )
+    if any(device.kind in ("servo", "distance sensor", "driver") for device in used) and on:
+        found.update(_of_robots(shop, used, readings, nodes))
     for device in used:
         reading, name, kind = readings[device.name], device.name, device.kind
         if kind == "led":
@@ -103,7 +113,7 @@ def findings(shop, readings=None, on=None):
                         found[f"open {name} {loose}"] = (
                             f"Pin {device.ends.index(loose) + 1} of the {name} is joined to nothing. A real one "
                             "then does as it likes. Join it to plus or minus")
-        elif kind == "regulator" and on and 0.5 < readings["battery"].volts and reading.amps > 0.001 and (
+        elif kind == "regulator" and on and 0.5 < readings[shop.fed_by()].volts and reading.amps > 0.001 and (
                 shop.readings.at[name, "out"] - shop.readings.at[name, "ground"] < device.value - 0.2):
             found[f"low {name}"] = f"The {name} cannot hold {device.value:.0f} volts: too little comes in"
         if reading.watts > _HOT.get(kind, 1e9):
@@ -112,6 +122,50 @@ def findings(shop, readings=None, on=None):
     for name in shop.live.too_fast:
         found[f"fast {name}"] = f"The {name} switches faster than I can follow here. Say slow motion"
     return found
+
+
+def _of_robots(shop, used, readings, nodes):
+    """What is wrong with what moves and what sees, and with where they get their power."""
+    found, talk, root = {}, talks(used, nodes), roots(used, nodes)
+    minus = {root[nodes[d.name, "minus"]] for d in used if is_source(d) and (d.name, "minus") in nodes
+             and beside_others(nodes, (d.name, "minus"))}
+    if len(minus) > 1:
+        found["apart"] = ("The minus of one supply is not joined to the minus of the other. Join them, or a signal "
+                          "from one side means nothing on the other")
+    for device in used:
+        name, volts = device.name, readings[device.name].volts
+        if device.kind == "servo":
+            if volts > SERVO_MOST_V:
+                found[f"over {name}"] = f"The {name} gets {volts:.1f} volts. It is made for 5 to 6: use the AA pack"
+            elif volts < SERVO_LEAST_V:
+                found[f"dead {name}"] = (f"The {name} has too little supply: {max(volts,
+                                                                                  0.0):.1f} volts. It wants 5 to "
+                                         "6 at its plus, from the AA pack or the Arduino's 5v pin, and its ground")
+            elif name not in talk:
+                found[f"open {name}"] = (f"Nothing tells the {name} where to go. Join its signal to a pin of the "
+                                         "Arduino, pin 9 for the program sweep")
+        elif device.kind == "distance sensor":
+            if volts > SERVO_MOST_V:
+                found[f"over {name}"] = f"The {name} gets {volts:.1f} volts, and it is made for 5"
+            elif volts < SERVO_LEAST_V:
+                found[f"dead {name}"] = (f"The {name} has too little supply. Join its vcc to the Arduino's 5v pin and "
+                                         "its ground to ground")
+            elif not any(name in heard for heard in talk.values() if isinstance(heard, dict)):
+                found[f"open {name}"] = (f"Nothing asks the {name}. Join its trig and its echo to two pins of one "
+                                         "Arduino, 7 and 8 for the program distance")
+        elif device.kind == "driver":
+            if readings.at[name, "motor supply"] - readings.at[name, "ground"] < 3:
+                found[f"still {name}"] = (f"The {name} has nothing to give its motors. Join its motor supply to the "
+                                          "plus of the AA pack")
+            elif readings[name].amps > DRIVER_MOST_A:
+                found[f"much {name}"] = (f"The {name} carries {amps_in_words(readings[name].amps)}, and "
+                                         f"{DRIVER_MOST_A} is the most it is made for")
+    return found
+
+
+def beside_others(nodes, lead):
+    """Whether anything else is plugged in where this lead is."""
+    return sum(node == nodes[lead] for node in nodes.values()) > 1
 
 
 def _of_arduino(shop, name, readings, nodes, beside):
@@ -123,6 +177,11 @@ def _of_arduino(shop, name, readings, nodes, beside):
         found[f"dead {name}"] = (f"The {name} has too little supply: {max(readings[name].volts,
                                                                           0.0):.1f} volts where it "
                                  "wants 5. Join the battery's plus to its vin, and the minus to its ground")
+    if "dead " + name not in found and readings.at[name, "vin"] - ground > 6.5 and (
+            readings.at[name, "5v"] - ground < 4.6):
+        found[f"weak {name}"] = (f"The {name} cannot feed all that hangs on its 5v pin: it fell to "
+                                 f"{readings.at[name,
+                                                '5v'] - ground:.1f} volts. Feed motors and servos from the AA pack")
     for pin in NANO_WORKED:
         amps = pin_amps(name, pin, shop.state.memory[name], readings.at)
         volts = readings.at[name, pin] - ground
@@ -137,10 +196,11 @@ def _of_arduino(shop, name, readings, nodes, beside):
 
 
 def reached(shop, end):
-    """The leads that current could get to from an end of the battery, going through whatever conducts."""
+    """The leads that current could get to from an end of what feeds it, going through whatever conducts."""
     devices, nodes = shop.circuit
     devices = {device.name: device for device in devices}
-    found, todo = {("battery", end)}, [("battery", end)]
+    start = shop.fed_by(), end
+    found, todo = {start}, [start]
     while todo:
         lead = todo.pop()
         beside = [other for other in nodes if nodes.get(lead) is not None and nodes[other] == nodes[lead]]
@@ -154,7 +214,7 @@ def reached(shop, end):
             kept = shop.state.memory.get(device.name)
             joined = {"coil 1", "coil 2"} if lead[1] in ("coil 1", "coil 2") else {"common", "work" if kept else "rest"}
             beside += [(device.name, other) for other in joined if lead[1] in joined]
-        elif device.kind != "battery" and device.name not in shop.state.burnt:
+        elif not is_source(device) and device.name not in shop.state.burnt:
             beside += [(device.name, other) for other in device.ends]
         todo += [other for other in beside if other not in found]
         found.update(beside)
@@ -166,13 +226,14 @@ def advice(shop):
     if shop.state.burnt:
         name = sorted(shop.state.burnt)[0]
         return f"The {name} is burnt out. Say: give me a new {name.split(' in ')[-1]}. First find out why it went"
+    source = shop.fed_by()
     for end in ("plus", "minus"):
-        if ("battery", end) not in shop.holes:
-            return f"Put the battery's {'red' if end == 'plus' else 'black'} lead, its {end}, into any hole"
+        if (source, end) not in shop.holes:
+            return f"Put the {source}'s {'red' if end == 'plus' else 'black'} lead, its {end}, into any hole"
     from_plus, nodes = reached(shop, "plus"), shop.nodes()
-    if ("battery", "minus") not in from_plus:
+    if (source, "minus") not in from_plus:
         alone = [lead for lead in sorted(from_plus)
-                 if lead in nodes and lead[0] in shop.devices and lead[0] != "battery"
+                 if lead in nodes and lead[0] in shop.devices and lead[0] != source
                  and sum(nodes[lead] == n for n in nodes.values()) == 1]
         button = next((name for name, _ in sorted(from_plus) if name in shop.devices
                        and shop.devices[name].kind == "button" and name not in shop.state.pressed), None)
@@ -180,7 +241,7 @@ def advice(shop):
                                       for e in shop.devices[button].ends):
             return f"The way goes through the {button}. Pinch it and hold it"
         if not alone:
-            return ("After the battery's plus the way stops. Put a resistor's leg in the same five holes as the red "
+            return (f"After the {source}'s plus the way stops. Put a resistor's leg in the same five holes as the red "
                     "lead")
         name, end = alone[0]
         return (f"The way from plus stops at the {end} of the {name}. Put the next part in the same five holes, "
@@ -203,7 +264,8 @@ def advice(shop):
 def what_if(shop):
     """What the simulator says would happen if one thing were different, in words, for what is on the board."""
     used, nodes = shop.circuit
-    if any(device.kind in _STEPWISE | CHIPS for device in used) or ("battery", "minus") not in reached(shop, "plus"):
+    if any(device.kind in _STEPWISE | CHIPS for device in used) or (shop.fed_by(), "minus") not in reached(shop,
+                                                                                                           "plus"):
         return []
     tried = [("switched on as it is", used, nodes)]
     for device in [device for device in used if device.name in shop.devices]:
@@ -222,14 +284,15 @@ def what_if(shop):
     for words, devices, where in tried[:_TRIES]:
         found = solve(devices, where, replace(state, on=True, memory={}))
         lights = [f"{d.name} {amps_in_words(max(found[d.name].amps, 0.0))}" for d in used if d.kind == "led"]
-        told.append(f"{words}: battery {amps_in_words(found['battery'].amps)}" + "".join(f", {one}" for one in lights))
+        told.append(f"{words}: battery {amps_in_words(found[shop.fed_by()].amps)}"
+                    + "".join(f", {one}" for one in lights))
     return told
 
 
 def levels(shop):
     """{holes that are joined: volts above the battery's minus} of those that something is plugged into."""
     nodes = shop.nodes()
-    if ("battery", "minus") not in nodes:
+    if (shop.fed_by(), "minus") not in nodes:
         return {}
     return {node: shop.readings.at[lead] for lead, node in nodes.items() if lead in shop.readings.at}
 
@@ -267,6 +330,10 @@ def told(shop):
                      for name, device in shop.devices.items() if device.kind == "dial"},
         "motors": {name: f"{turns(shop, name):.0f} turns a minute"
                    for name, device in shop.devices.items() if device.kind == "motor" and shop.placed(name)},
+        "servos_at": {name: f"{state.memory[name]['angle']:.0f} degrees" for name, device in shop.devices.items()
+                      if device.kind == "servo" and name in state.memory},
+        "distance_sensors_see": {name: f"{state.far[name]:.0f} cm" for name, device in shop.things()
+                                 if device.kind == "distance sensor" and name in state.far},
         "blinks": {name: f"comes on every {shop.blinks(name):.2f} s at normal speed"
                    for name, device in shop.things() if device.kind == "led" and shop.blinks(name)},
         "simulator_says_now": {

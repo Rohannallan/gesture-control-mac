@@ -19,6 +19,16 @@ _SAME = (  # what is heard -> what it is called here
     (r"\b(?:a hundred|one hundred|100) ohms?\b|\b(?:a hundred|one hundred|100)(?= (?:one|resistor)\b|$)", "100 ohm"),
     (r"\b(?:arduino(?: (?:nano|uno|board|chip))?|nano|micro ?controller|programmable (?:board|chip|computer))\b",
      "arduino nano"),
+    (r"\b(?:(?:4|four) ?(?:x )?)?(?:aa|a a|double a)(?: batter(?:y|ies)| cells?)?(?: (?:pack|holder|box|case))?\b"
+     r"|\bbattery (?:pack|holder|box)\b", "aa pack"),
+    (r"\b(?:5 ?v(?:olts?)? )?usb(?: (?:power|supply|charger|port|plug|cable|lead))*\b|\bphone charger\b", "usb power"),
+    (r"\b(?:micro )?servo(?: ?motor)?\b", "servo"),
+    (r"\b(?:ultra ?sonic|sonar|ultrasound)(?: (?:distance )?(?:sensor|module))?\b|\bh ?c ?s ?r ?0?4\b|"
+     r"\b(?:range|proximity) ?(?:sensor|finder)\b", "distance sensor"),
+    (r"\b(?:h ?bridge|l ?293 ?d?|(?:motor )?driver)(?: (?:chip|board))?\b", "motor driver"),
+    (r"\b(in|out)put (\d)\b", r"\1 \2"),
+    (r"\b(in|out|enable)(?:put)? (one|two|three|four)\b", lambda found: f"{found[1]} {_COUNT[found[2]]}"),
+    (r"\btrigger\b", "trig"),
     (r"\banalog(?: pin| input)? (\d)\b|\ba (?:zero|oh)\b", lambda found: f"a{found[1] or 0}"),
     (r"\bdigital(?: pin)? (\d+)\b", r"d\1"),
     (r"\bpin ([ad]\d+|\dv\d?|vin)\b|\b([ad]\d+|\dv\d?|vin) pin\b", lambda found: found[1] or found[2]),
@@ -85,7 +95,8 @@ _SHARES = {"all way": "100", "full": "100", "maximum": "100", "max": "100", "all
            "minimum": "0", "all way to zero": "0", "halfway": "50", "half "
            "way": "50", "half": "50", "middle": "50", "down": "down", "": "up"}
 _DRAWER_WORDS = (r"basics|leds?|wires?", r"resistors?", r"capacitors?|sensors?|diodes?|store|stores|sense",
-                 r"switch(?:es|ing)?|power|transistors?|timers?|switch and power", r"logic|gates?|chips?|displays?")
+                 r"switch(?:es|ing)?|power|transistors?|timers?|switch and power", r"logic|gates?|chips?|displays?",
+                 r"robots?|robotics|robot parts?|moving parts?|supplies")
 _SECONDS = r"(\d+|one|two|three|four|five|six|seven|eight|ten|fifteen|twenty)"
 _NANO = r"(arduino nano(?: \d+)?)"
 _PROGRAM = r"(?:program|code|sketch)"
@@ -150,9 +161,17 @@ _WAYS = [
          "meter"),
         (rf"(?:turn|set|put|move)(?: ({_THING}))?(?: ?to)? (\d+) ?percent", "dial"),
         (rf"(?:turn|set|put) (dial(?: \d+)?)(?: ?to)? ?({'|'.join(filter(None, _SHARES))}|)(?: way)?", "dial"),
-        (r"(?:hold|keep)(?: down)? ((?:button|motor)(?: \d+)?(?: in module\d+(?: \d+)?)?)(?: (?:down|still|pressed))?",
+        (r"(?:hold|keep)(?: down)? ((?:button|motor|servo)(?: \d+)?(?: in module\d+(?: \d+)?)?)"
+         r"(?: (?:down|still|pressed))?",
          "hold"),
         (rf"(?:let go of|release|free) ({_THING})", "let go"),
+        (rf"(?:put|hold|place|move|set|is)(?: (?:something|hand|hands|object|wall|box|it|thing|obstacle|distance))*"
+         rf"(?: to| at)? {_SECONDS} ?(?:cm|centimet(?:er|re)s?)(?: away)?"
+         rf"(?: (?:from|before|in front of|of|on) (distance sensor(?: \d+)?))?", "far"),
+        (r"(?:take|move|pull)(?: (?:something|hand|object|wall|box|thing|obstacle))"
+         r" away"
+         r"(?: from (distance sensor(?: \d+)?))?|(?:put )?nothing (?:before|in front of) (distance sensor(?: \d+)?)",
+         "clear"),
         (rf"(?:uncover|light) ({_THING})|(?:take|lift) hand off (light sensor(?: \d+)?)|make it light|lights "
         rf"on", "uncover"),
         (rf"(?:cover|shade|darken|block) ({_THING})|make it dark|lights off", "cover"),
@@ -328,6 +347,9 @@ def _understood(text):
             if command == "meter":
                 how = {"voltage": "volts", "current": "amps", "resistance": "ohms"}.get(groups[0], groups[0])
                 return command, ["meter", how]
+            if command in ("far", "clear"):
+                cm = "away" if command == "clear" else _COUNT.get(groups[0], groups[0])
+                return "far", [*(one for one in groups if one.startswith("distance")), cm]
             if command == "dial":
                 name = _name(groups[0]) if len(groups) > 1 else "dial"
                 return command, [name, _SHARES.get(groups[-1], groups[-1])]

@@ -7,11 +7,14 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
+
 from gesture_control import arduino
-from gesture_control.circuit import NANO_WORKED
+from gesture_control.circuit import NANO_WORKED, roots
 from gesture_control.circuit_library import MODULES
 from gesture_control.circuit_parts import HOLES
 from gesture_control.circuit_words import understood
+from gesture_control.manipulate import Hand
 from gesture_control.workshop_talk import asked_for, program_in, with_program
 from gesture_control.workshop_words import steps
 from tests.test_circuit_module import _Desk
@@ -48,8 +51,7 @@ class Programs(unittest.TestCase):
             arduino.made("void setup() {}\nvoid loop() {}\n")
 
 
-@needs_tools
-class OnTheBench(_Desk):
+class _Powered(_Desk):
     def setUp(self):
         super().setUp()
         self.addCleanup(lambda: self.shop.boards.close())
@@ -63,6 +65,9 @@ class OnTheBench(_Desk):
             time.sleep(0.01)
         self.fail("the compiler did not end")
 
+
+@needs_tools
+class OnTheBench(_Powered):
     def test_a_new_one_blinks_its_own_light(self):
         self.all(*POWERED, "switch it on")
         self.made()
@@ -178,6 +183,137 @@ class OnTheBench(_Desk):
         os.utime(path, (1, 1))
         self.see({}, 3.0)
         self.assertEqual(self.shop.programs()["arduino nano"], FAST)
+
+
+SERVO = ("put a servo in", "put in an aa pack", "connect the aa pack plus to the servo plus",
+         "connect the aa pack minus to the servo ground", "connect the aa pack minus to the arduino ground",
+         "connect the servo signal to the arduino pin 9")
+SONAR = ("put a distance sensor in", "connect the distance sensor vcc to the arduino 5v",
+         "connect the distance sensor ground to the arduino ground",
+         "connect the distance sensor trig to arduino pin 7",
+         "connect the distance sensor echo to arduino pin 8")
+DRIVER = ("put a motor driver in", "put a motor in", "put in an aa pack",
+          "connect the arduino 5v to the motor driver supply", "connect the motor driver ground to the arduino ground",
+          "connect the aa pack plus to the motor driver motor supply",
+          "connect the aa pack minus to the arduino ground",
+          "connect the motor driver enable 1 to arduino pin 5", "connect the motor driver in 1 to arduino pin 4",
+          "connect the motor driver in 2 to arduino pin 3", "connect the motor one end to the motor driver out 1",
+          "connect the motor other end to the motor driver out 2")
+
+
+@needs_tools
+class Robots(_Powered):
+    """What moves and what sees, worked by a program."""
+
+    def angles(self, seconds):
+        found = []
+        for _ in range(round(seconds / 0.1)):
+            self.see({}, 0.1)
+            found.append(self.shop.state.memory["servo"]["angle"])
+        return found
+
+    def test_a_servo_goes_where_the_program_says_and_takes_its_time(self):
+        self.all(*POWERED, *SERVO, "load sweep on the arduino", "switch it on")
+        self.made()
+        angles = self.angles(3.0)
+        self.assertAlmostEqual(min(angles), 0, delta=1)
+        self.assertAlmostEqual(max(angles), 180, delta=1)
+        self.assertTrue(any(30 < angle < 150 for angle in angles))
+        self.assertEqual(self.shop.told()["to_know"], [])
+
+    def test_a_servo_that_is_held_takes_much_more(self):
+        self.all(*POWERED, *SERVO, "load sweep on the arduino", "switch it on", "hold the servo")
+        self.made()
+        amps = []
+        for _ in range(25):
+            self.see({}, 0.1)
+            amps.append(self.shop.reading("servo").amps)
+        self.assertGreater(max(amps), 0.6)
+
+    def test_nine_volts_are_too_much_for_a_servo(self):
+        self.all("put a servo in", "connect the battery plus to the servo plus",
+                 "connect the battery minus to the servo ground", "switch it on")
+        self.assertIn("made for 5 to 6", " ".join(self.shop.told()["to_know"]))
+        self.see({}, 3.0)
+        self.assertIn("servo", self.shop.state.burnt)
+
+    def test_supplies_whose_minus_is_apart_are_told_of_and_harm_nothing(self):
+        self.all(*POWERED, *(line for line in SERVO if line != SERVO[4]), "switch it on")
+        self.made()
+        self.see({}, 1.0)
+        self.assertIn("minus of one supply", " ".join(self.shop.told()["to_know"]))
+        self.assertEqual(self.shop.state.burnt, set())
+
+    def test_a_distance_sensor_measures_what_is_put_before_it(self):
+        self.all(*POWERED, *SONAR, "load distance on the arduino", "switch it on")
+        self.made()
+        for said, cm in (("put something 25 cm from the distance sensor", 25),
+                         ("take the hand away from the distance sensor", 100)):
+            self.ask(said)
+            self.see({}, 0.5)
+            wrote = [line for line in self.shop.boards.serial["arduino nano"] if line]
+            self.assertAlmostEqual(int(wrote[-1]), cm, delta=1)
+
+    def test_an_open_hand_before_the_distance_sensor_is_seen(self):
+        self.all("put a distance sensor in")
+        sensor = np.array(self.shop.bodies["distance sensor"])
+        before, beside = (Hand(self.shop.in_scene((*sensor + away, 2.0)), None, False) for away in ((0, -10), (12, 0)))
+        self.see({"a": before}, 0.1)
+        self.assertLess(self.shop.state.far["distance sensor"], 30)
+        self.see({"a": beside}, 0.1)
+        self.assertEqual(self.shop.state.far["distance sensor"], 100)
+
+    def test_a_barrier_lifts_for_what_comes_near(self):
+        self.all(*POWERED, *SERVO, *SONAR, "load barrier on the arduino", "switch it on")
+        self.made()
+        self.assertAlmostEqual(self.angles(1.0)[-1], 0, delta=1)
+        self.ask("put something 10 centimetres from the distance sensor")
+        self.assertAlmostEqual(self.angles(1.0)[-1], 90, delta=1)
+
+    def test_a_motor_driver_turns_a_motor_both_ways(self):
+        self.all(*POWERED, *DRIVER, "load drive on the arduino", "switch it on")
+        self.made()
+        speeds = []
+        for _ in range(45):
+            self.see({}, 0.1)
+            speeds.append(self.shop.state.memory["motor"])
+            self.assertFalse([line for line in self.shop.told()["to_know"] if "milliamps to carry" in line])
+        self.assertGreater(max(speeds), 250)
+        self.assertLess(min(speeds), -150)
+        self.assertLess(-min(speeds), max(speeds))  # the second way at half power
+
+    def test_there_is_always_room_for_one_more_wire(self):
+        self.all(*POWERED)
+        for i in range(8):
+            self.ask("give me another green wire")
+        wires = [name for name, device in self.shop.devices.items() if device.kind == "wire"]
+        for name in wires:
+            self.ask(f"connect the {name} one end to the arduino ground")
+        root = roots(list(self.shop.devices.values()), self.shop.nodes())
+        nodes = self.shop.nodes()
+        for name in wires:
+            self.assertIn(root[nodes[name, "one end"]], (root[nodes["arduino nano", "ground"]],
+                                                         root[nodes["arduino nano", "ground 2"]]), name)
+
+
+class RobotWords(unittest.TestCase):
+    def test_ways_to_say_it(self):
+        for text, meant in (
+            ("put something 20 centimetres in front of the ultrasonic sensor", ("far", ["distance sensor", "20"])),
+            ("hold my hand 5 cm away", ("far", ["5"])),
+            ("take the hand away", ("far", ["away"])),
+            ("hold the servo still", ("hold", "servo")),
+            ("give me a servo motor", ("new", "servo")),
+            ("connect the AA batteries plus to the L293D motor supply",
+             ("connect", ["aa pack plus", "motor driver motor supply"])),
+            ("connect the h-bridge input one to the arduino pin 4",
+             ("connect", ["motor driver in 1", "arduino nano pin 4"])),
+            ("connect the sonar trigger to the arduino pin 7",
+             ("connect", ["distance sensor trig", "arduino nano pin 7"])),
+            ("put the phone charger in", ("put", "usb power")),
+            ("open the robots drawer", ("drawer", "5")),
+        ):
+            self.assertEqual(understood(text, {}), meant, text)
 
 
 class Words(unittest.TestCase):

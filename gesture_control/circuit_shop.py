@@ -20,7 +20,7 @@ from scipy.spatial.transform import Rotation
 from gesture_control.arduino import Boards, sketches
 from gesture_control.assembly import Pose
 from gesture_control.circuit import (
-    BUZZER_V, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, Reading, State,
+    BUZZER_V, FAR_CM, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, Reading, State, is_source, source,
 )
 from gesture_control.circuit_ask import Asking
 from gesture_control.circuit_lesson import Lesson
@@ -28,13 +28,15 @@ from gesture_control.circuit_library import MODULES, WIRES, base_of, kind_of, ma
 from gesture_control.circuit_module import expand, settings
 from gesture_control.circuit_parts import (
     BATTERY_AT, BATTERY_ENDS, BATTERY_HALF, BATTERY_TOP, BOARD, BODIES, BODY_HALF, BODY_TOP, DIAL_AT, HIGH, HOLES, KIT,
-    MAT, MOTOR_SHAFT, PITCH, PLACES, WIDE, board_parts, box_parts, cable, cell_at, clips, drawers, forget, in_box,
-    lamp_name, legs, lies, loose, middle, module_size, sample_places, shape, strip, strip_name, tab_at,
+    MAT, MOTOR_SHAFT, PITCH, SERVO_SHAFT, WIDE, board_parts, box_parts, cable, cell_at, clips, drawers, forget, in_box,
+    lamp_name, legs, lies, loose, middle, module_size, place_for, rests, sample_places, shape, strip, strip_name,
+    tab_at,
 )
 from gesture_control.circuit_sense import NOTHING, amps_in_words, findings, levels, told
 from gesture_control.config import (
     CIRCUIT_AIM_CM, CIRCUIT_EASE_S, CIRCUIT_HOLD_CM, CIRCUIT_LIT_A, CIRCUIT_QUARTER_DEG, CIRCUIT_STICK,
-    CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, CIRCUIT_ZOOM_SAID, WORKSHOP_APART_S, WORKSHOP_BOTH_S,
+    CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, CIRCUIT_ZOOM_SAID, SONAR_HAND_CM, WORKSHOP_APART_S,
+    WORKSHOP_BOTH_S,
     WORKSHOP_FINE, WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
 )
 from gesture_control.manipulate import Workshop
@@ -140,6 +142,8 @@ class CircuitShop(Workshop):
         self.project = None  # what he calls what is built here
         self.covered, self.warmed = set(), set()  # sensors that are so because he said so
         self._near = set()  # sensors that a hand is over
+        self._before = {}  # a distance sensor -> how many cm the nearest open hand is in front of it
+        self.put_before = {}  # the same, as he said it
         self._bright, self._fans, self._drawn = {}, {}, ((), ())
         self.trace = {}  # meter -> deque of (seconds on the bench's clock, what it read)
         self._blinks = {}  # LED -> (whether it is lit, the last three times it came on)
@@ -190,7 +194,8 @@ class CircuitShop(Workshop):
         here = self.devices.keys() | self.inner.keys()
         self.state.burnt &= here
         self.state.pressed &= here
-        for kept in (self.state.memory, self.state.light, self.state.warm, self.gone, self._bright, self._fans,
+        for kept in (self.state.memory, self.state.light, self.state.warm, self.state.far, self.put_before, self.gone,
+                     self._bright, self._fans,
                      self._blinks, self.trace, self._heat.share):
             for name in kept.keys() - here:
                 del kept[name]
@@ -213,13 +218,11 @@ class CircuitShop(Workshop):
         name = next(n for n in (base, *(f"{base} {i}" for i in range(2, 1000))) if n not in self.devices)
         device = make(name)
         if device.kind in BODIES:
-            at = next((at for at in PLACES if at not in self.bodies.values()), None)
+            at = place_for(base, self.bodies)
             if at is None:
                 return None
             self.bodies[name] = at
-            x, y, _ = clips(device.kind, at)[0]
-            for i, end in enumerate(device.ends):
-                self.spots[name, end] = (x + 5.0 * i, y + 2.2, 0)
+            self.spots.update({(name, end): spot for end, spot in zip(device.ends, rests(base, at))})
         else:
             x, y = spot or self.free_spot()
             if device.kind == "wire":
@@ -254,9 +257,7 @@ class CircuitShop(Workshop):
         if name == "battery":
             return (*BATTERY_ENDS[self.devices[name].ends.index(end)], 0)
         if name in self.bodies:
-            i = self.devices[name].ends.index(end)
-            x, y, _ = clips(self.devices[name].kind, self.bodies[name])[0]
-            return x + 5.0 * i, y + 2.2, 0
+            return rests(base_of(name), self.bodies[name])[self.devices[name].ends.index(end)]
         if self.lesson is not None and name in KIT:
             return (*(KIT[name] if end is None else KIT[name][self.devices[name].ends.index(end)]), 0)
         x, y = self.free_spot()
@@ -438,8 +439,8 @@ class CircuitShop(Workshop):
         if best is not None:
             return best[1]
         for name, (x, y) in self.bodies.items():
-            kind = self.devices[name].kind
-            if (np.abs(self._on_board(point, BODY_TOP[kind]) - (x, y)) < BODY_HALF[kind]).all():
+            base = base_of(name)
+            if (np.abs(self._on_board(point, BODY_TOP[base]) - (x, y)) < BODY_HALF[base]).all():
                 return name
         at = self._on_board(point, MAT + 0.5)
         if self.lesson is None and in_box(*at):
@@ -476,8 +477,13 @@ class CircuitShop(Workshop):
             if track not in hands or not hands[track].pinched:
                 self._drop(now, track)
         self._last_pinched = {track for track, hand in hands.items() if hand.pinched}
-        self._near = set()
+        self._near, self._before = set(), {}
         for name, device in self.things():
+            if device.kind == "distance sensor":
+                away = [self._in_front(name, self._on_board(hand.point, 2.0)) for hand in hands.values()
+                        if hand.seen and not hand.pinched]
+                if any(away):
+                    self._before[name] = min(filter(None, away))
             if device.kind in ("light sensor", "temperature sensor") and self.in_circuit(name):
                 over = [self._on_board(hand.point, 2.0) - self.middle(name) for hand in hands.values()
                         if hand.seen and not hand.pinched]
@@ -489,6 +495,12 @@ class CircuitShop(Workshop):
         self._moving, self.mode = moving, "zoom" if moving else "idle"
         self.view.hands(self.pose, self.eye, moving)
         self._together(now, self._last_pinched)
+
+    def _in_front(self, name, at):
+        """How many centimetres of his table a place on the board is in front of a distance sensor, or None."""
+        x, y = at - self.bodies[name]
+        away = math.hypot(x, y) * self.pose.scale
+        return away if away < SONAR_HAND_CM and -y > abs(x) * 2 else None
 
     def _together(self, now, pinched):
         """Two pinches that close together are for the view: what they took is put back. Not the two ends of a wire."""
@@ -537,7 +549,7 @@ class CircuitShop(Workshop):
             if name is None or name in self.bodies:
                 self._layouts.append(before)
                 self._news.append(("There is no room on the mat for another" if name is None else
-                                   f"The {name} is on the mat. Its two wires are for you to plug in", False))
+                                   f"The {name} is on the mat. Its wires are for you to plug in", False))
                 self._presses[track] = None, now
                 return
             key = next(key for key in self.spots if key[0] == name)
@@ -548,7 +560,8 @@ class CircuitShop(Workshop):
         works = name if kind != "module" else self.knob_of(name)
         if isinstance(key, str) or works and self.thing(works).kind in ("switch", "button") or self.burnt_in(name):
             self._presses[track] = works or name, now
-        if works and self.thing(works).kind == "button" and self.placed(name) or key == name and kind == "motor":
+        if works and self.thing(works).kind == "button" and self.placed(name) or key == name and kind in (
+                "motor", "servo"):
             self.state.pressed.add(works)
             self.work_out()
         if not isinstance(key, str):
@@ -650,7 +663,7 @@ class CircuitShop(Workshop):
         """Works what a short pinch works: the battery's switch, one on the board, or what a meter measures."""
         self.remember()
         kind = self.thing(thing).kind
-        if kind == "battery":
+        if kind in ("battery", "supply"):
             self.state.on = not self.state.on
         elif kind == "meter":
             modes, now = METER_MODES, self.state.turned.get(thing, "volts")
@@ -772,6 +785,8 @@ class CircuitShop(Workshop):
                 goal = _HOT_C if name in self.warmed else _HAND_C if name in self._near else _ROOM_C
                 was = kept.get(name, _ROOM_C)
             else:
+                if device.kind == "distance sensor":
+                    self.state.far[name] = self._before.get(name, self.put_before.get(name, FAR_CM))
                 continue
             if abs(goal - was) > least:
                 kept[name] = was + (goal - was) * (1 - math.exp(-dt / soon))
@@ -792,6 +807,9 @@ class CircuitShop(Workshop):
             "resistor": f"{went}it can take a quarter of a watt and got {reading.watts:.1f}",
             "electrolytic": f"The {name} popped. It was in the wrong way round: its plus has to be the higher side",
             "arduino": f"The {name} is gone. One of its pins got more than 5 volts, or less than nothing",
+            "servo": f"The {name} burnt out. It got {reading.volts:.1f} volts, and 6 is what it is made for",
+            "distance sensor": f"The {name} burnt out. It got {reading.volts:.1f} volts, and 5 is what it is made for",
+            "driver": f"{went}it is made for half of that. A motor that is held still takes the most",
             "meter": f"The fuse of the {name} went. Measuring amps, it is like a plain wire, so it belongs in the "
             f"way of "
                      "the current and never across the battery",
@@ -1010,7 +1028,7 @@ class CircuitShop(Workshop):
         found = {}
         for name, device in self.devices.items():
             if name in self.bodies:
-                for end, start in zip(device.ends, clips(device.kind, self.bodies[name])):
+                for end, start in zip(device.ends, clips(base_of(name), self.bodies[name])):
                     found[f"{name}/{end}"] = cable(start, self.end_at(name, end), 2.0)
             elif device.kind == "wire":
                 flat = all(self._lies((name, end)) for end in device.ends)
@@ -1036,6 +1054,10 @@ class CircuitShop(Workshop):
         elif piece == "fan":
             at[:3, :3] = Rotation.from_euler("x", self._fans.get(name, 0.0)).as_matrix()
             at[:3, 3] = MOTOR_SHAFT
+        elif piece == "horn":  # at 90 degrees it points away from him
+            angle = state.memory.get(name, {}).get("angle", 90.0)
+            at[:3, :3] = Rotation.from_euler("z", angle - 90, degrees=True).as_matrix()
+            at[:3, 3] = SERVO_SHAFT
         return at
 
     def matrices(self):
@@ -1057,7 +1079,7 @@ class CircuitShop(Workshop):
             at = board @ at
             for part in shape(name):
                 placed[part.name] = at @ self._own_place(part.name) if part.name.endswith(
-                    ("slider", "cap", "knob", "fan")) else at
+                    ("slider", "cap", "knob", "fan", "horn")) else at
         for name, (_, path) in self.cables().items():
             placed[name] = board
             for end, last, before in (("start", 0, 2), ("finish", -1, -3)):
@@ -1168,6 +1190,10 @@ class CircuitShop(Workshop):
             return f"battery: {'on' if self.state.on else 'off'}, {amps_in_words(reading.amps, 'mA')}"
         if not self.placed(name):
             return name
+        if device.kind == "servo":
+            return f"{name}: at {self.state.memory[name]['angle']:.0f} degrees"
+        if device.kind == "distance sensor":
+            return f"{name}: {self.state.far.get(name, FAR_CM):.0f} cm"
         return f"{name}: {abs(reading.volts):.1f} V, {amps_in_words(abs(reading.amps), 'mA')}"
 
     def colours(self):
@@ -1180,6 +1206,13 @@ class CircuitShop(Workshop):
             found.update({strip_name(node): tuple(low + (high - low) * min(max(volts[node] / 9.0, 0.0), 1.0))
                           if node in volts else (0.95, 0.62, 0.15) for node in set(self.nodes().values())})
         return found
+
+    def fed_by(self):
+        """The battery or supply that volts are counted from."""
+        return source(*self.circuit).name
+
+    def supplies(self):
+        return [name for name, device in self.devices.items() if is_source(device)]
 
     def told(self):
         return told(self)

@@ -5,6 +5,7 @@ them and z up from the board's face, which is at 0. A part is drawn from its fir
 the mat that the board stands on.
 """
 
+import math
 import re
 from dataclasses import replace
 from functools import lru_cache
@@ -47,7 +48,8 @@ def strip(hole):
     return tuple((column, other) for other in (ROWS[:5] if row in ROWS[:5] else ROWS[5:]))
 
 
-BODIES = {"battery", "motor", "meter"}  # these stay on the mat, and reach the board with wires of their own
+BODIES = {"battery", "supply", "motor", "meter", "servo",
+          "distance sensor"}  # on the mat, with wires of their own to the board
 _IN_LINE = {"led": (0, 1), "resistor": (0, 4), "switch": (0, 1, 2), "button": (0, 2), "dial": (0, 2, 4),
             "buzzer": (0, 3), "electrolytic": (0, 1), "capacitor": (0, 2), "light sensor": (0, 2),
             "temperature sensor": (0, 1),
@@ -91,7 +93,8 @@ PAINT = {
     "white": (0.88, 0.88, 0.86), "orange": (0.90, 0.38, 0.06), "black": (0.07, 0.07, 0.08),
 }
 _LEADS = {"plus": PAINT["red"], "minus": PAINT["black"], "red probe": PAINT["red"], "black probe": PAINT["black"],
-          "one end": PAINT["red"], "other end": PAINT["black"]}
+          "one end": PAINT["red"], "other end": PAINT["black"], "ground": (0.36, 0.20, 0.10), "signal": PAINT["orange"],
+          "vcc": PAINT["red"], "trig": PAINT["yellow"], "echo": PAINT["green"]}
 
 
 def stripes(ohms):
@@ -104,17 +107,42 @@ def stripes(ohms):
 BATTERY_AT = -27.6, 1.0  # the middle of its body, beside the board
 BATTERY_TOP = MAT + 17.5 * MM
 BATTERY_HALF = 13.3 * MM, 24.3 * MM
-PLACES = (-27.0, -19.5), (-13.5, -20.5), (0.0, -20.5), (13.5, -20.5)  # on the mat, for motors and meters
-BODY_HALF = {"battery": BATTERY_HALF, "motor": (5.6, 3.6), "meter": (5.6, 3.6)}
-BODY_TOP = {"battery": BATTERY_TOP, "motor": MAT + 4.0, "meter": MAT + 3.0}
+_PLACES = (-13.5, -20.5), (0.0, -20.5), (13.5, -20.5), (-27.0, -19.5), (-5.0, 20.5), (8.5, 20.5)  # on the mat
+_OWN_PLACES = {"aa pack": ((-34.0, 27.5),), "usb power": ((28.0, 19.0),),
+               "distance sensor": ((9.5, -20.5), (-14.0, -20.5), (2.0, 20.5))}
+BODY_HALF = {"battery": BATTERY_HALF, "motor": (5.6, 3.6), "meter": (5.6, 3.6), "servo": (5.6, 3.6),
+             "distance sensor": (22.5 * MM, 3.6), "aa pack": (15.5 * MM, 29.5 * MM), "usb power": (5.6, 3.6)}
+BODY_TOP = {"battery": BATTERY_TOP, "motor": MAT + 4.0, "meter": MAT + 3.0, "servo": MAT + 22.0 * MM,
+            "distance sensor": MAT + 12.0 * MM, "aa pack": MAT + 14.5 * MM, "usb power": MAT + 3.0}
 
 
-def clips(kind, at):
+def place_for(base, bodies):
+    """Where on the mat there is room for another thing that stays there, the middle of its body, or None. `bodies`:
+    {name: where the others are}."""
+    others = [(at, BODY_HALF[base_of(name)]) for name, at in bodies.items()]
+    half = BODY_HALF[base]
+    return next((at for at in _OWN_PLACES.get(base, _PLACES)
+                 if all(any(abs(at[i] - other[i]) >= half[i] + wide[i] for i in (0, 1)) for other, wide in others)),
+                None)
+
+
+def clips(base, at):
     """Where the wires of a thing on the mat come out of it, in the order of its ends."""
-    x, y = at
-    if kind == "battery":
+    (x, y), (wide, high), ends = at, BODY_HALF[base], len(kind_of(base).device.ends)
+    if base == "battery":
         return (x + 3.0, y + 12.0, MAT + 8.5 * MM), (x - 3.0, y + 12.0, MAT + 8.5 * MM)
-    return (x - 2.5, y + BODY_HALF[kind][1], MAT + 2.0), (x + 2.5, y + BODY_HALF[kind][1], MAT + 2.0)
+    if kind_of(base).device.kind == "supply":
+        side = x + math.copysign(wide, -x)
+        return tuple((side, y - high + away, MAT + 2.0) for away in (4.2, 2.4))
+    return tuple((x + 2.5 * (2 * i / (ends - 1) - 1), y + math.copysign(high, -y), MAT + 2.0) for i in range(ends))
+
+
+def rests(base, at):
+    """Where on the mat the ends of its wires lie until they are plugged in."""
+    starts = clips(base, at)
+    if kind_of(base).device.kind == "supply":
+        return tuple((x + math.copysign(3.6, -x), y, 0) for x, y, _ in starts)
+    return tuple((starts[0][0] + 5.0 * i, y + math.copysign(2.2, -y), 0) for i, (_, y, _) in enumerate(starts))
 
 
 def cable(start, end, high=None, flat=False):
@@ -409,6 +437,60 @@ def turned_vane(angle, reach):
     return np.column_stack((v[:, 0], v[:, 1] * c - v[:, 2] * s, v[:, 1] * s + v[:, 2] * c)), t
 
 
+SERVO_SHAFT = 2.6, 0.0, MAT + 27.0 * MM  # where its arm turns about z
+
+
+def _servo(name, kind):
+    """As the small blue ones are: two ears to screw it down by, and an arm on its shaft."""
+    blue, pale, (x, y, top) = (0.08, 0.24, 0.62), (0.90, 0.90, 0.88), SERVO_SHAFT
+    arm = join(slab((2.2, 7.6, 0.6), (0, 2.8, 0.5), 1.0), rod(1.35, 1.2, "z", (0, 0, 0.2), 24))
+    return (
+        _made(name, (slab((22.5 * MM, 12.2 * MM, 22.0 * MM), (0, 0, MAT + 11.0 * MM), 0.2), blue, 0.1),
+              (slab((11.0, 12.2 * MM, 1.1), (0, 0, MAT + 16.5 * MM), 0.2), blue, 0.1),
+              (_can(5.6 * MM, MAT + 22.0 * MM, MAT + 25.5 * MM, (x, y), 28), blue, 0.1),
+              (_can(2.4 * MM, MAT + 25.5 * MM, top, (x, y), 18), pale, 0.0)),
+        _made(f"{name}/horn", (arm, pale, 0.0), (rod(0.4, 0.1, "z", (0, 0, 0.86), 12), _METAL, 0.9),
+              (rod(0.22, 0.05, "z", (0, 5.6, 0.82), 10), _INK, 0.0)),
+    )
+
+
+def _aa_pack(name, kind):
+    """Two cells and two under them, in their holder."""
+    wide, high = (2 * half for half in BODY_HALF["aa pack"])
+    cells = []
+    for way in (1, -1):
+        x, z = way * 7.4 * MM, MAT + 9.0 * MM
+        cells += [(rod(7.0 * MM, 34.0 * MM, "y", (x, -7.5 * MM * way, z), 28), (0.10, 0.10, 0.11), 0.4),
+                  (rod(7.0 * MM, 15.0 * MM, "y", (x, 17.0 * MM * way, z), 28), (0.78, 0.50, 0.22), 0.7),
+                  (rod(2.6 * MM, 1.6 * MM, "y", (x, 25.3 * MM * way, z), 16), _METAL, 0.9)]
+    walls = [box((0.5, high, 11.0 * MM), (side * (wide / 2 - 0.25), 0, MAT + 5.5 * MM)) for side in (-1, 1)]
+    walls += [box((wide, 0.8, 13.0 * MM), (0, side * (high / 2 - 0.4), MAT + 6.5 * MM)) for side in (-1, 1)]
+    return (_made(name, (join(box((wide, high, 1.0), (0, 0, MAT + 0.5)), *walls), _BLACK, 0.0), *cells),)
+
+
+def _usb_power(name, kind):
+    """A plug of a phone's charger, with two leads out of it."""
+    return (_made(name, (slab((8.4, 6.6, 3.0), (1.2, 0, MAT + 1.5), 0.6), (0.90, 0.90, 0.88), 0.0),
+                  (slab((2.8, 5.4, 2.0), (-4.0, 0, MAT + 1.5), 0.2), _METAL, 0.9),
+                  (box((2.4, 2.0, 0.06), (1.6, 0, MAT + 3.02)), (0.16, 0.42, 0.76), 0.0)),)
+
+
+def _supply(name, kind):
+    return (_aa_pack if base_of(name) == "aa pack" else _usb_power)(name, kind)
+
+
+def _distance_sensor(name, kind):
+    """A small blue board that stands on the mat, its two round eyes to him: one calls and one listens."""
+    up, back = MAT + 11.0 * MM, 2.8
+    eyes = [side * 13.0 * MM for side in (-1, 1)]
+    return (_made(name, (box((45.0 * MM, 1.6 * MM, 20.0 * MM), (0, back, up)), (0.06, 0.28, 0.60), 0.1),
+                  (join(*(rod(8.0 * MM, 12.0 * MM, "y", (x, back - 6.8 * MM, up), 32) for x in eyes)), _METAL, 0.9),
+                  (join(*(rod(6.6 * MM, 0.1, "y", (x, back - 12.85 * MM, up), 28) for x in eyes)),
+                   (0.16, 0.16, 0.17), 0.3),
+                  (box((10.0 * MM, 3.4 * MM, 3.6 * MM), (0, back - 2.4 * MM, up + 6.0 * MM)), _METAL, 0.8),
+                  (box((4 * PITCH, 1.0, 1.2), (0, back + 0.6, MAT + 2.0)), _BLACK, 0.1)),)
+
+
 def _meter(name, kind):
     wide, high = BODY_HALF["meter"]
     return (_made(name, (slab((2 * wide, 2 * high, 3.0), (0, 0, MAT + 1.5), 0.5), (0.86, 0.66, 0.10), 0.0),
@@ -634,7 +716,8 @@ _SHAPES = {"battery": _battery, "led": _led, "resistor": _resistor, "diode": _di
            "electrolytic": _electrolytic, "capacitor": _capacitor, "light sensor": _light_sensor,
            "temperature sensor": _temperature_sensor, "npn": _transistor, "pnp": _transistor, "nmos": _tabbed,
            "regulator": _tabbed, "relay": _relay, "display": _display, "arduino": _arduino,
-           "connector": _connector, "module": _module}
+           "connector": _connector, "module": _module, "servo": _servo, "supply": _supply,
+           "distance sensor": _distance_sensor}
 _ON_ITS_SIDE = {"led", "resistor", "diode", "inductor", "electrolytic", "capacitor", "light sensor",
                 "temperature sensor", "npn", "pnp", "nmos", "regulator"}
 
@@ -694,8 +777,8 @@ def middle(name):
 BOX_AT, BOX_WIDE, BOX_HIGH = (31.5, -4.5), 19.0, 35.0
 _LABELS = {"light sensor": "light", "temperature sensor": "warmth", "npn transistor": "NPN", "pnp transistor": "PNP",
            "timer chip": "555 timer", "number display": "display", "flip flop chip": "flip flop", "mosfet": "MOSFET",
-           "yellow wire": "wire"}
-_CELLS, _TAB_HIGH = (3, 4), 2.3
+           "yellow wire": "wire", "distance sensor": "distance", "aa pack": "4 x AA", "usb power": "5 V USB"}
+_CELLS, _TABS, _TAB_HIGH = (3, 4), 3, 2.0  # compartments across and down; rows of the drawers' names
 
 
 def label(name):
@@ -718,8 +801,8 @@ def tab_at(i):
 def cell_at(i):
     """Where a compartment is: left, low, right, high."""
     across, down = _CELLS
-    wide, high = (BOX_WIDE - 1.0) / across, (BOX_HIGH - 1.0 - 2 * _TAB_HIGH) / down
-    left, top = BOX_AT[0] - BOX_WIDE / 2 + 0.5 + (i % across) * wide, BOX_AT[1] + BOX_HIGH / 2 - 0.6 - 2 * _TAB_HIGH
+    wide, high = (BOX_WIDE - 1.0) / across, (BOX_HIGH - 1.0 - _TABS * _TAB_HIGH) / down
+    left, top = BOX_AT[0] - BOX_WIDE / 2 + 0.5 + (i % across) * wide, BOX_AT[1] + BOX_HIGH / 2 - 0.6 - _TABS * _TAB_HIGH
     return left, top - (i // across + 1) * high, left + wide, top - i // across * high
 
 
@@ -818,7 +901,7 @@ def _loop(kind):
     return (Part(kind, skin, _CABLE, paint, metal=0.0),)
 
 
-_OWN_PLACE = {"/knob": DIAL_AT, "/fan": MOTOR_SHAFT}  # what turns is drawn about its own middle
+_OWN_PLACE = {"/knob": DIAL_AT, "/fan": MOTOR_SHAFT, "/horn": SERVO_SHAFT}  # what turns is drawn about its own middle
 
 
 @lru_cache(maxsize=None)

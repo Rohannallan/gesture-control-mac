@@ -6,7 +6,7 @@ Display only; what can be pinched on it is CircuitShop.buttons. Sizes are for a 
 import cv2
 import numpy as np
 
-from gesture_control.circuit import LED_MOST_A, RESISTOR_MOST_W
+from gesture_control.circuit import FAR_CM, LED_MOST_A, RESISTOR_MOST_W
 from gesture_control.circuit_lesson import STEPS, TITLE
 from gesture_control.circuit_parts import label
 from gesture_control.circuit_sense import turns
@@ -175,9 +175,9 @@ def _code(shop):
 
 
 def _instruments(shop):
-    rows = []
+    rows, main = [], shop.fed_by()
     for name, device in shop.devices.items():
-        if device.kind in ("battery", "wire", "meter", "connector") or not shop.placed(name):
+        if name == main or device.kind in ("wire", "meter", "connector") or not shop.placed(name):
             continue
         reading = shop.reading(name)
         share = (reading.amps / LED_MOST_A if device.kind == "led" else reading.watts / RESISTOR_MOST_W
@@ -186,12 +186,16 @@ def _instruments(shop):
                 f"{abs(reading.watts) * 1000:.0f} mW")
         if device.kind == "motor":
             read = *read[:2], f"{turns(shop, name):.0f} rpm"
+        elif device.kind == "servo":
+            read = *read[:2], f"at {shop.state.memory.get(name, {}).get('angle', 90.0):.0f}\u00b0"
+        elif device.kind == "distance sensor":
+            read = f"{shop.state.far.get(name, FAR_CM):.0f} cm", "", ""
         elif device.kind == "display":
             read = f"{sum(bar.startswith(name) for bar in shop.bars())} bars lit", "", ""
         if shop.burnt_in(name):
             read = "burnt out", "", ""
         rows.append((label(name), *read, share and round(max(share, 0.0), 2)))
-    out, most = shop.readings["battery"], _ROWS * _COLUMNS
+    out, most = shop.readings[main], _ROWS * _COLUMNS
     if len(rows) > most:
         rows = [*rows[:most - 1], (f"and {len(rows) - most + 1} more", "", "", "", None)]
     power = f"{out.volts:.2f} V    {out.amps * 1000:.1f} mA    {out.watts:.2f} W" if shop.state.on else "Power off"

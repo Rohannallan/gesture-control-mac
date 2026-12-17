@@ -17,10 +17,10 @@ from pathlib import Path
 
 import numpy as np
 
-from gesture_control.circuit import BATTERY_OHM, BATTERY_V
+from gesture_control.circuit import BATTERY_OHM, BATTERY_V, is_source, roots, source
 from gesture_control.circuit_library import MODULES, base_of, kind_of, make, module_kind
-from gesture_control.circuit_module import Module, expand, modules_in, roots
-from gesture_control.circuit_parts import MM, RAILS, shape
+from gesture_control.circuit_module import Module, expand, modules_in
+from gesture_control.circuit_parts import BODIES, MM, RAILS, shape
 from gesture_control.circuit_parts import board_parts
 
 LAST = "last build"
@@ -29,7 +29,7 @@ _FILE, _MODULE_FILE, _VERSION = "project.json", "module.json", 1
 _REFS = {"battery": "BT", "resistor": "R", "led": "D", "diode": "D", "capacitor": "C", "electrolytic": "C",
          "inductor": "L", "button": "SW", "switch": "SW", "dial": "RV", "buzzer": "BZ", "motor": "M", "relay": "K",
          "npn": "Q", "pnp": "Q", "nmos": "Q", "light sensor": "R", "temperature sensor": "TH", "display": "DS",
-         "connector": "J", "arduino": "A"}
+         "connector": "J", "arduino": "A", "servo": "M", "supply": "BT", "distance sensor": "J"}
 _BACKWARDS = {"led", "diode"}  # KiCad counts their cathode as pin 1
 _FOOTPRINTS = {
     "arduino": "Module:Arduino_Nano",
@@ -40,6 +40,9 @@ _FOOTPRINTS = {
     "regulator": "Package_TO_SOT_THT:TO-220-3_Vertical", "button": "Button_Switch_THT:SW_PUSH_6mm",
     "battery": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
     "motor": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+    "supply": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+    "servo": "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical",
+    "distance sensor": "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical",
     "connector": "Connector_PinHeader_2.54mm:PinHeader_1x01_P2.54mm_Vertical",
 }
 
@@ -187,12 +190,16 @@ def nets(devices, nodes):
         for end in device.ends:
             if device.kind not in ("wire", "meter") and (device.name, end) in nodes:
                 groups.setdefault(top[nodes[device.name, end]], []).append((device.name, end))
+    volts = {device.name: device.value if device.kind == "supply" else BATTERY_V for device in devices
+             if is_source(device)}
+    main = source(devices, nodes).name if volts else None
     found, number = {}, 0
     for leads in groups.values():
-        if ("battery", "minus") in leads:
+        feeds = next((name for name, end in leads if name in volts and end == "plus"), None)
+        if (main, "minus") in leads:
             found["GND"] = leads
-        elif ("battery", "plus") in leads:
-            found["+9V"] = leads
+        elif feeds is not None and f"+{volts[feeds]:g}V" not in found:
+            found[f"+{volts[feeds]:g}V"] = leads
         else:
             number += 1
             found[f"N{number}"] = leads
@@ -216,8 +223,8 @@ def export(shop, folder, name):
                 rows.writerow((refs.get(device.name, ""), device.name, end, number, f"on the {inside}" if inside else
                                hole_in_words(shop.holes.get((device.name, end))),
                                net_of.get((device.name, end), "")))
-    for board, source in shop.programs().items():
-        (place / f"{board}.ino").write_text(source, encoding="utf-8")
+    for board, program in shop.programs().items():
+        (place / f"{board}.ino").write_text(program, encoding="utf-8")
     (place / "circuit.cir").write_text(_spice(name, devices, refs, joined), encoding="utf-8")
     (place / "circuit.net").write_text(_kicad(name, devices, refs, joined), encoding="utf-8")
     (place / "build.md").write_text(_guide(name, shop, devices, refs, joined), encoding="utf-8")
@@ -256,8 +263,9 @@ def _spice(name, devices, refs, joined):
         ref, kind = refs[device.name], device.kind
         at = [net_of.get((device.name, end), f"open_{ref}_{i}") for i, end in enumerate(device.ends, 1)]
         model = re.sub(r"\W", "_", base_of(device.name))
-        if kind == "battery":
-            lines += [f"V{ref} {ref}_in {at[1]} {BATTERY_V}", f"R{ref} {ref}_in {at[0]} {BATTERY_OHM}"]
+        if is_source(device):
+            volts, ohms = (device.value, device.model) if kind == "supply" else (BATTERY_V, BATTERY_OHM)
+            lines += [f"V{ref} {ref}_in {at[1]} {volts}", f"R{ref} {ref}_in {at[0]} {ohms}"]
         elif kind == "resistor":
             lines.append(f"{ref} {at[0]} {at[1]} {device.value:g}")
         elif kind in ("capacitor", "electrolytic", "inductor"):
@@ -323,7 +331,8 @@ def _guide(name, shop, devices, refs, joined):
                   "Open the file in the Arduino program, choose the board Arduino Nano, and upload.", ""]
         lines += [f"- {board}: {board}.ino" for board in boards]
     lines += ["", "## What is joined", ""]
-    lines += [f"- {net}: {', '.join(f'{refs[part]} {end}' for part, end in leads)}" for net, leads in joined.items()]
+    lines += [f"- {net}: {', '.join(f'{refs[part]} {end}' for part, end in leads)}" for net, leads in joined.items()
+              if len(leads) > 1]
     dials = [f"- {device.name}: turned to {100 * shop.state.turned.get(device.name, 0.5):.0f} percent"
              for device in devices if device.kind == "dial"]
     things = {device.name for device in devices if device.kind != "wire"}
@@ -335,8 +344,8 @@ def _guide(name, shop, devices, refs, joined):
 
 
 def _steps(devices, holes):
-    order = sorted(devices, key=lambda d: (d.kind == "battery", d.kind in ("motor", "meter"), d.kind != "wire"
-                                           and len(d.ends) < 6, d.kind == "wire"))
+    order = sorted(devices, key=lambda d: (is_source(d), d.kind in BODIES, d.kind != "wire" and len(d.ends) < 6,
+                                           d.kind == "wire"))
     found = []
     for number, device in enumerate(order, 1):
         ends = [f"{end} in {hole_in_words(holes.get((device.name, end)))}" for end in device.ends]

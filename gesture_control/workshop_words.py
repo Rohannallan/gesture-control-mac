@@ -256,7 +256,7 @@ _ASIDES = re.compile(r"^\s*(?:i|that|this|we|oh|oops|no|sorry|wait|great|nice|pe
 _SPLIT = re.compile(r"\b(?:and then|after that|and after that|and also|then|and)\b|[,;.!?]+")
 # "This and that" may be two parts of one thing, so it is first tried whole.
 _THEN = re.compile(r"\b(?:and then|after that|and after that|then)\b|[;.!?]+")
-_STEPS = 8  # so many things in one sentence
+_STEPS, _HER_STEPS = 8, 24  # so many things in one sentence of his, and of hers
 
 
 def steps(text, parts, models=(), alone=True):
@@ -276,7 +276,8 @@ def steps(text, parts, models=(), alone=True):
         for between in (_THEN, _SPLIT):
             said = [clause for clause in between.split(words)
                     if clause and set(re.findall(r"[a-z0-9]+", clause)) - _FILLER]
-            found = _in_turn(said, named, parts, models, loosely, alone) if 2 <= len(said) <= _STEPS else None
+            found = _in_turn(said, named, parts, models, loosely, alone) if (
+                2 <= len(said) <= (_STEPS if alone else _HER_STEPS)) else None
             if found is not None:
                 return found
     whole = understood(named + words, parts, models, True) if named and alone else None

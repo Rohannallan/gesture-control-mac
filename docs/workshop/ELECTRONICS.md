@@ -142,14 +142,14 @@ Number 1 of the list below, the first half of it: an Arduino Nano.
   have 25 ohms, its pull-ups 35k, its regulator needs about 6 volts. Below 2.7 volts it stops, and starts again from the beginning.
 - **Measured:** a dial at 75 percent dims an LED to 25 percent of its current, within 3; a light sensor and a 10k resistor read 512
   of 1023, as they should; about 4 ms of a picture.
-- **PWM** is followed as whole steps that are on as often as the pin is. Right for lamps, motors and averages; not for a servo's pulse
-  or the ripple after a filter. An edge can come 2 ms late to the circuit. Inside the chip times are exact.
+- **PWM** is followed as whole steps that are on as often as the pin is. Right for lamps, motors and averages; not for
+  the ripple after a filter. An edge can come 2 ms late to the circuit. Inside the chip times are exact.
 - **What breaks:** 9 V on a pin destroys it. More than 40 mA is said and not burnt: how long a real one lasts is not known.
 - **Programs** are kept with the project, in a module, and exported as `.ino`. A program is refused when it names a file of the Mac:
   the compiler would read it.
 - **Ruby writes programs** too. Her code goes only on the simulated chip. For that, the program that is on the board and the last lines
   it wrote go to OpenAI with the rest of the circuit.
-- **Not there:** servo and other libraries, I2C and SPI parts, the Pico, USB power, two boards that talk by serial.
+- **Not there:** libraries other than Servo, I2C and SPI parts, the Pico, two boards that talk by serial.
 
 **Licences** of what was looked at (17 December 2026):
 
@@ -164,10 +164,28 @@ Number 1 of the list below, the first half of it: an Arduino Nano.
 
 **The way on**, each a thing that can be built and tried:
 
-1. *Moves and sees*: servo, distance sensor, motor driver, AA and USB power.
+1. *Moves and sees*: servo, distance sensor, motor driver, AA and USB power. **Done, see below.**
 2. *A robot*: two wheels in MuJoCo, run by the same program, that avoids a wall.
 3. *Into the chip*: an adder from his own gates, a memory, then a small processor, opened up from a module down to one transistor.
 4. *For real*: a schematic, a circuit board, and the first one built from the export.
+
+## Moves and sees (17 December 2026)
+
+Servo (SG90), distance sensor (HC-SR04), motor driver (L293D), four AA cells and 5 V USB power. All numbers are typical ones from what
+such parts are known to do, not measured on his own parts.
+
+- **Short pulses.** A servo's pulse and a sensor's echo are millionths of a second, and the circuit goes on in steps of 2 ms. So the
+  simulated chip times them itself, and they are heard only where wires really join the pins. A long wire or a weak pulse does not spoil
+  them, as it could on a real bench.
+- **Servo:** 100 degrees a second for each volt, 10 mA standing, about 0.3 A turning, 0.7 A held still. Over 6.5 V destroys it. It has no
+  load on its arm yet.
+- **Distance sensor:** sees a wall at 100 cm, what he says is there, or an open hand in front of it: then it is the hand's distance over
+  his table on the screen, up to 30 cm. Its beam is straight and has no false echoes.
+- **Motor driver:** keeps about two volts for itself, so 6 V give a motor 3.6. Over 1.2 A it is said, and a good deal more destroys it.
+- **More than one supply:** volts are counted from the first one that is plugged in. If their minuses are not joined, it says so.
+- **Room on the board:** when a strip has one hole left, Ruby's wiring leads it on to an empty one.
+- **Tried with her real model:** "build me a barrier that lifts when something comes closer than fifteen centimetres" was wired, programmed
+  and worked, in one answer.
 
 ## Against real electronics and robotics: what is missing
 

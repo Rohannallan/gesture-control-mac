@@ -9,8 +9,8 @@ import re
 from dataclasses import dataclass, replace
 
 from gesture_control.circuit import (
-    AMP_PINS, COUNTER_PINS, DIGIT_PINS, DISPLAY_PINS, FLIP_PINS, GATE_PINS, NANO_PINS, NOT_PINS, TIMER_PINS,
-    Device,
+    AMP_PINS, COUNTER_PINS, DIGIT_PINS, DISPLAY_PINS, DRIVER_PINS, FLIP_PINS, GATE_PINS, NANO_PINS, NOT_PINS,
+    TIMER_PINS, Device,
 )
 
 _LEGS, _SIDES, _ENDS = ("long leg", "short leg"), ("left leg", "right leg"), ("one end", "other end")
@@ -117,7 +117,25 @@ _FIXED = [
           "A small computer that runs your program for ever: it reads its pins and "
           "switches them, 16 million steps a second. D2 to D13 are on or off, A0 to A7 also measure volts. Give it the "
           "battery at vin and ground; its 5v pin then feeds the rest. A pin gives 20 milliamps, so motors need a "
-          "transistor.", "Arduino Nano, ATmega328P, with headers"),
+          "transistor or a motor driver.", "Arduino Nano, ATmega328P, with headers"),
+    _kind("servo", "servo", ("plus", "ground", "signal"),
+          "A motor with gears that turns its arm to an angle and stays there. A program tells it which, by how long a "
+          "pulse on its signal lead is, 50 times a second. It wants 5 to 6 volts, and half an amp when something holds "
+          "it.", "Micro servo SG90, 180 degrees"),
+    _kind("distance sensor", "distance sensor", ("vcc", "trig", "echo", "ground"),
+          "It finds how far away something is, as a bat does: it calls on trig, too high to hear, and its echo pin is "
+          "high for as long as the sound is away. 58 millionths of a second for each centimetre. It wants 5 volts.",
+          "HC-SR04"),
+    _kind("motor driver", "driver", DRIVER_PINS,
+          "It turns two motors both ways, from the small currents of a program. In 1 and in 2 say which way, enable 1 "
+          "how hard; in 3, in 4 and enable 2 for the other motor. The motors get what comes in at motor supply, less "
+          "about two volts. Supply wants 5 volts, for itself.", "L293D"),
+    _kind("aa pack", "supply", ("plus", "minus"),
+          "Four AA cells in a row, 6 volts together. They give amps where a 9 volt block gives up: this is what feeds "
+          "motors and servos.", "Battery holder 4 x AA with leads, and 4 AA cells", 6.0, "0.8"),
+    _kind("usb power", "supply", ("plus", "minus"),
+          "Five steady volts and up to two amps, from a phone's charger. It can feed the Arduino at its 5v pin.",
+          "USB charger 5 V 2 A, and a USB cable with bare ends", 5.0, "0.1"),
     _kind("connector", "connector", ("contact",), "A pin to bring a place in your circuit out. When the circuit is "
           "stored as a module, this becomes one of its pins. Give it a name: label the connector, signal.",
           "Pin header, 1 x 1"),
@@ -163,7 +181,8 @@ DRAWERS = (
     ("Switch, power", ("npn transistor", "pnp transistor", "mosfet", "relay", "regulator", "timer chip", "op amp",
                        "connector")),
     ("Logic", ("nand chip", "nor chip", "and chip", "or chip", "xor chip", "not chip", "flip flop chip", "counter chip",
-               "digit chip", "number display", "arduino nano")),
+               "digit chip", "number display")),
+    ("Robots", ("arduino nano", "servo", "distance sensor", "motor driver", "aa pack", "usb power")),
 )
 _RESISTOR_NAME = re.compile(r"(\d+(?:\.\d+)?)( ohm|k|m) resistor")
 _CAPACITOR_NAME = re.compile(r"(\d+(?:\.\d+)?) (nf|uf) capacitor")

@@ -853,6 +853,7 @@ CIRCUIT_AIM_CM = 0.6  # a hand that has moved this far on the screen carries wha
 CIRCUIT_TWIST_DEG = 12.0  # a wrist turned this far, in place, turns the dial it has
 CIRCUIT_TURN_DEG = 270.0  # of a dial, from one end to the other
 CIRCUIT_HOLD_CM = 3.0  # an open hand this near a sensor, on the screen, shades or warms it
+SONAR_HAND_CM = 30.0  # an open hand this near in front of a distance sensor, on the screen, is what it sees
 CIRCUIT_PRESS_S = 1.0  # a button that Ruby presses
 CIRCUIT_SLOW = 0.05  # slow motion, of the real speed
 CIRCUIT_REWIND_S = 5.0

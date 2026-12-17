@@ -10,6 +10,7 @@ from unittest import mock
 from gesture_control.bench import Bench
 from gesture_control.circuit_library import MODULES
 from gesture_control.circuit_module import cut
+from gesture_control.circuit_library import DRAWERS
 from gesture_control.circuit_parts import HOLES, drawers, in_box, module_size, shape
 from gesture_control.circuit_project import LAST, load, saved
 from gesture_control.circuit_shop import BUTTONS
@@ -279,7 +280,7 @@ class Words(unittest.TestCase):
                 ("put it in storage as blinker", ("store", [[], "blinker"])),
                 ("store the timer chip, the 47k resistor and the LED as blinker",
                  ("store", [["timer chip", "47k resistor", "led"], "blinker"])),
-                ("what's in storage", ("drawer", "5")),
+                ("what's in storage", ("drawer", str(len(DRAWERS)))),
                 ("open the motor driver", ("edit module", "motor driver")),
                 ("give me another motor driver", ("new", "motor driver")),
                 ("connect the motor driver's base to the battery plus", ("connect", ["motor driver base",

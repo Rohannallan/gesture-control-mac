@@ -305,7 +305,7 @@ A quick pinch on the battery or a switch throws it. Dots show the current, and a
 give a part too much and it gets hot, smokes and burns out. You can also say "connect the battery's plus to the resistor",
 "flip the LED", "swap the 470 for the 100 ohm", "what if I used the 10k?", "why did it burn?" or "give me a hint".
 
-In expert mode there is a **parts box** on the table, with five drawers and 54 kinds of part, and a sixth for what you stored yourself: LEDs, resistors, capacitors, sensors,
+In expert mode there is a **parts box** on the table, with six drawers and 60 kinds of part, and a seventh for what you stored yourself: LEDs, resistors, capacitors, sensors,
 an Arduino, transistors, a relay, a regulator, a motor, a 555 timer, logic chips, a number display and a meter.
 
 | Do | Say | Key |
@@ -333,7 +333,7 @@ out every part inside it. Change a module, and it is changed in every project th
 | See your projects, and open one: the Projects button, or | "Show my projects", "open project arm" |
 | Put projects together | "Add the project lamp to this", "take the 47k resistor from the project clock", "which projects use the blinker" |
 
-**The Arduino.** Once: `brew install arduino-cli node`, then `arduino-cli core install arduino:avr`. "Put an Arduino in", battery
+**The Arduino.** Once: `brew install arduino-cli node`, then `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo`. "Put an Arduino in", battery
 plus to its vin and minus to its ground. It runs real Arduino programs, made by the real compiler, and they read and switch
 the circuit around it.
 
@@ -344,6 +344,16 @@ the circuit around it.
 | Write your own in your text editor; each save goes on the board | "Edit the program" |
 | Let Ruby write or change it | "Ruby, program the Arduino to blink three times and then wait" |
 | Start it again | "Restart the Arduino" |
+
+**Robot parts.** The Robots drawer has a servo, a distance sensor, a motor driver, a pack of four AA cells and USB power. Feed
+motors and servos from the AA pack, and join every minus together.
+
+| Do | Say |
+|---|---|
+| Let Ruby build it | "Ruby, build me a barrier that lifts when something comes near" |
+| Four more programs: sweep and barrier (servo on pin 9), distance (trig on 7, echo on 8), drive (motor driver on 5, 4, 3) | "Load sweep on the Arduino" |
+| Put something before the distance sensor, or hold an open hand in front of it | "Put something 20 centimetres from the distance sensor", "take the hand away" |
+| Hold a servo or a motor still, and see what it then takes: pinch it, or | "Hold the servo" |
 
 A pin takes 5 volts and gives 40 milliamps at most. Nine volts on a pin destroys it, as on a real one.
 

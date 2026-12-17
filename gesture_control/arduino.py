@@ -26,6 +26,7 @@ _OWN = re.compile(r"#\s*(?:include(?:_next)?|import)\s*+(?!<[\w.]+>|\"[\w.]+\")|
                   r"#\s*(?:embed|pragma)|\?\?=")
 _MISSING = {"arduino-cli": "The Arduino compiler is not installed. In Terminal: brew install arduino-cli, then "
                            "arduino-cli core install arduino:avr",
+            "Servo": "The Servo library is not installed. In Terminal: arduino-cli lib install Servo",
             "node": "Node, which runs the chip, is not installed. In Terminal: brew install node"}
 
 
@@ -60,6 +61,8 @@ def made(source):
 
 def _wrong(said):
     """The first thing that the compiler did not like."""
+    if "Servo.h: No such" in said:
+        return _MISSING["Servo"]
     if found := re.search(r"sketch\.ino:(\d+):\d+: (?:fatal )?error: (.+)", said):
         return f"Line {found[1]} of the program is wrong: {found[2]}"
     return _MISSING["arduino-cli"] if "not installed" in said else "The program cannot be made: " + (
@@ -128,9 +131,10 @@ class Boards:
             self._started.discard(board)
             self.serial.pop(board, None)
 
-    def run(self, board, seconds, volts, supply):
-        """Lets a chip run. [how a pin is, the share of that time it was high] for each, or None: nothing runs. `volts`
-        are those at d0 to d13 and a0 to a7, over its ground."""
+    def run(self, board, seconds, volts, supply, sonars=()):
+        """Lets a chip run. [how a pin is, the share of that time it was high, the microseconds of the last pulse that
+        ended in it or None] for each, or None: nothing runs. `volts` are those at d0 to d13 and a0 to a7, over its
+        ground. `sonars`: (the pin at trig, the one at echo, cm or None) of each distance sensor."""
         if board not in self._runs or self.trouble is not None:
             return None
         try:
@@ -138,7 +142,8 @@ class Boards:
                 self._send({"name": board, "hex": self._made[self._runs[board]]})
                 self._started.add(board)
                 self.serial[board] = deque([""], maxlen=_LINES)
-            self._send({"name": board, "cycles": seconds * _HZ, "volts": volts, "supply": supply})
+            self._send({"name": board, "cycles": seconds * _HZ, "volts": volts, "supply": supply,
+                        "sonars": sonars})
             line = self._process.stdout.readline()
         except FileNotFoundError:
             self.trouble = _MISSING["node"]
