@@ -31,9 +31,9 @@ from gesture_control.circuit_parts import (
 )
 from gesture_control.circuit_sense import NOTHING, amps_in_words, findings, levels, told
 from gesture_control.config import (
-    CIRCUIT_AIM_CM, CIRCUIT_EASE_S, CIRCUIT_HOLD_CM, CIRCUIT_LEAN, CIRCUIT_LEAN_S, CIRCUIT_LIT_A, CIRCUIT_QUARTER_DEG,
-    CIRCUIT_STICK, CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, WORKSHOP_APART_S, WORKSHOP_FINE,
-    WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
+    CIRCUIT_AIM_CM, CIRCUIT_EASE_S, CIRCUIT_HOLD_CM, CIRCUIT_LEAN, CIRCUIT_LEAN_CM_S, CIRCUIT_LEAN_S, CIRCUIT_LIT_A,
+    CIRCUIT_QUARTER_DEG, CIRCUIT_STICK, CIRCUIT_TAKE_CM, CIRCUIT_TURN_DEG, CIRCUIT_TWIST_DEG, REACH_SPEED_S,
+    WORKSHOP_APART_S, WORKSHOP_FINE, WORKSHOP_LET_GO_S, WORKSHOP_TAP_S,
 )
 from gesture_control.manipulate import Workshop
 from gesture_control.viewpoint import on_glass
@@ -84,6 +84,7 @@ class _Held:
     turning: bool = False  # it is a dial, and the wrist turns it
     new: bool = False  # it came out of the box
     over: object = None  # where on the board the hand is now
+    speed: object = None  # and how fast it goes there, cm of the screen a second, (across, up)
 
 
 def _twist(now, then):
@@ -401,7 +402,7 @@ class CircuitShop(Workshop):
                     mine = True
             if mine and hand.pinched:
                 if track in self._in_hand and hand.seen:
-                    self._carry(now, self._in_hand[track], hand)
+                    self._carry(now, dt, self._in_hand[track], hand)
             else:
                 rest[track] = replace(hand, pulling=False)
         for track in [*self._presses.keys() | self._in_hand.keys()]:
@@ -459,7 +460,7 @@ class CircuitShop(Workshop):
             self._in_hand[track] = _Held(key, offset, at, hand.turn, quarter, now, self.layout(),
                                          self.state.turned.get(name, 0.5))
 
-    def _carry(self, now, held, hand):
+    def _carry(self, now, dt, held, hand):
         at, name = self._on_board(hand.point), held.key[0]
         if not held.moved:
             if self.devices[name].kind == "dial" and self.placed(name):
@@ -476,6 +477,10 @@ class CircuitShop(Workshop):
             for lead in self.leads(held.key):  # out of its holes: what it carried stops
                 self.holes.pop(lead, None)
             self.work_out()
+        if dt > 0:
+            went = np.zeros(2) if held.over is None else (at - held.over) * self.pose.scale / dt
+            held.speed = went if held.speed is None else (
+                held.speed + (went - held.speed) * (1 - math.exp(-dt / REACH_SPEED_S)))
         held.over = at
         share = WORKSHOP_FINE if self.fine else 1
         x, y = held.start + held.offset + (at - held.start) * share
@@ -631,7 +636,8 @@ class CircuitShop(Workshop):
 
     def _lean(self, now, dt):
         """The board comes nearer while a hand brings something over it, about that hand, and goes back after."""
-        over = [held.over for held in self._in_hand.values() if held.over is not None and _over_board(*held.over)]
+        over = [held.over for held in self._in_hand.values() if held.over is not None and _over_board(*held.over)
+                and (self._upright is not None or np.linalg.norm(held.speed) < CIRCUIT_LEAN_CM_S)]
         if over and self.mode == "idle" and (self._upright is not None or self.pose.scale < CIRCUIT_LEAN):
             if self._upright is None:
                 glide = self._glides.pop(None, None)
@@ -793,6 +799,8 @@ class CircuitShop(Workshop):
         self._in_hand.clear()
         self.lesson, self.pace, self.project = Lesson(self), 1.0, None
         self.clear(now)
+        self._layouts.clear()  # nothing goes back to before it: what it needs was not on the mat then
+        self._kept.clear()
 
     def know(self):
         """Ends the lesson: what it did not use goes back in the box."""
@@ -988,6 +996,10 @@ class CircuitShop(Workshop):
 
     def _to_hold(self, point):
         return None  # only the whole board: `hands` takes the parts up itself
+
+    def holding(self):
+        """The hands that hold the whole board."""
+        return self._held.keys()
 
     def part_of(self, track):
         return self._in_hand[track].key[0] if track in self._in_hand else None

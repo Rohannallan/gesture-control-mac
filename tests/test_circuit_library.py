@@ -224,6 +224,13 @@ class Box(_Bench):
         self.see({}, 0.3)
         self.assertEqual(list(self.shop.devices), ["battery"])
 
+    def test_a_lesson_never_goes_back_to_a_build_from_before_it(self):
+        self.ask("swap the 470 ohm resistor for a 1 ohm resistor")
+        self.bench.do("lesson", self.t, {}, None)
+        for said in ("undo that", "rewind"):
+            self.ask(said)
+            self.assertIn("470 ohm resistor", self.shop.devices, said)
+
     def test_random_hands_and_words_do_not_stop_the_bench(self):
         random = np.random.default_rng(3)
         said = (

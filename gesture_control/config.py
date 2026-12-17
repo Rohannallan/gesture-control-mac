@@ -857,6 +857,16 @@ CIRCUIT_PRESS_S = 1.0  # a button that Ruby presses
 CIRCUIT_SLOW = 0.05  # slow motion, of the real speed
 CIRCUIT_REWIND_S = 5.0
 CIRCUIT_LIT_A = 0.0005  # an LED with more than this through it is seen to be lit, when its blinks are counted
+# One hand reaches the whole bench (reach.py). In five takes a still or careful hand went at up to 5 cm/s, the middle
+# of all holding, and one on its way at 10 to 30.
+REACH_SLOW_CM_S = 5.0  # up to this the part goes as the hand does
+REACH_FAST_CM_S = 16.0  # and from this so many times as far, away from where the hand came up and back towards it
+REACH_AWAY, REACH_BACK = 3.2, 2.4
+REACH_SPEED_S = 0.08
+REACH_JUMP_CM_S = 200.0  # no hand is this quick: the camera found it elsewhere, and that goes no further than it is
+REACH_KEEP_S = 1.5  # a hand not seen for this long begins anew, where it is
+REACH_LIMITS_CM = ((-29.0, -18.0), (29.0, 18.0))  # the screen
+CIRCUIT_LEAN_CM_S = 12.0  # while the part goes slower than this: on its way the board stays small, the way short
 CIRCUIT_LEAN = 0.95  # how large the board is drawn while a part is carried over it: its holes are then 1.1 cm apart
 CIRCUIT_LEAN_S = 0.15  # and over about this long it gets so
 CIRCUIT_EASE_S = 0.05  # a part follows its hole, or falls into it, over about this long

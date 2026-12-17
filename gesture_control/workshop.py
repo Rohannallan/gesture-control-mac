@@ -47,6 +47,7 @@ from gesture_control.lens import FOCALS, load as load_lenses
 from gesture_control.manipulate import Hand, in_scene
 from gesture_control.perception import INDEX_TIP, MIDDLE_TIP, FaceLandmarker, HandLandmarker
 from gesture_control.practice import Practice
+from gesture_control.reach import Reach
 from gesture_control.signals import to_ns
 from gesture_control.swipe import Swipes
 from gesture_control.viewpoint import Viewpoint, head_place
@@ -502,7 +503,7 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
     setup = Setup() if kreo is not None and rig is None else None
     follow = Follow(rig) if rig is not None else None
     workshop.solid = practice is not None
-    swipes, lead = Swipes(), Lead()
+    swipes, lead, reach = Swipes(), Lead(), Reach()
     viewpoint, layered, notice = Viewpoint(), False, ("", -math.inf)
     last_seen, place, drawn = None, None, time.perf_counter()
     stalled = opened = drawn
@@ -575,6 +576,8 @@ def run(mac, kreo, view, rows=None, practice=None, voice=None, script=None, benc
             stalled = now
         if setup is None and script is None:
             shown = lead.at(now)
+            if isinstance(workshop, CircuitShop):
+                shown = reach.step(now, shown, workshop.holding())
             workshop.hands(now, min(now - drawn, 0.1), shown)
         workshop.advance(now, min(now - drawn, 0.1))
         drawn = now
