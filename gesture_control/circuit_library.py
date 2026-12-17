@@ -2,6 +2,7 @@
 
 There is no end of any of them: a part is made by its name, "470 ohm resistor", and the next one is "470 ohm resistor
 2". Resistors and capacitors come in any value that is asked for. The models are typical ones for the type named.
+What he has built and stored, a module (circuit_module.py), is a kind like the others: MODULES.
 """
 
 import re
@@ -20,6 +21,7 @@ class Kind:
     device: Device  # its name is what it is called
     about: str
     real: str = ""  # what to ask for in a shop
+    inside: object = None  # the Module, of one that he built himself
 
 
 def _kind(name, kind, ends, about, real="", value=0.0, model=""):
@@ -110,12 +112,26 @@ _FIXED = [
           "lights. Tie stop and reset to ground.", "CD4017BE"),
     _kind("digit chip", "digits", DIGIT_PINS, "It counts clocks from 0 to 9 and lights the right bars of a number "
           "display. Tie show to the supply, stop and reset to ground.", "CD4026BE"),
+    _kind("connector", "connector", ("contact",), "A pin to bring a place in your circuit out. When the circuit is "
+          "stored as a module, this becomes one of its pins. Give it a name: label the connector, signal.",
+          "Pin header, 1 x 1"),
     _kind("number display", "display", DISPLAY_PINS, "Seven LEDs as bars that make a digit, with one minus for all of "
           "them, common. They need resistors like any LED.", "5161AS, common cathode", model="IS=1e-18 N=1.8 RS=10"),
 ]
 KINDS = {kind.device.name: kind for kind in _FIXED}
 KINDS.update({f"{colour} wire": _kind(f"{colour} wire", "wire", _ENDS, "It joins the two places its ends are in.",
                                       "Jumper wire") for colour in WIRES})
+MODULES = {}  # name -> the Kind of each thing he has built and stored, the newest first
+
+
+def module_kind(name, module):
+    """The Kind for a Module."""
+    pins = tuple(module.pins)
+    about = module.about or "You built this one"
+    return Kind(Device(name, "module", pins), f"{about.rstrip('.')}. Its pins: {', '.join(pins)}.", f"{name}, your own "
+                "module", module)
+
+
 OHMS = 100, 220, 330, 470, 1000, 2200, 4700, 10_000, 22_000, 47_000, 100_000, 1_000_000
 FARADS = 100e-9, 1e-6, 10e-6, 100e-6, 470e-6, 1000e-6
 
@@ -138,7 +154,8 @@ DRAWERS = (
     ("Resistors", tuple(map(resistor, OHMS))),
     ("Store, sense", (*map(capacitor, FARADS), "light sensor", "temperature sensor", "signal diode", "power diode",
                       "zener diode", "coil")),
-    ("Switch, power", ("npn transistor", "pnp transistor", "mosfet", "relay", "regulator", "timer chip", "op amp")),
+    ("Switch, power", ("npn transistor", "pnp transistor", "mosfet", "relay", "regulator", "timer chip", "op amp",
+                       "connector")),
     ("Logic", ("nand chip", "nor chip", "and chip", "or chip", "xor chip", "not chip", "flip flop chip", "counter chip",
                "digit chip", "number display")),
 )
@@ -149,8 +166,8 @@ _CAPACITOR_NAME = re.compile(r"(\d+(?:\.\d+)?) (nf|uf) capacitor")
 def kind_of(name):
     """The Kind for "470 ohm resistor" or "red led 2", or None. Any value there can be has one."""
     base = base_of(name)
-    if base in KINDS:
-        return KINDS[base]
+    if base in KINDS or base in MODULES:
+        return KINDS.get(base) or MODULES[base]
     if (found := _RESISTOR_NAME.fullmatch(base)) is not None:
         ohms = float(found[1]) * {" ohm": 1, "k": 1e3, "m": 1e6}[found[2]]
         if 1 <= ohms <= 1e7 and resistor(ohms) == base:
@@ -167,8 +184,8 @@ def kind_of(name):
 
 
 def base_of(name):
-    """ "red led 2" -> "red led"."""
-    return re.sub(r" \d+$", "", name)
+    """ "red led 2" -> "red led", and so is "red led 2 in blinker"."""
+    return re.sub(r" \d+$", "", name.split(" in ")[0])
 
 
 def make(name):

@@ -6,8 +6,9 @@ A part that is named and is not on the bench yet comes out of the parts box. Sen
 import math
 
 from gesture_control.assembly import Pose
-from gesture_control.circuit_library import DRAWERS, base_of, kind_of
-from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, legs, loose, strip
+from gesture_control.circuit_library import base_of, kind_of
+from gesture_control.circuit_module import cut
+from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, drawers, legs, loose, strip
 from gesture_control.circuit_sense import advice, reached
 from gesture_control.config import CIRCUIT_PRESS_S, CIRCUIT_REWIND_S, CIRCUIT_SLOW
 
@@ -18,6 +19,7 @@ _LIKELY = {"led": "red led", "resistor": "470 ohm resistor", "wire": "yellow wir
            "diode": "power diode", "transistor": "npn transistor"}
 _PARTS_ASKED = ("connect", "swap", "flip", "off", "on", "new", "put", "away", "throw", "find", "what", "zoom", "hold",
                 "let go", "cover", "uncover", "warm", "cool", "dial", "measure", "meter")
+_WORKED = "find", "what", "zoom", "throw", "hold", "let go", "cover", "uncover", "warm", "cool", "dial"  # in a module
 _RAIL_NAMES = {name: row for row, (name, _) in RAILS.items()}
 
 
@@ -44,8 +46,14 @@ class Asking:
         if command == "drawer":
             if shop.lesson is not None:
                 return "In the lesson all you need is on the mat. Say expert mode for the parts box"
-            shop.drawer = int(what)
-            return f"The drawer with {DRAWERS[shop.drawer][0].lower()}"
+            shop.drawer, shop.page = int(what), 0
+            name, kinds = drawers()[shop.drawer]
+            if shop.drawer < len(drawers()) - 1:
+                return f"The drawer with {name.lower()}"
+            return f"In storage: {', '.join(kinds)}" if kinds else (
+                "The storage is empty. Build something, then say: store this as, and a name")
+        if command in ("label", "bring out"):
+            return self._pin(command, *what)
         if command in ("run", "stop"):
             return self._power(command)
         if command == "undo":
@@ -60,7 +68,7 @@ class Asking:
                 shop.reset(now)
                 return "All of it is back beside the board, as new"
             shop.reset(now)
-            shop.project = None
+            shop.project = shop.editing = None
             return "The bench is empty. Undo brings it back"
         if command in ("everything", "zoom out"):
             shop.tapped(now)
@@ -141,6 +149,9 @@ class Asking:
             name = whats[named.index(None)]
             return f"There is no {name} on this bench" + ("" if kind_of(name) is None and name not in _LIKELY else
                                                           ". Say: give me one")
+        if command not in _WORKED and any(name in shop.inner for name in named):
+            owner = next(name for name in named if name in shop.inner).rsplit(" in ", 1)[1]
+            return f"That is inside the {owner}. Say: open the {base_of(owner)}, to change what is in it"
         if command not in ("find", "what", "zoom", "cover", "uncover", "warm", "cool") and shop.held_parts():
             return "Let go of it first"
         if command in ("put", "connect", "what", "measure"):
@@ -160,8 +171,13 @@ class Asking:
         """A name on the bench from what was said: "resistor" is the one on the board, if there is only one. None: there
         is none."""
         shop = self.shop
-        if name in shop.devices or name == BOARD or self.lead(name) or rail(name):
+        if shop.thing(name) or name == BOARD or self.lead(name) or rail(name):
             return name
+        kind, _, owner = name.rpartition(" in ")
+        if kind:  # "the LED in the blinker"
+            owner = self.which(owner)
+            return next((one for one, device in shop.inner.items() if one.endswith(f" in {owner}")
+                         and (base_of(one) == base_of(kind) or self._is_a(device, base_of(kind)))), None)
         whole = self._split(name)
         if whole is None:
             return None
@@ -182,8 +198,8 @@ class Asking:
         if kind_of(name) is not None or base_of(name) in _LIKELY:
             return base_of(name), ""
         words = name.split()
-        for cut in range(len(words) - 1, 0, -1):
-            kind, end = " ".join(words[:cut]), " ".join(words[cut:])
+        for at in range(len(words) - 1, 0, -1):
+            kind, end = " ".join(words[:at]), " ".join(words[at:])
             known = kind_of(_LIKELY.get(kind, kind))
             if known is not None and _end(known.device, end) is not None:
                 return base_of(kind), end
@@ -223,9 +239,10 @@ class Asking:
     def _new(self, name):
         shop = self.shop
         here = self.which(name)
-        if here in shop.state.burnt:
+        if here is not None and shop.burnt_in(here):
             return self.renew(here)
-        burnt = [one for one in shop.state.burnt if name in _LIKELY and self._is_a(shop.devices[one], name)]
+        burnt = [one for one in shop.state.burnt & shop.devices.keys()
+                 if name in _LIKELY and self._is_a(shop.devices[one], name)]
         if burnt:
             return self.renew(burnt[0])
         whole = self._split(name)
@@ -240,14 +257,15 @@ class Asking:
     def renew(self, name):
         """A new one in place of a burnt one."""
         shop = self.shop
-        shop.state.burnt.discard(name)
-        shop.state.memory.pop(name, None)
-        shop.gone.pop(name, None)
+        for one in shop.burnt_in(name):
+            shop.state.burnt.discard(one)
+            shop.state.memory.pop(one, None)
+            shop.gone.pop(one, None)
         shop.work_out()
         return f"A new {name}. If nothing else is changed, it will go the same way"
 
     def _on(self, name):
-        return self.renew(name) if name in self.shop.state.burnt else self._put(name)
+        return self.renew(name) if self.shop.burnt_in(name) else self._put(name)
 
     def find_place(self, key, lead=None, node=None):
         """(holes, quarter) for a thing: `lead` in the joined holes `node`, the other legs where nothing else is, or
@@ -256,6 +274,7 @@ class Asking:
         mine, taken = shop.leads(key), shop.taken_by_others(key)
         others = {at for other, at in shop.nodes().items() if other not in mine}
         offset = None if lead is None else mine[lead]
+        module = shop.devices[key[0]].kind == "module"
         best = None
         for quarter in range(4 if len(mine) > 1 else 1):
             if lead is None:
@@ -266,6 +285,8 @@ class Asking:
                 firsts = [first for hole in strip(node) if (first := shop.hole_near(
                     HOLES[hole][0] - turned[0], HOLES[hole][1] - turned[1])) is not None]
             for hole in firsts:
+                if module and (hole[1], quarter) not in (("a", 0), ("j", 2)):
+                    continue  # its board stands out over the edge, and hides no holes
                 holes = shop.holes_for(key, hole, quarter)
                 if holes is None or taken & set(holes.values()):
                     continue
@@ -424,7 +445,7 @@ class Asking:
 
     def _flip(self, name):
         shop = self.shop
-        if (name, None) not in shop.spots or len(shop.devices[name].ends) > 3:
+        if (name, None) not in shop.spots or not 1 < len(shop.devices[name].ends) < 4:
             return f"The {name} has no right way round"
         if not shop.placed(name):
             x, y, quarter = shop.spots[name, None]
@@ -468,13 +489,15 @@ class Asking:
 
     def _work(self, command, now, name):
         shop, name = self.shop, self._device(name)
-        kind = shop.devices[name].kind if name in shop.devices else None
+        kind = shop.thing(name).kind if shop.thing(name) else None
+        if kind == "module" and (knob := shop.knob_of(name)) is not None:
+            name, kind = knob, shop.thing(knob).kind
         if command == "let go":
             shop.state.pressed.discard(name)
             shop.work_out()
             return f"Let go of the {name}"
         if kind in ("button", "motor"):
-            if not shop.placed(name):
+            if not shop.in_circuit(name):
                 return f"The {name} is not on the board yet"
             shop.press(name, now, CIRCUIT_PRESS_S if command == "throw" else math.inf)
             return f"The {name} is {'pressed' if kind == 'button' else 'held still'}"
@@ -488,7 +511,7 @@ class Asking:
     def _sensor(self, command, name):
         shop = self.shop
         light = command in ("cover", "uncover")
-        if shop.devices[name].kind != ("light sensor" if light else "temperature sensor"):
+        if shop.thing(name).kind != ("light sensor" if light else "temperature sensor"):
             return f"The {name} does not feel that"
         kept = shop.covered if light else shop.warmed
         (kept.add if command in ("cover", "warm") else kept.discard)(name)
@@ -497,7 +520,7 @@ class Asking:
 
     def _dial(self, name, how):
         shop, name = self.shop, self._device(name)
-        if shop.devices[name].kind != "dial":
+        if shop.thing(name).kind != "dial":
             return f"The {name} cannot be turned like that"
         share = shop.state.turned.get(name, 0.5)
         share = share + 0.1 if how == "up" else share - 0.1 if how == "down" else float(how) / 100
@@ -549,13 +572,53 @@ class Asking:
         shop.work_out()
         return f"{shop.meter(meter)[0]:.2f} volts"
 
+    # Modules
+
+    def _pin(self, command, name, called):
+        """Gives a connector its name, or puts one at a place in the circuit: a pin of the module to be."""
+        shop = self.shop
+        if called is None:
+            return "Say its name too, such as: label the connector, signal"
+        before = shop.layout()
+        if command == "label":
+            name = self.which(name)
+            if name is None or shop.devices[self._device(name)].kind != "connector":
+                return "Only a connector has a label. Say: give me a connector"
+            name = self._device(name)
+        else:
+            at = self.lead(self.which(name) or "")
+            if at is None or not self._is_in(at):
+                return "Say which leg to bring out, of a part that is in the board"
+            if shop.lesson is not None:
+                return self._none("connector")
+            name = shop.add("connector")
+            if (said := self._join([at, (name, None)])) is not None:
+                shop.lay(before)
+                return said
+        shop.remember(before)
+        shop.state.turned[name] = called
+        shop.work_out()
+        return f"That is {called} now"
+
+    def cut(self, names, was, made_in):
+        """The Module of what is in the board, or of some parts by name. Raises ValueError, in words for him."""
+        chosen = None
+        if names:
+            chosen = [self.which(name) for name in names]
+            if None in chosen or not all(self.shop.placed(self._device(one)) for one in chosen):
+                missing = next(name for name, one in zip(names, chosen)
+                               if one is None or not self.shop.placed(self._device(one)))
+                raise ValueError(f"The {missing} is not on the board")
+            chosen = {self._device(one) for one in chosen}
+        return cut(self.shop.layout(), chosen, was, made_in=made_in or "")
+
     # What is looked at
 
     def _what(self, name):
         here = self._device(self.which(name) or name)
         if here == BOARD:
             return f"Breadboard: {ABOUT[BOARD]}"
-        whole = None if here in self.shop.devices else self._split(name)
+        whole = None if self.shop.thing(here) else self._split(name)
         kind = kind_of(here) or whole and kind_of(_LIKELY.get(whole[0], whole[0]))
         return f"There is no {name} in the parts box" if not kind else f"{here.capitalize()}: {kind.about}"
 

@@ -28,7 +28,7 @@ _panel = Panel()
 
 def _leds(shop):
     """(name, RGB, how bright) of the LEDs that shine, the brightest first."""
-    found = [(name, _LIGHTS[name.split()[0]], shop.light(name)) for name, device in shop.devices.items()
+    found = [(name, _LIGHTS[name.split()[0]], shop.light(name)) for name, device in shop.things()
              if device.kind == "led" and shop.light(name) > 0]
     return sorted(found, key=lambda one: -one[2])
 
@@ -136,7 +136,7 @@ def _ways(shop):
             yield cables[f"{name}/{device.ends[1]}"][1][::-way], amps
         elif device.kind == "wire":
             yield cables[name][1], amps
-        elif shop.placed(name) and len(device.ends) < 4:
+        elif shop.placed(name) and 1 < len(device.ends) < 4 and device.kind != "module":
             ends = list(legs(name))
             if device.kind == "switch":
                 thrown = shop.state.thrown.get(name, ends[0])

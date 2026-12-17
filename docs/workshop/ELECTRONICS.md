@@ -113,6 +113,25 @@ designs, and to be told what is missing against real electronics and robotics.
   with the lesson and the engine.
 - **Not tried:** his own hands or voice on any of this; a build made for real from an export; KiCad opening `circuit.net`.
 
+## Storage, modules and projects (17 December 2026)
+
+He asked for "a layer where I am not just making one component work": build a thing, store it, take it out again, plug several
+together into one piece of equipment, and combine projects "just like how Iron Man does".
+
+- **Component, module, project.** `circuit_module.py`: a module is what he built, as one small board with named pins. What was joined
+  to the battery becomes plus and minus; a *connector* with a label becomes a pin; some parts can be stored alone, with a pin
+  wherever they were cut off. A module can have modules in it.
+- **Nothing is faked.** The simulator is given every part inside every module (`expand`). A lamp stored and used again takes
+  the same current as the loose one, to five places; two blinkers each keep their own time; what burns inside is named.
+- **One of each in storage, linked.** Opened, changed and stored again, it is changed in every project that has it. The version
+  before is kept (`projects/storage/NAME/before`). A pin that another project may need cannot be lost by that.
+- **Projects** (`circuit_desk.py`) can lie in spaces, `projects/robots/arm`, and an open one is kept by itself. A whole project goes into
+  another as a module; parts are taken out of one by name. The Projects button shows them, each with the modules it has.
+- **Export** writes the circuit with everything in the modules as one, so the KiCad netlist is of one board.
+- **Checked** with typed sentences and made-up hands, and 80 random sessions without a stop. Not by him yet.
+- **Not there:** motors stay outside a module, as their body does, and get pins; 16 pins at most; only a module's first button or switch
+  is worked by hand, the rest by name; no way yet to delete from the bench (the folders can be).
+
 ## Against real electronics and robotics: what is missing
 
 In the order in which it holds him back. The first four are what stands between this bench and a robot.

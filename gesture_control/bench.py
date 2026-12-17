@@ -8,7 +8,7 @@ import time
 from collections import deque
 
 from gesture_control.challenge import Build
-from gesture_control import circuit_project
+from gesture_control import circuit_desk, circuit_project
 from gesture_control.circuit_parts import BOARD
 from gesture_control.circuit_sense import advice
 from gesture_control.circuit_shop import CircuitShop
@@ -29,8 +29,8 @@ _SAY_CIRCUIT = ("You can say: put the resistor in, connect the battery's plus to
                 "switch it on, swap the resistor for the 100 ohm one, give me a hint, next, say that again, "
                 "look inside the board, expert mode, or undo")
 _SAY_EXPERT = ("You can say: give me a 4.7k resistor, put a timer chip in, connect its pin 3 to the LED, "
-               "measure the LED, open the logic drawer, slow motion, rewind, save this as blinker, show my "
-               "projects, export it, or undo")
+               "measure the LED, open the logic drawer, slow motion, rewind, store this as blinker, show the "
+               "storage, new project, show my projects, take a part from another project, export it, or undo")
 _AUTOSAVE_S = 2.0
 
 
@@ -38,6 +38,7 @@ class Bench:
     def __init__(self, folder=None, builds=None, projects=None):
         self._folder, self._builds = folder, builds  # his own models; the file of the builds he has done, or None
         self._projects = projects  # where what he builds on the electronics bench is kept, or None
+        self._desk = circuit_desk.Desk(projects)
         self._kept = None, 0.0  # the layout that was kept last by itself, and when it was looked at
         self.picture_to = None  # where the next picture of the bench is to be saved, or None
         self.name, self.parts = "engine", engine()
@@ -72,7 +73,7 @@ class Bench:
         """Does it. What to say about it, or None."""
         said = self._do(command, now, hands, what)
         detail = f" {what[2]}" if command in ("turn", "keep turning") else f" {_listed(_several(what))}" if isinstance(
-            what, (str, list, tuple)) and what else ""
+            what, (str, list, tuple)) and _several(what) else ""
         self._done.append(f"{command}{detail}" + (f" ({said})" if said else ""))
         return said
 
@@ -99,8 +100,11 @@ class Bench:
         if isinstance(shop, CircuitShop) and command not in ("sound off", "sound on", "commands", "open", "next model"):
             if command == "hint":
                 return advice(shop) if shop.lesson is None else shop.lesson.hint()
-            if command in ("save", "open project", "projects", "export"):
-                return self._project(command, now, what)
+            if command in circuit_desk.ASKED:
+                said = self._desk.asked(shop, command, what)
+                if command == "export" and said.startswith("Written"):
+                    self.picture_to = self._projects / shop.project / "bench.png"
+                return said
             said = shop.asked(command, now, hands, what)
             return act(shop, command, now, hands, what) if said is NotImplemented else said
         if command in _PART_WORDS:
@@ -173,50 +177,11 @@ class Bench:
         self._done.clear()
         self._spoken_of = None, float("-inf")
         if isinstance(shop, CircuitShop):
+            self._desk.begin(shop)
             shop.teach(time.perf_counter())
-            return "The electronics bench"
+            unread = self._desk.unread
+            return "The electronics bench" + (f". In storage, {', '.join(unread)} cannot be read" if unread else "")
         return f"The {name}: {len(parts)} part{'s' if len(parts) > 1 else ''}"
-
-    def _project(self, command, now, what):
-        """Keeps, finds, opens or writes out what is built on the electronics bench."""
-        shop = self.workshop
-        if self._projects is None:
-            return "There is nowhere to keep projects"
-        names = circuit_project.saved(self._projects)
-        mine = [name for name in names if name != circuit_project.LAST]
-        if command == "projects":
-            return (f"Your projects: {', '.join(mine)}" if mine
-                    else "No project is saved yet. Say: save this as, and a name")
-        if command == "open project":
-            name = circuit_project.folder_name(what or "")
-            if name not in names:
-                return f"There is no project called {what}" + (f". There are: {', '.join(mine)}" if mine else "")
-            try:
-                layout = circuit_project.load(self._projects, name)
-            except ValueError as error:
-                return str(error)
-            shop.lesson = None
-            shop.lay_out(layout)
-            shop.project = None if name == circuit_project.LAST else name
-            return f"Here is {name}. The power is off"
-        if not any(shop.placed(name) for name in shop.devices):
-            return "Nothing is on the board yet"
-        name = circuit_project.folder_name(what or shop.project or "") or next(
-            f"build {i}" for i in range(1, 10_000) if f"build {i}" not in names)
-        if command == "save" and name in names and name != shop.project:
-            return f"There is a project called {name} already. Say another name"
-        try:
-            if command == "save":
-                circuit_project.save(self._projects, name, shop.layout())
-            else:
-                self.picture_to = circuit_project.export(shop, self._projects, name) / "bench.png"
-        except OSError as error:
-            return f"I could not write it: {error}"
-        shop.project = name
-        if command == "save":
-            return f"Saved: {name}"
-        return (f"Written to projects, {name}: a build guide, the parts list, the wiring, the circuit for KiCad "
-                "and SPICE, and the bench in 3D")
 
     def _keep(self, now):
         """Keeps what he is building by itself, so that closing the bench loses nothing."""
@@ -226,6 +191,8 @@ class Bench:
         new = shop.layout()
         if new != layout and shop.holes:
             circuit_project.save(self._projects, circuit_project.LAST, new)
+        if new != layout and shop.project is not None and shop.editing is None:
+            circuit_project.save(self._projects, shop.project, new)
         self._kept = new, now
 
     def _end_build(self):
@@ -255,6 +222,10 @@ class Bench:
         shop, said = self.workshop, None
         if isinstance(shop, CircuitShop):
             self._keep(now)
+            if shop.wanted:
+                command, what = shop.wanted.popleft()
+                if (said := self.do(command, now, {}, what)) is not None:
+                    return said, False
             return shop.news(now)
         if self.cut is not None:
             self.cut.step(shop, hands)
@@ -293,7 +264,10 @@ class Bench:
 
 
 def _several(what):
-    return [] if what is None else [what] if isinstance(what, str) else list(what)
+    """The names in what was asked for, those in lists in it too."""
+    if what is None or isinstance(what, str):
+        return [] if what is None else [what]
+    return [name for one in what for name in _several(one)]
 
 
 def _listed(parts):

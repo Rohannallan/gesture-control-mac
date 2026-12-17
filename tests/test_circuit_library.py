@@ -15,7 +15,7 @@ from gesture_control import circuit as circuit_module, model_file
 from gesture_control.bench import Bench
 from gesture_control.circuit import GATE_PINS, Heat, Live, State, solve
 from gesture_control.circuit_library import DRAWERS, kind_of, make
-from gesture_control.circuit_parts import BOX_AT, HOLES, box_parts, cell_at, sample_places, stripes, tab_at
+from gesture_control.circuit_parts import BOX_AT, HOLES, box_parts, cell_at, sample_places, strip, stripes, tab_at
 from gesture_control.circuit_project import LAST, load, nets
 from gesture_control.circuit_shop import FACING
 from gesture_control.circuit_words import BENCH, understood
@@ -546,7 +546,8 @@ class Projects(_Bench):
         devices = [make(name) for name in ("red led", "green led", "yellow wire")]
         holes = {("red led", "long leg"): (3, "a"), ("green led", "long leg"): (9, "a"),
                  ("yellow wire", "one end"): (3, "c"), ("yellow wire", "other end"): (9, "c")}
-        self.assertEqual(nets(devices, holes), {"N1": [("red led", "long leg"), ("green led", "long leg")]})
+        self.assertEqual(nets(devices, {lead: strip(hole)[0] for lead, hole in holes.items()}),
+                         {"N1": [("red led", "long leg"), ("green led", "long leg")]})
 
 
 if __name__ == "__main__":

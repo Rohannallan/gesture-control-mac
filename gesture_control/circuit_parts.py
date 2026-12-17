@@ -12,7 +12,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
-from gesture_control.circuit_library import DRAWERS, base_of, kind_of
+from gesture_control.circuit_library import DRAWERS, MODULES, base_of, kind_of
 from gesture_control.solids import Part, box, circle, join, lathe, prism, rod, slab
 
 PITCH = 1.2
@@ -52,7 +52,7 @@ _IN_LINE = {"led": (0, 1), "resistor": (0, 4), "switch": (0, 1, 2), "button": (0
             "buzzer": (0, 3), "electrolytic": (0, 1), "capacitor": (0, 2), "light sensor": (0, 2),
             "temperature sensor": (0, 1),
             "diode": (0, 3), "inductor": (0, 3), "npn": (0, 1, 2), "pnp": (0, 1, 2), "nmos": (0, 1, 2),
-            "regulator": (0, 1, 2)}
+            "regulator": (0, 1, 2), "connector": (0,)}
 _IN_HOLES = {"relay": ((0, 0), (0, 3), (2, 0), (4, 0), (4, 3))}
 
 
@@ -61,6 +61,8 @@ def _legs(base):
     device = kind_of(base).device
     if device.kind in _IN_LINE:
         at = [(x, 0) for x in _IN_LINE[device.kind]]
+    elif device.kind == "module":
+        at = [(x, 0) for x in range(len(device.ends))]
     elif device.kind in _IN_HOLES:
         at = _IN_HOLES[device.kind]
     else:  # two rows, numbered round from the lower left: a chip
@@ -513,11 +515,97 @@ def _display(name, kind):
     )
 
 
+def _connector(name, kind):
+    return (_made(name, (box((2.3 * MM, 2.3 * MM, 2.5 * MM), (0, 0, 0.35 + 1.25 * MM)), _BLACK, 0.1),
+                  _pins((0, 0), up=0.35 + 8 * MM)),)
+
+
+_DEEP, _CARD_Z = 6.0, 1.5  # of a module's board: holes from front to back, and how high it stands
+_CARD, _COPPER, _SILK = (0.05, 0.26, 0.17), (44, 112, 70), (226, 236, 228)
+
+
+def module_size(name):
+    """Where the board of a module is, from its first pin: left, low, right, high."""
+    pins = len(kind_of(name).device.ends)
+    wide, middle_ = max(pins, 9) * PITCH, (pins - 1) / 2 * PITCH
+    return middle_ - wide / 2, (0.5 - _DEEP) * PITCH, middle_ + wide / 2, 0.5 * PITCH
+
+
+def lamp_name(name):
+    """What is drawn of a light: "red led", or for one inside a module "blinker/lamp red led"."""
+    inner, _, owner = name.rpartition(" in ")
+    return f"{owner}/lamp {inner}" if inner else name
+
+
+def _module(name, kind):
+    """A small green board with its pins at the back edge, and what is in it as it was laid out, only smaller."""
+    left, low, right, high = module_size(name)
+    fine, module, pins = 40, kind.inside, kind.device.ends
+    face = np.empty((round((high - low) * fine), round((right - left) * fine), 3), np.uint8)
+    face[:] = [round(255 * c) for c in _CARD]
+
+    def on_face(x, y):
+        return round((x - left) * fine), round((high - y) * fine)
+
+    devices, _ = module.parts()
+    at = {key: spot for key, spot in module.layout["spots"].items() if any(key[0] == d.name for d in devices)}
+    ends = np.array([HOLES[hole] for (device, _), hole in module.layout["holes"].items()
+                     if any(device == d.name for d in devices if d.kind != "wire")])
+    for device in devices:
+        if device.kind == "module":  # its board stands out beside its pins
+            x, y, quarter = at[device.name, None]
+            box_, way = module_size(device.name), 1 if quarter % 4 == 0 else -1
+            ends = np.vstack((ends, (x + way * box_[0], y + way * box_[1]), (x + way * box_[2], y + way * box_[3])))
+    first, last = ends.min(0) - 1.2, ends.max(0) + 1.2
+    space = np.array((right - left - 0.8, high - low - 3.9))
+    size = min(*(space / (last - first)), 0.8)
+    centre, onto = (first + last) / 2, np.array(((left + right) / 2, (low + high) / 2 - 0.25))
+    pieces, lamps = [], []
+    for device in devices:
+        if device.kind == "wire":
+            if all((device.name, end) in at for end in device.ends):
+                way = [on_face(*(np.clip((np.array(at[device.name, end][:2]) - centre) * size, -space / 2, space / 2)
+                                 + onto)) for end in device.ends]
+                cv2.line(face, *way, _COPPER, 6, cv2.LINE_AA)
+            continue
+        x, y, quarter = at[device.name, None]
+        angle = np.radians(90 * quarter)
+        turn = np.array(((np.cos(angle), -np.sin(angle), 0), (np.sin(angle), np.cos(angle), 0), (0, 0, 1)))
+        base = base_of(device.name)
+        for part in _shape(base):
+            own = part.vertices + _OWN_PLACE.get(part.name[len(base):], (0, 0, 0))
+            points = own @ turn.T * size
+            points[:, 2] = np.maximum(points[:, 2], 0.0) + _CARD_Z + 0.1
+            points[:, :2] += (np.array((x, y)) - centre) * size + onto
+            sub = part.name[len(base):]
+            if part.shell or sub[1:] in _BARS and device.kind == "display" or "/lamp " in sub:
+                inner, _, bar = sub.removeprefix("/lamp ").partition("/") if "/lamp " in sub else ("", "", sub[1:])
+                lit = f"{inner} in {device.name}" if inner else device.name
+                lamps.append(replace(part, name=f"{name}/lamp {lit}" + (f"/{bar}" if bar else ""), vertices=points))
+            else:
+                tints = part.tints if part.tints is not None else np.tile((*part.colour, part.metal), (len(points), 1))
+                pieces.append((points, part.triangles, tints))
+    for i, pin in enumerate(pins):
+        _write(face, pin if len(pin) < 8 else str(i + 1), on_face(i * PITCH, -0.75), 19 if len(pin) < 5 else 14,
+               _SILK, 600)
+        cv2.circle(face, on_face(i * PITCH, 0), round(0.3 * fine), (196, 160, 84), -1, cv2.LINE_AA)
+    _write(face, name, on_face((left + right) / 2, low + 0.65), 38, _SILK, 600)
+    middle_ = (left + right) / 2, (low + high) / 2, _CARD_Z
+    return (
+        Part(name, *slab((right - left, high - low, 0.25), middle_, 0.25), _CARD, metal=0.1, printed=face),
+        _made(f"{name}/pins", _pins(*((i * PITCH, 0) for i in range(len(pins))), up=_CARD_Z + 0.25)),
+        *((Part(f"{name}/parts", *join(*((points, triangles) for points, triangles, _ in pieces)), _CARD,
+                tints=np.vstack([tints for *_, tints in pieces])),) if pieces else ()),
+        *lamps,
+    )
+
+
 _SHAPES = {"battery": _battery, "led": _led, "resistor": _resistor, "diode": _diode, "inductor": _coil,
            "button": _button, "switch": _switch, "dial": _dial, "buzzer": _buzzer, "motor": _motor, "meter": _meter,
            "electrolytic": _electrolytic, "capacitor": _capacitor, "light sensor": _light_sensor,
            "temperature sensor": _temperature_sensor, "npn": _transistor, "pnp": _transistor, "nmos": _tabbed,
-           "regulator": _tabbed, "relay": _relay, "display": _display}
+           "regulator": _tabbed, "relay": _relay, "display": _display,
+           "connector": _connector, "module": _module}
 _ON_ITS_SIDE = {"led", "resistor", "diode", "inductor", "electrolytic", "capacitor", "light sensor",
                 "temperature sensor", "npn", "pnp", "nmos", "regulator"}
 
@@ -559,6 +647,8 @@ def lies(base):
     kind = kind_of(base).device.kind
     if kind in BODIES | {"wire"}:
         return False, MAT + 0.25, 0.0
+    if kind == "module":
+        return False, MAT + 1.2, 0.0
     points = np.vstack([part.vertices for part in _shape(base)])
     if kind not in _ON_ITS_SIDE:
         return False, MAT - points[:, 2].min(), 0.0
@@ -608,23 +698,35 @@ def in_box(x, y):
     return abs(x - BOX_AT[0]) < BOX_WIDE / 2 and abs(y - BOX_AT[1]) < BOX_HIGH / 2
 
 
+def drawers(page=0):
+    """DRAWERS, and the storage: what he has built, so many to a page."""
+    each = _CELLS[0] * _CELLS[1]
+    return *DRAWERS, ("Storage", tuple(MODULES)[page * each:(page + 1) * each])
+
+
+def forget():
+    """What is in storage has changed: the shapes are made anew."""
+    for kept in (_legs, _shape, shape, lies, box_parts, sample_places):
+        kept.cache_clear()
+
+
 def sample_name(drawer, kind):
     """What is drawn of a kind in its compartment."""
     return f"box {drawer}:{kind}"
 
 
 @lru_cache(maxsize=None)
-def box_parts():
+def box_parts(page=0):
     """The box with each of its drawers open, and what lies in them."""
     fine, made = 30, []
-    for drawer, (_, kinds) in enumerate(DRAWERS):
+    for drawer, (_, kinds) in enumerate(drawers(page)):
         face = np.full((round(BOX_HIGH * fine), round(BOX_WIDE * fine), 3), 0, np.uint8)
         face[:] = 208, 207, 202
 
         def on_face(x, y):
             return round((x - BOX_AT[0] + BOX_WIDE / 2) * fine), round((BOX_AT[1] + BOX_HIGH / 2 - y) * fine)
 
-        for i, (name, _) in enumerate(DRAWERS):
+        for i, (name, _) in enumerate(drawers(page)):
             left, low, right, high = tab_at(i)
             here = i == drawer
             cv2.rectangle(face, on_face(left + 0.1, high - 0.1), on_face(right - 0.1, low + 0.1),
@@ -635,7 +737,9 @@ def box_parts():
             left, low, right, high = cell_at(i)
             cv2.rectangle(face, on_face(left + 0.12, high - 0.12), on_face(right - 0.12, low + 0.12),
                           (236, 235, 231), -1)
-            _write(face, label(kind), on_face((left + right) / 2, low + 0.95), 27, (44, 44, 42), 500)
+            words = label(kind)
+            _write(face, words, on_face((left + right) / 2, low + 0.95), 27 if len(words) < 12 else 320 // len(words),
+                   (44, 44, 42), 500)
         made.append(Part(f"box {drawer}", *box((BOX_WIDE, BOX_HIGH, 0.5), (*BOX_AT, MAT + 0.25)), (0.8, 0.8, 0.78),
                          metal=0.0, printed=face))
         for kind in kinds:
@@ -653,11 +757,11 @@ def box_parts():
 
 
 @lru_cache(maxsize=None)
-def sample_places():
+def sample_places(page=0):
     """{what is drawn of a kind in its compartment: its place on the mat, 4x4}. What is larger than that is drawn
     smaller."""
     found = {}
-    for drawer, (_, kinds) in enumerate(DRAWERS):
+    for drawer, (_, kinds) in enumerate(drawers(page)):
         for i, kind in enumerate(kinds):
             left, low, right, high = cell_at(i)
             whole = {part.name[len(base_of(kind)):]: part for part in (_shape(kind) or _loop(kind))}

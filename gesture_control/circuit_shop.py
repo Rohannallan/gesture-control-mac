@@ -19,15 +19,16 @@ from scipy.spatial.transform import Rotation
 
 from gesture_control.assembly import Pose
 from gesture_control.circuit import (
-    BUZZER_V, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, State,
+    BUZZER_V, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, Reading, State,
 )
 from gesture_control.circuit_ask import Asking
 from gesture_control.circuit_lesson import Lesson
-from gesture_control.circuit_library import DRAWERS, WIRES, base_of, kind_of, make
+from gesture_control.circuit_library import MODULES, WIRES, base_of, kind_of, make
+from gesture_control.circuit_module import expand, settings
 from gesture_control.circuit_parts import (
     BATTERY_AT, BATTERY_ENDS, BATTERY_HALF, BATTERY_TOP, BOARD, BODIES, BODY_HALF, BODY_TOP, DIAL_AT, HIGH, HOLES, KIT,
-    MAT, MOTOR_SHAFT, PITCH, PLACES, WIDE, board_parts, box_parts, cable, cell_at, clips, in_box, legs, lies, loose,
-    middle, sample_places, shape, strip, strip_name, tab_at,
+    MAT, MOTOR_SHAFT, PITCH, PLACES, WIDE, board_parts, box_parts, cable, cell_at, clips, drawers, forget, in_box,
+    lamp_name, legs, lies, loose, middle, module_size, sample_places, shape, strip, strip_name, tab_at,
 )
 from gesture_control.circuit_sense import NOTHING, amps_in_words, findings, levels, told
 from gesture_control.config import (
@@ -57,6 +58,10 @@ BUTTONS = {
     "lesson": (0.62, 0.84, 0.94, 0.92),
     "slow": (0.14, 0.84, 0.36, 0.92),
     "rewind": (0.38, 0.84, 0.60, 0.92),
+    "projects": (-0.12, 0.84, 0.12, 0.92),
+    **{f"shelf {i + 1}": (-0.94 + 0.95 * (i % 2), 0.66 - 0.13 * (i // 2), -0.02 + 0.95 * (i % 2),
+                          0.77 - 0.13 * (i // 2))
+       for i in range(8)},
     **{f"answer {i + 1}": (-0.94 + 0.64 * i, 0.46, -0.34 + 0.64 * i, 0.56) for i in range(3)},
 }
 CARD_LOW = 0.43  # in the same measure: what is laid higher up the mat would be behind the card
@@ -121,7 +126,11 @@ class CircuitShop(Workshop):
         self.readings = {}
         self.lesson = None  # the Lesson he is in, or None: he knows his way, and has the box and the instruments
         self.inside = False  # the board is shown with the strips in it
-        self.drawer = 0  # the one that is open in the parts box
+        self.drawer, self.page = 0, 0  # the one that is open in the parts box, and how far on in the storage
+        self.inner = {}  # what is inside the modules on the bench, "red led in blinker" -> the device
+        self.editing = None  # the module that is open on the board, to be changed and stored again
+        self.shelf = None  # his projects, (what it is called, a line about it), while they are shown to choose from
+        self.wanted = deque()  # (command, what) that is asked for here and is the Bench's to do
         self.pace = 1.0  # how fast time goes on the bench
         self.project = None  # what he calls what is built here
         self.covered, self.warmed = set(), set()  # sensors that are so because he said so
@@ -167,8 +176,13 @@ class CircuitShop(Workshop):
         self.work_out()
 
     def _tidy(self):
-        """What is not on the bench any more is not remembered either."""
-        here = self.devices.keys()
+        """What is not on the bench any more is not remembered either. What is in a module is there while that is."""
+        self.inner = {device.name: device for device in expand(self.devices.values(), {})[0]
+                      if device.name not in self.devices}
+        for kept, stored in zip((self.state.thrown, self.state.turned), settings(self.devices.values())):
+            for name, how in stored.items():
+                kept.setdefault(name, how)
+        here = self.devices.keys() | self.inner.keys()
         self.state.burnt &= here
         self.state.pressed &= here
         for kept in (self.state.memory, self.state.light, self.state.warm, self.gone, self._bright, self._fans,
@@ -244,9 +258,9 @@ class CircuitShop(Workshop):
     @property
     def drawn(self):
         """All that is drawn here: solids.Part. The same tuple as long as nothing comes or goes."""
-        key = self.lesson is None, *self.devices
+        key = self.lesson is None, self.page, tuple(MODULES.values()), *self.devices
         if key != self._drawn[0]:
-            self._drawn = key, (*board_parts(), *(box_parts() if self.lesson is None else ()),
+            self._drawn = key, (*board_parts(), *(box_parts(self.page) if self.lesson is None else ()),
                                 *(part for name in self.devices for part in shape(name)))
         return self._drawn[1]
 
@@ -259,6 +273,33 @@ class CircuitShop(Workshop):
 
     def placed(self, name):
         return any(device == name for device, _ in self.holes)
+
+    def thing(self, name):
+        """The device called that, on the bench or inside a module, or None."""
+        return self.devices.get(name) or self.inner.get(name)
+
+    def things(self):
+        """All of them, (name, device), those inside modules too; the modules themselves not."""
+        return [one for one in (*self.devices.items(), *self.inner.items()) if one[1].kind != "module"]
+
+    def renewed(self):
+        """What is in storage is not as it was: the modules on the bench are the new ones."""
+        forget()
+        self._in_hand.clear()
+        self.devices = {name: make(name) for name in self.devices}
+        for lead in [lead for lead in self.holes if lead[1] not in self.devices[lead[0]].ends]:
+            del self.holes[lead]
+        for (name, end), (x, y, quarter) in list(self.spots.items()):  # it may have more pins than it had
+            if end is None and self.devices[name].kind == "module" and self.placed(name):
+                hole = next(hole for (device, _), hole in self.holes.items() if device == name)
+                at = next(i for i, pin in enumerate(self.devices[name].ends) if self.holes.get((name, pin)) == hole)
+                first = np.subtract(HOLES[hole], _turned((at * PITCH, 0.0), quarter))
+                holes = self.holes_for((name, None), self.hole_near(*first), quarter) if self.hole_near(
+                    *first) else None
+                fits = holes is not None and not set(holes.values()) & self.taken_by_others((name, None))
+                self.put((name, None), holes if fits else None, (*first, quarter) if fits else self.home((name, None)))
+        self._tidy()
+        self.work_out()
 
     def used(self):
         """The devices that are in the circuit."""
@@ -333,7 +374,7 @@ class CircuitShop(Workshop):
     def buttons(self):
         """The names in BUTTONS of those that are there now."""
         if self.lesson is None:
-            return "slow", "rewind", "lesson"
+            return "projects", "slow", "rewind", "lesson", *(f"shelf {i + 1}" for i in range(len(self.shelf or ())))
         step = self.lesson.step
         first = [f"answer {i + 1}" for i in range(len(step.asks))] or (["next"] if step.done is None else [])
         return (*first, "expert")
@@ -366,6 +407,8 @@ class CircuitShop(Workshop):
             at = np.array(_turned(at, -quarter))  # as it was made
             ends = np.array([*self.leads(key).values()])
             low, high = ends.min(0), ends.max(0)
+            if self.devices[key[0]].kind == "module":
+                low, high = np.split(np.array(module_size(key[0])), 2)
             body = lies(base_of(key[0]))[2] if lying else 0.0
             away = min(float(np.linalg.norm(np.maximum(np.maximum(low + up - at, at - high - up), 0)))
                        for up in ((0.0, 0.0), (0.0, body)))  # by its legs, or by its body beside them
@@ -379,16 +422,17 @@ class CircuitShop(Workshop):
                 return name
         at = self._on_board(point, MAT + 0.5)
         if self.lesson is None and in_box(*at):
-            for i in range(len(DRAWERS)):
+            for i in range(len(drawers())):
                 if _within(at, tab_at(i)):
                     return "box", i
-            for i, kind in enumerate(DRAWERS[self.drawer][1]):
+            for i, kind in enumerate(drawers(self.page)[self.drawer][1]):
                 if _within(at, cell_at(i)):
                     return "box", kind
         return None
 
     def hands(self, now, dt, hands):
         moving = {}
+        self._on_button &= hands.keys()
         for track, hand in hands.items():
             if hand.pinched and (track in self._on_button or track not in self._last_pinched
                                  and (button := self.button_at(hand.point)) is not None):
@@ -412,8 +456,8 @@ class CircuitShop(Workshop):
                 self._drop(now, track)
         self._last_pinched = {track for track, hand in hands.items() if hand.pinched}
         self._near = set()
-        for name, device in self.devices.items():
-            if device.kind in ("light sensor", "temperature sensor") and self.placed(name):
+        for name, device in self.things():
+            if device.kind in ("light sensor", "temperature sensor") and self.in_circuit(name):
                 over = [self._on_board(hand.point, 2.0) - self.middle(name) for hand in hands.values()
                         if hand.seen and not hand.pinched]
                 if any(np.linalg.norm(at) * self.pose.scale < CIRCUIT_HOLD_CM for at in over):
@@ -445,6 +489,12 @@ class CircuitShop(Workshop):
 
     def _pressed(self, now, button):
         command, _, which = button.partition(" ")
+        if command == "projects":
+            self.wanted.append(("shelf", None))
+            return
+        if command == "shelf":
+            self.wanted.append(("open project", self.shelf[int(which) - 1][0]))
+            return
         if command == "slow" and self.pace != 1.0:
             command = "normal speed"
         said = self.asked(command, now, {}, which or None)
@@ -454,6 +504,8 @@ class CircuitShop(Workshop):
     def _take_up(self, now, track, hand, key):
         if key[0] == "box":
             if isinstance(key[1], int):
+                turn = key[1] == self.drawer == len(drawers()) - 1  # the storage's name again: its next page
+                self.page = self.page + 1 if turn and drawers(self.page + 1)[-1][1] else 0
                 self.drawer = key[1]
                 self._presses[track] = None, now
                 return
@@ -470,10 +522,11 @@ class CircuitShop(Workshop):
             return
         name = key if isinstance(key, str) else key[0]
         kind = self.devices[name].kind
-        if isinstance(key, str) or kind in ("switch", "button") or name in self.state.burnt:
-            self._presses[track] = name, now
-        if kind == "button" and self.placed(name) or key == name and kind == "motor":
-            self.state.pressed.add(name)
+        works = name if kind != "module" else self.knob_of(name)
+        if isinstance(key, str) or works and self.thing(works).kind in ("switch", "button") or self.burnt_in(name):
+            self._presses[track] = works or name, now
+        if works and self.thing(works).kind == "button" and self.placed(name) or key == name and kind == "motor":
+            self.state.pressed.add(works)
             self.work_out()
         if not isinstance(key, str):
             x, y, quarter = self.spots[key]
@@ -498,7 +551,7 @@ class CircuitShop(Workshop):
             held.moved = np.linalg.norm(at - held.start) * self.pose.scale > CIRCUIT_AIM_CM
             if not held.moved:
                 return
-            self.state.pressed.discard(name)
+            self.state.pressed -= {name, self.knob_of(name)}
             for lead in self.leads(held.key):  # out of its holes: what it carried stops
                 self.holes.pop(lead, None)
             self.work_out()
@@ -533,8 +586,9 @@ class CircuitShop(Workshop):
             return
         if held is None or not held.moved:
             if thing is not None and (held is None or now - since <= WORKSHOP_TAP_S):
-                if thing in self.state.burnt:
-                    self._news.append((self.asking.renew(thing), False))
+                owner = thing.rsplit(" in ", 1)[-1]
+                if self.burnt_in(owner):
+                    self._news.append((self.asking.renew(owner), False))
                 else:
                     self.throw(thing)
             return
@@ -572,7 +626,7 @@ class CircuitShop(Workshop):
     def throw(self, thing):
         """Works what a short pinch works: the battery's switch, one on the board, or what a meter measures."""
         self.remember()
-        kind = self.devices[thing].kind
+        kind = self.thing(thing).kind
         if kind == "battery":
             self.state.on = not self.state.on
         elif kind == "meter":
@@ -580,7 +634,7 @@ class CircuitShop(Workshop):
             self.state.turned[thing] = modes[(modes.index(now) + 1) % len(modes)]
             self.trace.pop(thing, None)
         elif kind == "switch":
-            ends = self.devices[thing].ends
+            ends = self.thing(thing).ends
             other = self.state.thrown.get(thing, ends[0]) == ends[0]
             self.state.thrown[thing] = ends[-1] if other else ends[0]
         self.work_out()
@@ -597,21 +651,47 @@ class CircuitShop(Workshop):
 
     # What comes of it
 
+    def in_circuit(self, name):
+        """Whether a thing is in the board, or in a module that is."""
+        return self.placed(name.rsplit(" in ", 1)[-1])
+
+    def knob_of(self, module):
+        """The button or switch in a module that a short pinch on it works, its first, or None."""
+        return next((name for name, device in self.inner.items()
+                     if device.kind in ("button", "switch") and name.endswith(f" in {module}")), None)
+
+    def burnt_in(self, name):
+        """What is burnt out of a thing: itself, or what is in it."""
+        return {one for one in self.state.burnt if one == name or one.endswith(f" in {name}")}
+
     def work_out(self):
-        used = self.used()
-        self.live.forget(self.devices.keys() - {device.name for device in used})
+        self.circuit = expand(self.used(), self.nodes())  # what the simulator is given, modules opened up
+        self.live.forget((self.devices.keys() | self.inner.keys()) - {device.name for device in self.circuit[0]})
         try:
-            self.readings = self.live.settle(used, self.nodes(), self.state)
+            self.readings = self._read(self.live.settle(*self.circuit, self.state))
             self.unsolved = False
         except RuntimeError:
             self._no_answer()
+
+    def _read(self, solved):
+        """The readings, with those of each module as a whole: the volts across its supply and the amps in at plus."""
+        for name, device in self.devices.items():
+            if device.kind != "module":
+                continue
+            for pin in device.ends:
+                if (f"{pin} of {name}", "one end") in solved.at:
+                    solved.at[name, pin] = solved.at[f"{pin} of {name}", "one end"]
+            if (name, "plus") in solved.at and (name, "minus") in solved.at:
+                solved[name] = Reading(solved.at[name, "plus"] - solved.at[name, "minus"],
+                                       solved[f"plus of {name}"].amps)
+        return solved
 
     def _no_answer(self):
         if not self.unsolved:
             self._news.append(("The simulator finds no answer for this circuit. What you see is from before the last "
                                "change", True))
         self.unsolved, self.live.moving = True, False
-        missing = {device.name: NOTHING for device in self.used() if device.name not in self.readings}
+        missing = {device.name: NOTHING for device in self.circuit[0] if device.name not in self.readings}
         self.readings.update(missing)
 
     def reading(self, name):
@@ -630,13 +710,13 @@ class CircuitShop(Workshop):
             self._clock += on_bench
             if self.live.moving:
                 try:
-                    self.readings = self.live.step(self.used(), self.nodes(), self.state, on_bench)
+                    self.readings = self._read(self.live.step(*self.circuit, self.state, on_bench))
                 except RuntimeError:
                     self._no_answer()
-            for name in self._heat.warm(self.used(), self.readings, on_bench):
+            for name in self._heat.warm(self.circuit[0], self.readings, on_bench):
                 self._burn(now, name)
             self._measure()
-        for name, device in self.devices.items():
+        for name, device in self.things():
             if device.kind == "led":
                 amps = 0.0 if name in self.state.burnt else self.live.average.get(name, self.reading(name).amps)
                 lit, came_on = self._blinks.get(name, (False, ()))
@@ -657,7 +737,7 @@ class CircuitShop(Workshop):
     def _sense(self, dt):
         """What hands and words do to the sensors."""
         changed = False
-        for name, device in self.devices.items():
+        for name, device in self.things():
             if device.kind == "light sensor":
                 kept, goal, soon, least = self.state.light, 1.0, _COVERS_S, 0.004
                 if name in self._near | self.covered:
@@ -676,7 +756,7 @@ class CircuitShop(Workshop):
             self.work_out()
 
     def _burn(self, now, name):
-        reading, kind = self.readings[name], self.devices[name].kind
+        reading, kind = self.readings[name], self.thing(name).kind
         self.state.burnt.add(name)
         self.gone[name] = now
         if self.lesson is not None:
@@ -762,7 +842,7 @@ class CircuitShop(Workshop):
         """{name: how much, 0 to 1} of what smokes."""
         found = {name: max(0.0, 1 - (now - since) / 6) for name, since in self.gone.items()}
         for name, share in self._heat.share.items():
-            if share > SMOKES_AT and self.devices[name].kind not in ("led", "meter"):
+            if share > SMOKES_AT and self.thing(name).kind not in ("led", "meter"):
                 found[name] = max(found.get(name, 0.0), (share - SMOKES_AT) / (1 - SMOKES_AT))
         return {name: share for name, share in found.items() if share > 0}
 
@@ -781,20 +861,21 @@ class CircuitShop(Workshop):
     def bars(self):
         """{what is drawn of a number display's bars: how bright} of those that are lit."""
         found = {}
-        for name, device in self.devices.items():
-            if device.kind == "display" and self.placed(name) and not self.unsolved:
+        for name, device in self.things():
+            if device.kind == "display" and (name, "common") in getattr(self.readings, "at", ()) and (
+                    not self.unsolved):
                 common = self.readings.at[name, "common"]
                 for bar in "abcdefg":
                     volts = self.readings.at[name, bar] - common  # as its model, without the last ohms
                     amps = 1e-18 * math.exp(min(max(volts, 0.0) / (1.8 * 0.02585), 42))
                     if amps > LED_SEEN_A:
-                        found[f"{name}/{bar}"] = min(1.0, (amps / LED_MOST_A) ** 0.5)
+                        found[f"{lamp_name(name)}/{bar}"] = min(1.0, (amps / LED_MOST_A) ** 0.5)
         return found
 
     @property
     def buzzing(self):
         return self.pace > 0 and any(
-            device.kind == "buzzer" and self.reading(name).volts >= BUZZER_V for name, device in self.devices.items())
+            device.kind == "buzzer" and self.reading(name).volts >= BUZZER_V for name, device in self.things())
 
     # What is asked for
 
@@ -802,6 +883,7 @@ class CircuitShop(Workshop):
         """Begins the lesson, with what it needs on the mat."""
         self._in_hand.clear()
         self.lesson, self.pace, self.project = Lesson(self), 1.0, None
+        self.editing = self.shelf = None
         self.clear(now)
         self._layouts.clear()  # nothing goes back to before it: what it needs was not on the mat then
         self._kept.clear()
@@ -838,6 +920,9 @@ class CircuitShop(Workshop):
         self.covered, self.warmed = set(), set()
         self.lay(self._table(KIT if self.lesson is not None else {}))
 
+    def empty_bench(self):
+        return self._table({})
+
     def lay_out(self, layout):
         """Puts a saved build on the bench, in place of what is there."""
         self.remember()
@@ -867,7 +952,11 @@ class CircuitShop(Workshop):
     pointed = None, -math.inf  # the part asked after, and when
 
     def middle(self, name):
-        """Where on the board a part is drawn, (x, y)."""
+        """Where on the board a part is drawn, (x, y), or what is inside a module."""
+        if name in self.inner:
+            owner = name.rsplit(" in ", 1)[1]
+            lamp = next((part for part in shape(owner) if part.name == lamp_name(name)), None)
+            return self._drawn_at(owner, middle(owner) if lamp is None else lamp.vertices.mean(0)[:2])
         if name in self.bodies:
             return self.bodies[name]
         if (name, None) not in self.spots:
@@ -924,8 +1013,9 @@ class CircuitShop(Workshop):
         placed = {part.name: board for part in board_parts() if inside or "/strip " not in part.name}
         if self.lesson is None:
             box = f"box {self.drawer}"
-            placed.update({part.name: board for part in box_parts() if part.name in (box, "box/walls")})
-            placed.update({name: board @ at for name, at in sample_places().items() if name.startswith(f"{box}:")})
+            placed.update({part.name: board for part in box_parts(self.page) if part.name in (box, "box/walls")})
+            placed.update({name: board @ at for name, at in sample_places(self.page).items()
+                           if name.startswith(f"{box}:")})
         for name, device in self.devices.items():
             at = np.eye(4)
             if name in self.bodies:
@@ -948,8 +1038,10 @@ class CircuitShop(Workshop):
     def glow(self, now, hands):
         """{what is drawn: how brightly}."""
         marked = {held.key[0]: held.key for held in self._in_hand.values()}
-        found = {f"{name}": 2.0 * self.light(name) for name, device in self.devices.items() if device.kind == "led"}
-        found = {part.name: found[name] for name in found for part in shape(name)}
+        found = {part.name: 2.0 * self.light(name) for name, device in self.devices.items() if device.kind == "led"
+                 for part in shape(name)}
+        found.update({lamp_name(name): 2.0 * self.light(name) for name, device in self.inner.items()
+                      if device.kind == "led"})
         found.update(dict.fromkeys(self.colours(), 0.6))
         found.update({bar: 1.5 * share for bar, share in self.bars().items()})
         samples = set()
@@ -959,7 +1051,7 @@ class CircuitShop(Workshop):
                     samples.add(f"box {self.drawer}:{key[1]}")
                 else:
                     marked.setdefault(key if isinstance(key, str) else key[0], key)
-        for name in sample_places() if samples else ():
+        for name in sample_places(self.page) if samples else ():
             if name.split("/")[0] in samples:
                 found[name] = 0.8
         if self.lesson is not None and not self._in_hand:
@@ -1003,7 +1095,7 @@ class CircuitShop(Workshop):
         key = self._nearest(point)
         if key is None or isinstance(key, str):
             return key
-        return (DRAWERS[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
+        return (drawers()[key[1]][0] if isinstance(key[1], int) else key[1]) if key[0] == "box" else key[0]
 
     def part_of(self, track):
         return self._in_hand[track].key[0] if track in self._in_hand else None
@@ -1037,8 +1129,8 @@ class CircuitShop(Workshop):
             with_ = sorted({f"{d} {e}" for _, hole in aims for (d, e), node in nodes.items()
                             if node == strip(hole)[0] and d != name})
             return where + (f"  joins {' and '.join(with_[:3])}" if with_ else "")
-        if name in self.state.burnt:
-            return f"{name}: burnt out"
+        if burnt := self.burnt_in(name):
+            return f"{min(burnt)}: burnt out"
         reading = self.reading(name)
         if name == "battery":
             return f"battery: {'on' if self.state.on else 'off'}, {amps_in_words(reading.amps, 'mA')}"

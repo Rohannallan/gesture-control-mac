@@ -19,8 +19,8 @@ from gesture_control.circuit import (
     State,
     solve,
 )
-from gesture_control.circuit_library import DRAWERS, kind_of
-from gesture_control.circuit_parts import COLUMNS
+from gesture_control.circuit_library import kind_of
+from gesture_control.circuit_parts import COLUMNS, drawers
 
 NOTHING = Reading(0.0, 0.0)
 CHIPS = {"timer", "gate", "flip flop", "counter", "digits", "amp"}
@@ -50,9 +50,9 @@ def findings(shop, readings=None, on=None):
     """What is worth knowing about a circuit as it is, or with these readings, the gravest first: {what: words}."""
     readings = shop.readings if readings is None else readings
     on = shop.state.on if on is None else on
-    found, nodes = {}, shop.nodes()
+    (devices, nodes), found = shop.circuit, {}
     beside = company(nodes)
-    used = [device for device in shop.used() if device.name not in shop.state.burnt]
+    used = [device for device in devices if device.name not in shop.state.burnt]
     if readings["battery"].amps > SHORT_A and not any(
         abs(readings[d.name].amps) > SHORT_A / 2 and d.kind == "led" for d in used
     ):
@@ -110,11 +110,13 @@ def findings(shop, readings=None, on=None):
 
 def reached(shop, end):
     """The leads that current could get to from an end of the battery, going through whatever conducts."""
-    nodes, found, todo = shop.nodes(), {("battery", end)}, [("battery", end)]
+    devices, nodes = shop.circuit
+    devices = {device.name: device for device in devices}
+    found, todo = {("battery", end)}, [("battery", end)]
     while todo:
         lead = todo.pop()
         beside = [other for other in nodes if nodes.get(lead) is not None and nodes[other] == nodes[lead]]
-        device = shop.devices[lead[0]]
+        device = devices[lead[0]]
         if device.kind == "switch":
             joined = {device.ends[1], shop.state.thrown.get(device.name, device.ends[0])}
             beside += [(device.name, other) for other in joined if lead[1] in joined]
@@ -135,16 +137,17 @@ def advice(shop):
     """The next thing to do, for a circuit that works."""
     if shop.state.burnt:
         name = sorted(shop.state.burnt)[0]
-        return f"The {name} is burnt out. Say: give me a new {name}. First find out why it went"
+        return f"The {name} is burnt out. Say: give me a new {name.split(' in ')[-1]}. First find out why it went"
     for end in ("plus", "minus"):
         if ("battery", end) not in shop.holes:
             return f"Put the battery's {'red' if end == 'plus' else 'black'} lead, its {end}, into any hole"
     from_plus, nodes = reached(shop, "plus"), shop.nodes()
     if ("battery", "minus") not in from_plus:
         alone = [lead for lead in sorted(from_plus)
-                 if lead in nodes and lead[0] != "battery" and sum(nodes[lead] == n for n in nodes.values()) == 1]
-        button = next((name for name, _ in sorted(from_plus) if shop.devices[name].kind == "button"
-                       and name not in shop.state.pressed), None)
+                 if lead in nodes and lead[0] in shop.devices and lead[0] != "battery"
+                 and sum(nodes[lead] == n for n in nodes.values()) == 1]
+        button = next((name for name, _ in sorted(from_plus) if name in shop.devices
+                       and shop.devices[name].kind == "button" and name not in shop.state.pressed), None)
         if button is not None and all(sum(nodes.get((button, e)) == n for n in nodes.values()) > 1
                                       for e in shop.devices[button].ends):
             return f"The way goes through the {button}. Pinch it and hold it"
@@ -154,9 +157,9 @@ def advice(shop):
         name, end = alone[0]
         return (f"The way from plus stops at the {end} of the {name}. Put the next part in the same five holes, "
                 "until you are back at the black lead")
-    stepwise = any(device.kind in _STEPWISE | CHIPS for device in shop.used())
+    stepwise = any(device.kind in _STEPWISE | CHIPS for device in shop.circuit[0])
     ready = {} if stepwise and not shop.state.on else findings(shop) if shop.state.on else findings(
-        shop, solve(shop.used(), nodes, State(True, shop.state.thrown, shop.state.burnt)), True)
+        shop, solve(*shop.circuit, State(True, shop.state.thrown, shop.state.burnt)), True)
     if not shop.state.on:
         if any(not what.startswith("lit") for what in ready):
             return ("The way round is closed. Look again before you switch it on: what holds the current back, and "
@@ -171,11 +174,11 @@ def advice(shop):
 
 def what_if(shop):
     """What the simulator says would happen if one thing were different, in words, for what is on the board."""
-    used, nodes = shop.used(), shop.nodes()
+    used, nodes = shop.circuit
     if any(device.kind in _STEPWISE | CHIPS for device in used) or ("battery", "minus") not in reached(shop, "plus"):
         return []
     tried = [("switched on as it is", used, nodes)]
-    for device in used:
+    for device in [device for device in used if device.name in shop.devices]:
         if device.kind == "resistor":
             for ohms in (100, 220, 470, 1000, 10_000, 0):
                 if ohms != device.value:
@@ -220,9 +223,13 @@ def told(shop):
         "power": "on" if state.on else "off",
         "time": {1.0: "as it is", 0.0: "stopped"}.get(shop.pace, f"{shop.pace:g} of its speed"),
         "there_is": ["breadboard", *shop.devices],
-        "parts_box": {name: list(kinds) for name, kinds in DRAWERS},
+        "parts_box": {name: list(kinds) for name, kinds in drawers()},
+        "burnt_inside_modules": sorted(state.burnt - shop.devices.keys()),
+        "changing_the_module": shop.editing,
         "on_the_board": [name for name in shop.devices if shop.placed(name)],
         "what_they_are": {name: kind_of(name).about for name in sorted(kinds)},
+        "connectors_labelled": {name: state.turned.get(name, name) for name, device in shop.devices.items()
+                                if device.kind == "connector"},
         "joined": [leads for leads in joined.values() if len(leads) > 1],
         "legs_joined_to_nothing": [leads[0] for leads in joined.values() if len(leads) == 1],
         "burnt_out": sorted(state.burnt),
@@ -233,9 +240,10 @@ def told(shop):
         "motors": {name: f"{turns(shop, name):.0f} turns a minute"
                    for name, device in shop.devices.items() if device.kind == "motor" and shop.placed(name)},
         "blinks": {name: f"comes on every {shop.blinks(name):.2f} s at normal speed"
-                   for name, device in shop.devices.items() if device.kind == "led" and shop.blinks(name)},
+                   for name, device in shop.things() if device.kind == "led" and shop.blinks(name)},
         "simulator_says_now": {
             name: f"{abs(r.volts):.2f} V, {amps_in_words(abs(r.amps))}" for name, r in shop.readings.items()
+            if name in shop.devices or name in shop.inner and shop.inner[name].kind in ("led", "motor", "buzzer")
         } if state.on else "the power is off",
         "to_know": list(findings(shop).values()),
         "next_step": advice(shop) if shop.lesson is None else "as the lesson has it",

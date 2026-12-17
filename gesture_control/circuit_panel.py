@@ -16,6 +16,7 @@ _PLACE = -0.98, 0.43, 0.98, 0.96  # left, low, right, high, in halves of the scr
 _CARD, _EDGE, _FAINT = (244, 248, 249), (186, 190, 192), (216, 220, 222)  # BGR
 _INK, _SOFT, _DO, _RED = (34, 32, 30), (84, 80, 76), (150, 84, 20), (40, 40, 200)
 _NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "slow": "Slow motion",
+          "projects": "Projects",
           "rewind": "Rewind 5 s"}
 _ROWS, _COLUMNS = 5, 3
 
@@ -32,19 +33,29 @@ class Panel:
         h, w = picture.shape[:2]
         left, top, right, low = _box(_PLACE, w, h)
         taught = shop.lesson is not None
-        what = h, w, tuple(sorted(pointed)), taught, (_lesson if taught else _instruments)(shop)
-        if not taught:  # no taller than what is on it
+        shelf = tuple(shop.shelf or ())
+        what = h, w, tuple(sorted(pointed)), taught, shelf, (_lesson if taught else _instruments)(shop)
+        if shelf:
+            low = _box(BUTTONS[f"shelf {len(shelf)}"], w, h)[3] + round(18 * h / 980)
+        elif not taught:  # no taller than what is on it
             low = top + round((104 + 28 * min(max(len(what[-1][1]), 1), _ROWS)) * h / 980)
         if what != self._made:
             self._made, self._unit = what, h / 980
             self._card = np.zeros((low - top, right - left, 3), np.uint8)
             self._card[:] = _CARD
-            (self._draw_lesson if taught else self._draw_instruments)(*what[-1])
+            if shelf:
+                self._words("Your projects. Pinch one to open it", 24, 34, 15, _DO, 500)
+            else:
+                (self._draw_lesson if taught else self._draw_instruments)(*what[-1])
             for name in shop.buttons():
                 x, y, x2, y2 = _box(BUTTONS[name], w, h)
+                if name.startswith("shelf"):
+                    self._project(*shelf[int(name[6:]) - 1], (x - left, y - top, x2 - left, y2 - top), name in pointed)
+                    continue
                 answer = name.startswith("answer")
                 words = f"{name[-1]}   {shop.lesson.step.asks[int(name[-1]) - 1]}" if answer else (
-                    "Normal speed" if name == "slow" and shop.pace != 1.0 else _NAMES[name])
+                    "Instruments" if name == "projects" and shelf else "Normal speed" if name == "slow"
+                    and shop.pace != 1.0 else _NAMES[name])
                 self._button(words, (x - left, y - top, x2 - left, y2 - top), name in pointed,
                              strong=answer or name == "next")
             cv2.rectangle(self._card, (0, 0), (right - left - 1, low - top - 1), _EDGE, 1, cv2.LINE_AA)
@@ -101,6 +112,19 @@ class Panel:
         self._words(line, x, y, size, colour, weight)
         return y + size * 1.4
 
+    def _project(self, name, has, box, pointed):
+        """One of his projects to open, with the space it is in and the modules it has."""
+        left, top, right, low = box
+        cv2.rectangle(self._card, (left, top), (right, low), (232, 240, 244) if pointed else (236, 240, 241), -1)
+        cv2.rectangle(self._card, (left, top), (right, low), _DO if pointed else _EDGE, 1)
+        x, y = left / self._unit + 14, top / self._unit
+        space, _, last = name.rpartition("/")
+        self._words(last, x, y + (23 if has or space else 33), 18, _INK, 600)
+        if words := "    ".join(filter(None, (f"in {space}" if space else "", has))):
+            while self._wide(words, 13.5, 400) > (right - left) / self._unit - 28:
+                words = words.rstrip(".")[:-2] + "..."
+            self._words(words, x, y + 43, 13.5, _SOFT)
+
     def _button(self, words, box, pointed, strong):
         left, top, right, low = box
         fill = (120, 62, 10) if pointed else _DO if strong else _CARD
@@ -126,7 +150,7 @@ def _lesson(shop):
 def _instruments(shop):
     rows = []
     for name, device in shop.devices.items():
-        if device.kind in ("battery", "wire", "meter") or not shop.placed(name):
+        if device.kind in ("battery", "wire", "meter", "connector") or not shop.placed(name):
             continue
         reading = shop.reading(name)
         share = (reading.amps / LED_MOST_A if device.kind == "led" else reading.watts / RESISTOR_MOST_W
@@ -137,7 +161,7 @@ def _instruments(shop):
             read = *read[:2], f"{turns(shop, name):.0f} rpm"
         elif device.kind == "display":
             read = f"{sum(bar.startswith(name) for bar in shop.bars())} bars lit", "", ""
-        if name in shop.state.burnt:
+        if shop.burnt_in(name):
             read = "burnt out", "", ""
         rows.append((label(name), *read, share and round(max(share, 0.0), 2)))
     out, most = shop.readings["battery"], _ROWS * _COLUMNS
@@ -145,4 +169,6 @@ def _instruments(shop):
         rows = [*rows[:most - 1], (f"and {len(rows) - most + 1} more", "", "", "", None)]
     power = f"{out.volts:.2f} V    {out.amps * 1000:.1f} mA    {out.watts:.2f} W" if shop.state.on else "Power off"
     pace = {1.0: "", 0.0: "   time stands still"}.get(shop.pace, f"   slow motion, {1 / (shop.pace or 1):.0f} times")
-    return power, tuple(rows), f"{shop.project or 'Instruments'}{pace}", shop.pace
+    name = f"The {shop.editing}, opened up: say store it when it is done" if shop.editing else (
+        (shop.project or "Instruments").replace("/", "  /  "))
+    return power, tuple(rows), f"{name}{pace}", shop.pace

@@ -7,7 +7,7 @@ model, in workshop_words.py, and what neither knows goes to Ruby's conversation 
 
 import re
 
-from gesture_control.circuit_library import KINDS, WIRES, kind_of, resistor
+from gesture_control.circuit_library import DRAWERS, KINDS, MODULES, WIRES, kind_of, resistor
 from gesture_control.circuit_parts import BOARD
 
 _NUMBER = r"\d+(?:\.\d+)?"
@@ -60,15 +60,17 @@ _FIXED = "|".join(sorted((re.escape(name) for name in KINDS if not name.endswith
                          key=len, reverse=True))
 _KIND = (rf"(?:(?:red|green|yellow|blue|white) )?led|(?:{_NUMBER}(?: ohm|k|m) )?resistor|"
          rf"(?:{_NUMBER} (?:uf|nf) )?capacitor|"
-         rf"(?:(?:{'|'.join(WIRES)}) )?wire|{_FIXED}|diode|transistor")
+         rf"(?:(?:{'|'.join(WIRES)}) )?wire|{_FIXED}|diode|transistor|module\d+")  # module0: see _known
 # The ends that a sentence can name without doubt. Any pin has its number too.
 _ENDS = {end for kind in KINDS.values() for end in kind.device.ends
          if len(end) > 2 and end not in ("out", "dot", "common", "supply", "ground")}
 _END = "|".join(["left leg", "right leg", r"pin \d+", "ground", "supply", "common",
                  *sorted(map(re.escape, _ENDS), key=len, reverse=True)])
-_ONE = rf"(?:{_KIND})(?: \d+)?"
+_COPY = r"(?: \d+\b(?! (?:ohm|uf|nf)\b))?"  # "red led 2", and not "timer chip, 47 ohm resistor"
+_ONE = rf"(?:{_KIND}){_COPY}(?: (?:in|inside) module\d+{_COPY})?"
 _THING = (rf"(?:plus rail|minus rail|(?:{_END}) (?:end )?(?:of |on |from )?(?:{_ONE})|(?:{_ONE})(?: (?:{_END}))?|"
           rf"plus|minus|ground|{BOARD})")
+_THESE = rf"({_THING}(?: (?:and )?{_THING})*)"
 _IT = r"(?:it|this|that|this one|that one)"
 _ORDER = {"second": "2", "third": "3", "fourth": "4", "fifth": "5", "other": "2"}
 _COUNT = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
@@ -86,8 +88,31 @@ _WAYS = [
         (r"(?:pause|freeze|stop)(?: time)|pause|freeze(?: it)?", "pause"),
         (r"(?:normal|full|real) (?:speed|time)|resume|play|unfreeze|unpause|speed(?: it)?|real time", "normal speed"),
         (rf"rewind(?: (?:by |last )?{_SECONDS} seconds?)?|(?:go )?back {_SECONDS} seconds?|go back in time", "rewind"),
+        (r"(?:store|shelve)(?: (?:it|this|that|everything|all|circuit|build|project))*(?: (?:in|into|to) storage)?"
+         r"(?: (?:as|called|named) .+)?|(?:pack|keep|put)(?: (?:it|this|that|everything|all|circuit|build))+"
+         r"(?: (?:in|into|to) storage(?: (?:as|called|named) .+)?| (?:as|called|named) .+)"
+         r"|(?:make|turn)(?: (?:it|this|circuit|everything))*(?: into)? (?:module|block|building block|component)"
+         r"(?: (?:as|called|named) .+)?", "store"),
+        (rf"(?:store|shelve|pack|put|make) {_THESE}(?: (?:in|into) (?:storage|module))? (?:as|called|named) .+",
+         "store"),
+        (r"(?:(?:open|show|go to|look in|look into|list)(?: to)? )?(?:what is in )?(?:storage|storage drawer|modules)"
+         r"(?: do i have)?|what(?: modules)? do i have(?: in storage)?|what(?: is)? in storage",
+         f"drawer {len(DRAWERS)}"),
+        (r"(?:open|edit|change|work on|improve|fix) (module\d+)(?: up)?", "edit module"),
+        (r"(?:what|which|where)(?: projects?)?(?: is| are| do i)? uses? (module\d+)(?: used)?"
+         r"|where is (module\d+) used",
+         "used in"),
+        (r"(?:(?:start|create|make|begin|open) )?new project(?: .+)?|(?:start|create|begin) project .+", "new project"),
+        (r"(?:move|put) (?:it |this )?project (?:to|into|in) .+|(?:move) (?:it|this) (?:to|into) .+ space",
+         "move project"),
+        (r"(?:add|bring in|bring|combine(?: (?:it|this))? with|merge(?: (?:it|this))? with|plug in|import)"
+         r"(?: whole)? project .+", "add project"),
+        (rf"(?:take|get|grab|import|copy|bring|borrow|use) {_THESE} (?:from|out of) .+", "take from"),
+        (r"(?:label|name|call|mark) (connector(?: \d+)?) .+", "label"),
+        (rf"bring out ({_THING}) .+|bring ({_THING}) out .+", "bring out"),
         (r"save(?: (?:it|this|project|build|circuit|this project|this build))*(?: (?:as|called|under) (.+))?", "save"),
-        (r"(?:open|load|bring back) (?:project|build|saved project) (?:called )?(.+)|(?:open|load) (last build)",
+        (r"(?:open|load|bring back|go to|switch to|go back to) (?:project|build|saved project) (?:called )?(.+)"
+         r"|(?:open|load) (last build)",
          "open project"),
         (r"(?:show|list|what are|which)?(?: saved)? ?(?:projects|builds)(?: do i have| have i saved| are there)?"
          r"|what have i (?:saved|built)", "projects"),
@@ -103,7 +128,8 @@ _WAYS = [
          "meter"),
         (rf"(?:turn|set|put|move)(?: ({_THING}))?(?: ?to)? (\d+) ?percent", "dial"),
         (rf"(?:turn|set|put) (dial(?: \d+)?)(?: ?to)? ?({'|'.join(filter(None, _SHARES))}|)(?: way)?", "dial"),
-        (r"(?:hold|keep)(?: down)? ((?:button|motor)(?: \d+)?)(?: (?:down|still|pressed))?", "hold"),
+        (r"(?:hold|keep)(?: down)? ((?:button|motor)(?: \d+)?(?: in module\d+(?: \d+)?)?)(?: (?:down|still|pressed))?",
+         "hold"),
         (rf"(?:let go of|release|free) ({_THING})", "let go"),
         (rf"(?:uncover|light) ({_THING})|(?:take|lift) hand off (light sensor(?: \d+)?)|make it light|lights "
         rf"on", "uncover"),
@@ -179,7 +205,8 @@ _WAYS = [
             r"|(?:switch|turn) off (?:battery|power|circuit|it)",
             "stop",
         ),
-        (r"(?:flick|press|throw|push|slide|toggle|use|hit) ((?:switch|button|relay)(?: \d+)?)"
+        (r"(?:flick|press|throw|push|slide|toggle|use|hit) ((?:switch|button|relay)(?: \d+)?(?: in module\d+(?: \d+)?)?"
+         r"|module\d+(?: \d+)?)"
          r"|(?:close|open) (switch(?: \d+)?)", "throw"),
         (rf"(?:where is|find|which is|which one is|show me where) ({_THING})(?: is)?", "find"),
         (rf"(?:what is|what does|explain|describe|tell about|what are) ({_THING})s?(?: (?:do|for))?", "what"),
@@ -209,7 +236,43 @@ def opens(text):
     return _OPEN.fullmatch(_plain(text)) is not None
 
 
+def _known(text):
+    """(the sentence with "module0" and "pin 2" for a module of his and its pin, {that: what it is called})."""
+    said, names = text.lower(), {}
+    for name in sorted(MODULES, key=len, reverse=True):
+        stand_in = f"module{len(names)}"
+        said, count = re.subn(rf"\b{r'[ -]'.join(name.split())}(?:s\b|\b)", stand_in, said)
+        if not count:
+            continue
+        names[stand_in] = name
+        pins = MODULES[name].device.ends
+        for i in sorted(range(len(pins)), key=lambda i: -len(pins[i])):
+            pin, what = re.escape(pins[i]), r"(?:pin|leg|lead|side|end|output|input)"
+            said = re.sub(rf"\b{pin}(?: {what})? (?:of|on|from) (?:the |my )?({stand_in}(?: \d+)?)\b",
+                          rf"pin {i + 1} of \1", said)
+            said = re.sub(rf"\b({stand_in}(?: \d+)?)(?:['\u2019]s)? {pin}\b(?: {what}\b)?", rf"\1 pin {i + 1}", said)
+    return said, names
+
+
 def understood(text):
+    """(command, what or None) for a sentence that asks for one thing on the bench, or None: see _understood."""
+    said, names = _known(text)
+
+    def by_name(found):
+        name, pin = names.get(found[1], found[1]), int(found[3] or 0)
+        pins = MODULES[name].device.ends if name in MODULES else ()
+        return name + found[2] + ("" if not pin else f" {pins[pin - 1]}" if pin <= len(pins) else f" pin {pin}")
+
+    def back(what):
+        if isinstance(what, str):
+            return re.sub(r"\b(module\d+)((?: \d+)?)(?: pin (\d+))?\b", by_name, what)
+        return what if what is None else [back(one) for one in what]
+
+    found = _understood(said)
+    return found and (found[0], back(found[1]))
+
+
+def _understood(text):
     """(command, what or None) for a sentence that asks for one thing on the bench, or None. `what`: a name, "red led
     long leg" for an end of one, a list of two, or for what can be set the thing and how."""
     said = _plain(text)
@@ -222,6 +285,8 @@ def understood(text):
                 return command, None
             if command == "rewind":
                 return command, _COUNT.get(groups[0], groups[0]) if groups else None
+            if command in _IN_HIS_WORDS:
+                return _in_his_words(command, text, groups)
             if command in ("save", "open project"):
                 called = way.fullmatch(_bare(text))  # what he calls it, in his own words
                 return command, next(filter(None, called.groups()), None) if called else None
@@ -242,6 +307,29 @@ def understood(text):
                 return command, what
             return command, what[0] if what else None
     return None
+
+
+# What he calls a thing is taken from the sentence as he said it: command -> where in it that is.
+_IN_HIS_WORDS = {
+    "store": r"(?:as|called|named) (.+?)(?: (?:in|into|to) storage)?",
+    "new project": r"project(?: called| named)? (.+?)(?: (?:in|inside|under)(?: space)? (.+?)(?: space)?)?",
+    "move project": r"(?:to|into|in)(?: space)? (.+?)(?: space)?",
+    "add project": r"project(?: called)? (.+?)(?: (?:to|into|in|with) (?:it|this|this one|this project|here))?",
+    "take from": r"(?:from|out of)(?: project)?(?: called)? (.+?)(?: project)?(?: as (.+))?",
+    "label": r"connector(?: \d+)?(?: as)? (.+)",
+    "bring out": r"(?:as|called|named) (.+)",
+}
+
+
+def _in_his_words(command, text, groups):
+    """(command, [the things named, what he calls it, and what else there is])."""
+    said = re.sub(r"\b(?:ruby|the|a|an|my|please|now)\b", " ", re.sub(r"[^a-z0-9]+", " ", text.lower()))
+    found = re.search(rf"\b{_IN_HIS_WORDS[command]}$", " ".join(said.split()))
+    called = [None, None] if found is None else [*found.groups(), None][:2]
+    things = [_name(one[0]) for one in re.finditer(_THING, groups[0])] if groups else []
+    if command in ("label", "bring out"):
+        return command, [things[0], called[0]]
+    return command, {"store": [things, called[0]], "take from": [things, *called]}.get(command, called)
 
 
 _OF_ONE_KIND = {"cover": "light sensor", "uncover": "light sensor", "warm": "temperature sensor",
@@ -271,6 +359,7 @@ def _name(thing):
         return thing
     if thing in ("plus", "minus", "ground"):
         return f"battery {'plus' if thing == 'plus' else 'minus'}"
+    thing = thing.replace(" inside module", " in module")
     kind = re.search(rf"^(?:{_ONE})(?!\S)", thing) or re.search(rf"(?:{_ONE})$", thing)
     rest = thing.replace(kind[0], "", 1)
     end = re.search(rf"\b(?:{_END})\b", rest)
