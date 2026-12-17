@@ -145,6 +145,12 @@ def observations_for(frame, output, canvas):
     row = compare(frame, [d["box"] for d in detections], tie_keys=tie_keys)
     if "hidden" in frame:
         row["hidden"] = frame["hidden"]
+        # An ignored box still carries its track. Keep it for the hidden-ID
+        # audit without changing box precision or assigning it to a person.
+        if frame["hidden"]:
+            row["unassigned_tracks"] = sorted(detections[i]["track"]
+                                              for i in row["false"] + row["ignored"]
+                                              if detections[i]["track"] is not None)
     for p, label in zip(row["people"], frame["people"], strict=True):
         index = p["prediction"]
         d = None if index is None else detections[index]

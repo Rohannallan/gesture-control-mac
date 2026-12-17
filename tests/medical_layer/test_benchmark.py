@@ -100,3 +100,15 @@ class Outputs(unittest.TestCase):
                        dict(frames=self.pred["frames"][:-1]), dict(labels_sha256="bad")):
             with self.assertRaises(ValueError):
                 evaluate(self.windows, self.people, self.alerts, dict(self.pred, **change), allow_drafts=True)
+
+    def test_disputed_windows_are_separate_and_unclear_is_never_normal(self):
+        review = dict(disputed=["camera0"], unresolved=["camera1"], all_agree=False)
+        with self.assertRaisesRegex(ValueError, "independent review"):
+            evaluate(self.windows, self.people, self.alerts, self.pred, review=review)
+        run = evaluate(self.windows, self.people, self.alerts, self.pred, allow_drafts=True, review=review)
+        for mode, key in (("events","windows"), ("people","frames")):
+            self.assertEqual(len(run[mode][key]), 2)
+            totals = [r for r in run[mode]["scores"] if r["place"] is None]
+            self.assertEqual([(r["review"],r["split"]) for r in totals],
+                             [("disputed","development"),("confirmed","held_out")])
+        self.assertEqual(sum(r["false_alerts"] for r in run["events"]["scores"]), 0)

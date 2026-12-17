@@ -13,6 +13,9 @@ A real-time medical-emergency layer for any place, any camera, any number of peo
 reads their bodies, understands the place, recognises when someone goes down or is hurt, and alerts
 the right people with evidence. The lab is its sandbox; one engine runs in both.
 
+It protects the people it watches over and never judges, identifies or targets anyone else (owner, 16 December 2026;
+`docs/medical_layer/SCOPE.md` §14). "No sign of trouble" is never reported as "safe".
+
 ## Built by us
 
 - Our code, our models, our weights. No ready-made detection, pose, tracking or segmentation product

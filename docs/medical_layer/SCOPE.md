@@ -26,6 +26,8 @@ A system that watches every person any of a site's cameras can see, notices when
 need help, checks, and gets the right people there: someone on site, the person's own contacts,
 and emergency services. It keeps going for each person separately, however many need help at once.
 
+**It protects the people it watches over. It never judges, identifies or targets anyone else** (owner, 16 December 2026, §14).
+
 It is three things, kept apart in code and in data:
 
 | Part | What it is | In this scope |
@@ -229,3 +231,45 @@ seen. Steps are in the casualty track of `BUILD_PLAN.md`.
   when a camera loses someone. They do not replace seeing.
 - **Not in this section**: weapons, targeting, advice on treatment, internal injury, deciding who has died.
 - **Unchanged**: one incident per person, a person agrees before 112, lab alerts never leave the machine.
+
+## 14. Protecting people (owner, 16 December 2026: "double down on protecting people")
+
+The purpose that joins the medical layer, the body camera (§12) and casualty care (§13), in any place, defence included.
+
+**One question everywhere:** is this person all right, and if not, who needs to know?
+
+| Person's state | Meaning | What the system does |
+|---|---|---|
+| **No sign of trouble** | Seen recently, nothing of concern. Never "safe" | Keeps watching |
+| **May need help** | Something seen or heard that could be trouble | Checks with them |
+| **Needs help** | Strong evidence, a request, or no answer after trouble | Alerts until a person accepts |
+| **Not accounted for** | Not seen or heard from when they should be | Says where and when they were last seen |
+
+- **Protected people** agreed to be looked after: a guard, a worker, a soldier, a patient, a wearer. Only they can have a
+  name, a last known place and check-ins.
+- **Everyone else** stays unknown. If they are hurt they get the same help. Otherwise nothing is kept about who they are.
+- **Being protected is not being supervised.** It is not used to measure work, breaks, attendance or discipline.
+- **Directions, not yet planned work**: guards and sentries, accounting for people after an incident, heat and collapse in
+  training, disaster relief, dangerous workplaces. Each needs a line in `BUILD_PLAN.md` before it is built.
+- **Refused**: weapons and targeting, predicting who is dangerous, finding or following a named stranger, crowd control.
+
+## 15. Drones and robots that respond (owner, 16 December 2026)
+
+A later track, after the body camera (§12) works. When an alert opens for a protected person (§14), a drone or ground
+robot from a nearby station goes to them, lights the area, speaks, records, and sends live pictures to the responders.
+
+- **It goes to the protected person and stays with them** until a person takes over. It never chases, blocks or touches
+  anyone, and carries nothing that could hurt someone.
+- **The alert never waits for it.** Phone, contacts and control room come first. If it cannot launch or arrive, the
+  system says so.
+- **A person approves each launch** until false alarms are measured and the owner decides otherwise.
+- **It speaks to two audiences**: to whoever is using force (you are being recorded, move away) and to people nearby
+  (someone needs help, where, and what to do). **Every line must be true when it is spoken**: "the police have been
+  alerted" or "streaming live" only once confirmed. The phone can say the same lines before it arrives.
+- **Light**: floodlights and a flashing beacon. No lasers, which can injure eyes, the protected person's included.
+- **We capture, the police identify** (owner agreed). Faces, approximate height and build, clothing, vehicle and
+  direction are saved as sealed, time-stamped evidence. The system runs no face matching on strangers, and does not say
+  who is the attacker: the person in the picture may be the one helping.
+- **One incident, one timeline**: body camera and drone stay separate sources inside the same incident. If it is not
+  sure which person is the protected one, it says so.
+- **Legal**: flying at night, over people or beyond the pilot's sight needs the permissions in force at the time.

@@ -438,6 +438,19 @@ step passes before the next one starts.
 
 *Pass:* set from the first recordings, before C2 starts. Casualties mixed up is always reported first and on its own.
 
+## Drone and robot track (owner, 16 December 2026)
+
+A responder that goes to the protected person ([scope §15](SCOPE.md)). Scored apart. It starts after B3 and never
+holds up a phase above.
+
+- **D1. Light and voice**, after B3: a staged alert in a room switches on a floodlight and speaker. No drone.
+- **D2. Go to a place**: a small drone, indoors, flies to a marked spot when a person approves the launch.
+- **D3. Find the right person** among three, after B4, or say it is not sure.
+- **D4. One timeline**: body camera and drone evidence joined in one incident, with phase 8.
+- **D5. Supervised outdoor trial** on a private site, with the flying permissions in hand.
+
+*Pass:* set before D1 starts. Going to the wrong person, and launching on a false alarm, are always reported first.
+
 ---
 
 ## Order and overlap
