@@ -28,7 +28,7 @@ _SAY = ("You can say: take the flywheel off, put it back, show me the back, make
         "what does this do, or undo")
 _SAY_CIRCUIT = ("You can say: put the resistor in, connect the battery's plus to the resistor, flip the LED, "
                 "switch it on, swap the resistor for the 100 ohm one, give me a hint, next, say that again, "
-                "look inside the board, expert mode, or undo")
+                "look inside the board, show the lessons, lesson 3, expert mode, or undo")
 _SAY_EXPERT = ("You can say: give me a 4.7k resistor, put a timer chip in, connect its pin 3 to the LED, "
                "measure the LED, open the logic drawer, slow motion, rewind, store this as blinker, show the "
                "storage, new project, show my projects, take a part from another project, export it, "
@@ -230,6 +230,7 @@ class Bench:
         shop, said = self.workshop, None
         if isinstance(shop, CircuitShop):
             self._keep(now)
+            self._desk.note(shop)
             if shop.wanted:
                 command, what = shop.wanted.popleft()
                 if (said := self.do(command, now, {}, what)) is not None:

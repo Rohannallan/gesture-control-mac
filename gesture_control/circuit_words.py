@@ -205,16 +205,24 @@ _WAYS = [
         (r"go back(?: a step| to last step)?|step back|previous(?: step)?|last step", "back"),
         (r"do (?:it|this|that|this one|this step|this bit|that one)(?: for)?|show how(?: to do it)?", "help"),
         (r"say (?:that|it) again|repeat(?: that| it)?|again|why|why is that|why do i need (?:it|that|this)", "again"),
-        (
-            r"(?:(?:start|begin|open|go to|switch to|back to|turn on|restart|do) )?"
-            r"(?:(?:learner|learning|lesson|guided|beginner) ?mode|lesson)|teach me|guide me",
-            "lesson",
-        ),
+        (r"(?:(?:show|list|see|open)(?: all)? )?lessons(?: list)?"
+         r"|(?:choose|pick|change)(?: (?:another|other|different))? lesson|(?:another|other|different) lesson"
+         r"|what lessons(?: are there| do you have| do i have| are)?"
+         r"|which lessons(?: are there)?", "lessons"),
         (
             r"(?:(?:go to|switch to|turn on|open) )?(?:expert|expertise|free|pro) ?mode"
             r"|(?:skip|end|stop|close|leave) lesson",
             "expert",
         ),
+        (
+            r"(?:(?:start|begin|open|go to|switch to|back to|turn on|restart|do) )?"
+            r"(?:(?:learner|learning|lesson|guided|beginner) ?mode|lesson)|(?:next|new|first) lesson|teach|guide",
+            "lesson",
+        ),
+        (r"(?:(?:start|begin|open|go to|switch to|back to|do|take|try|play) )?lesson (?:number )?(.+)"
+         r"|(?:(?:start|begin|open|go to|do|take|try) )?(.+?) lesson"
+         r"|(?:teach|i want to learn|learn|show how to use|show how)(?: about| how| to use| how to use)? (.+)",
+         "lesson"),
         (
             rf"(?:turn on |turn off |show )?x ?ray(?: (?:on|off|vision|mode|{BOARD}))?"
             rf"|(?:look|show|see)(?: what is)? inside(?: of)?(?: {BOARD}| it)?|(?:open|close) {BOARD}",
@@ -355,8 +363,10 @@ def _understood(text):
             groups = [group for group in found.groups() if group is not None]
             if command.startswith("drawer"):
                 return "drawer", command.split()[1]
-            if command in ("slow", "pause", "normal speed", "projects", "export"):
+            if command in ("slow", "pause", "normal speed", "projects", "export", "lessons"):
                 return command, None
+            if command == "lesson":
+                return command, _COUNT.get(groups[0], groups[0]) if groups else None
             if command == "rewind":
                 return command, _COUNT.get(groups[0], groups[0]) if groups else None
             if command in _IN_HIS_WORDS:

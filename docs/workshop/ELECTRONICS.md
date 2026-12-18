@@ -78,6 +78,15 @@ Each step is used by him before the next is begun.
   simulator's circuit shows it, however he got there, and comes back if it stops being true. He guesses before he switches on, burns
   an LED on purpose, mends it, and then builds alone with no help shown. `circuit_panel.py` is the card: the lesson, or the
   instruments. The whole lesson was done by made-up hands in the tests; no beginner has tried it yet.
+- **Every part, a lesson** (owner, 18 December 2026: learner mode is for learning every component, the science behind it and
+  what happens when they are joined; expert mode is Ruby as a partner, with all the freedom). `circuit_lesson.py` is now the
+  engine and `circuit_courses.py` the 18 lessons: the meter, switches, the dial, diodes, the capacitor, sensors, transistors,
+  motors and the mosfet, the buzzer and relay, power, the 555, the op amp, logic, the flip-flop, counting, the Arduino and the
+  robot parts. A step lists its joins, checked on the simulator's nets either way round; "do this step for me" makes one join
+  at a time. Every number said is the simulator's. Each lesson's parts are laid beside the board (`kit_places`), and the
+  lessons done are kept in `projects/lessons.json`. `tests/test_lessons.py` walks all 18 to their end. Not yet proven: his
+  hands and voice on them, and one thing the simulator lacks: a transistor's base is not burnt by too much current, so that
+  lesson only explains it.
 - **The look** (owner, 17 December 2026: "realistic and simple"; it should be like a person really building). Before it, a night
   lab with a photo behind and hands drawn as light were tried, and he turned both down. Now `workshop_view.py` draws a table
   in daylight, with no photo: a cutting mat with real centimetres, a white breadboard, and parts that lie on the mat and stand up

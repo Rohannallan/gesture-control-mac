@@ -9,7 +9,8 @@ from gesture_control.assembly import Pose
 from gesture_control.circuit import FAR_CM, TWINS, Device, roots
 from gesture_control.circuit_library import base_of, kind_of
 from gesture_control.circuit_module import cut
-from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, KIT, RAILS, drawers, legs, loose, strip
+from gesture_control.circuit_courses import COURSES, lesson_called
+from gesture_control.circuit_parts import ABOUT, BOARD, BODIES, HOLES, RAILS, drawers, legs, loose, rail, strip
 from gesture_control.circuit_sense import advice, reached
 from gesture_control.config import CIRCUIT_PRESS_S, CIRCUIT_REWIND_S, CIRCUIT_SLOW
 from gesture_control.robot_floor import MAZE
@@ -24,12 +25,6 @@ _PARTS_ASKED = ("connect", "swap", "flip", "off", "on", "new", "put", "away", "t
 # What can be done to a part that is inside a module.
 _WORKED = "find", "what", "zoom", "throw", "hold", "let go", "cover", "uncover", "warm", "cool", "dial", "far"
 _ON_FLOOR = "floor", "table", "follow", "box", "no boxes", "maze", "start line"
-_RAIL_NAMES = {name: row for row, (name, _) in RAILS.items()}
-
-
-def rail(name):
-    """The holes of "plus rail" and the like, by their first one, or None."""
-    return (1, _RAIL_NAMES[name]) if name in _RAIL_NAMES else None
 
 
 class Asking:
@@ -41,7 +36,7 @@ class Asking:
     def asked(self, command, now, hands, what):
         """Does what a key or a word asks for here. What to say, None, or NotImplemented: it is as with any model."""
         shop = self.shop
-        if command in ("next", "back", "again", "help", "answer", "expert", "lesson", "inside"):
+        if command in ("next", "back", "again", "help", "answer", "expert", "lesson", "lessons", "inside"):
             return self._teaching(command, now, what)
         if command in _PARTS_ASKED:
             if command == "zoom" and shop.on_floor:
@@ -129,12 +124,20 @@ class Asking:
         """What belongs to the lesson, or to being without one."""
         shop = self.shop
         if command == "expert":
+            shop.choosing = False
             if shop.lesson is not None:
                 shop.know()
-            return "Expert mode. The parts box is open, with every part. Say learner mode to be guided again"
+            return ("Expert mode. The parts box is open, with every part, and I build with you. "
+                    "Say learner mode to learn")
+        if command == "lesson" and what is not None and (course := lesson_called(what)) is None:
+            return f"There is no lesson called {what}. Say: show the lessons"
         if command == "lesson":
-            shop.teach(now)
+            shop.teach(now, what and course.title)
             return None
+        if command == "lessons":
+            shop.choosing = not shop.choosing
+            done = sum(course.title in shop.learnt for course in COURSES)
+            return f"{len(COURSES)} lessons, {done} done. Pinch one, or say its name" if shop.choosing else None
         if command == "inside" and shop.seen_inside() and not shop.inside:
             return "You are looking inside it now: each strip joins five holes"
         if command == "inside":
@@ -147,6 +150,8 @@ class Asking:
             return lesson.guess(int(what) - 1)
         if command == "again":
             return lesson.words(lesson.step.why) or lesson.words(lesson.step.do)
+        if command == "help":
+            return lesson.help(now)
         return getattr(lesson, command)()
 
     def _time(self, command, now, what):
@@ -427,6 +432,18 @@ class Asking:
         shop.work_out()
         return f"Connected: {' and '.join(two)}"
 
+    def join(self, *leads):
+        """Joins two leads, (device, end) or (a rail, None), as a lesson does them for him. What to say when it cannot
+        be, or None."""
+        shop, before = self.shop, self.shop.layout()
+        said = self._join([("rail", name) if rail(name) else (name, end) for name, end in leads])
+        if said is not None:
+            shop.lay(before)
+            return said
+        shop.remember(before)
+        shop.work_out()
+        return None
+
     def _join(self, leads):
         """Joins two leads, (device, end or None). What to say when it cannot be, or None."""
         shop = self.shop
@@ -537,7 +554,7 @@ class Asking:
             shop.put((old, None), dict(zip(((old, end) for end in ends), theirs)), other)
         elif shop.lesson is None:
             shop.remove(old)
-        elif old in KIT:
+        elif old in shop.kit():
             shop.put((old, None), None, shop.home((old, None)))
         shop.remember(before)
         shop.work_out()

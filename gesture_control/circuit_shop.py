@@ -23,14 +23,15 @@ from gesture_control.circuit import (
     BUZZER_V, FAR_CM, LED_MOST_A, LED_RATED_A, LED_SEEN_A, SMOKES_AT, Heat, Live, Reading, State, is_source, source,
 )
 from gesture_control.circuit_ask import Asking
+from gesture_control.circuit_courses import COURSES
 from gesture_control.circuit_lesson import Lesson
 from gesture_control.circuit_library import MODULES, WIRES, base_of, kind_of, make
 from gesture_control.circuit_module import expand, settings
 from gesture_control.circuit_parts import (
-    BATTERY_AT, BATTERY_ENDS, BATTERY_HALF, BATTERY_TOP, BOARD, BODIES, BODY_HALF, BODY_TOP, DIAL_AT, HIGH, HOLES, KIT,
-    MAT, MOTOR_SHAFT, PITCH, SERVO_SHAFT, WIDE, board_parts, box_parts, cable, cell_at, clips, drawers, forget, in_box,
-    lamp_name, legs, lies, loose, middle, module_size, place_for, rests, sample_places, shape, strip, strip_name,
-    tab_at,
+    BATTERY_AT, BATTERY_ENDS, BATTERY_HALF, BATTERY_TOP, BOARD, BODIES, BODY_HALF, BODY_TOP, DIAL_AT, HIGH, HOLES, MAT,
+    MOTOR_SHAFT, PITCH, SERVO_SHAFT, WIDE, board_parts, box_parts, cable, cell_at, clips, drawers, forget, in_box,
+    kit_places, lamp_name, legs, lies, loose, middle, module_size, place_for, rests, sample_places, shape, strip,
+    strip_name, tab_at,
 )
 from gesture_control.circuit_sense import NOTHING, amps_in_words, findings, levels, told
 from gesture_control.config import (
@@ -69,6 +70,10 @@ BUTTONS = {
     **{f"shelf {i + 1}": (-0.94 + 0.95 * (i % 2), 0.66 - 0.13 * (i // 2), -0.02 + 0.95 * (i % 2),
                           0.77 - 0.13 * (i // 2))
        for i in range(8)},
+    "lessons": (0.30, 0.84, 0.60, 0.92),
+    **{f"course {i + 1}": (-0.94 + 0.635 * (i % 3), 0.68 - 0.1 * (i // 3), -0.33 + 0.635 * (i % 3),
+                           0.765 - 0.1 * (i // 3))
+       for i in range(18)},
     **{f"answer {i + 1}": (-0.94 + 0.64 * i, 0.46, -0.34 + 0.64 * i, 0.56) for i in range(3)},
 }
 CARD_LOW = 0.43  # in the same measure: what is laid higher up the mat would be behind the card
@@ -133,6 +138,8 @@ class CircuitShop(Workshop):
         self.gone = {}  # what burnt out -> when, for its smoke
         self.readings = {}
         self.lesson = None  # the Lesson he is in, or None: he knows his way, and has the box and the instruments
+        self.learnt = set()  # the titles of the lessons he has done to the end
+        self.choosing = False  # the lessons are shown to choose from
         self.inside = False  # the board is shown with the strips in it
         self.drawer, self.page = 0, 0  # the one that is open in the parts box, and how far on in the storage
         self.inner = {}  # what is inside the modules on the bench, "red led in blinker" -> the device
@@ -170,15 +177,23 @@ class CircuitShop(Workshop):
     # What there is
 
     def _table(self, kit):
-        """A layout with the battery, off, and what else is laid out."""
+        """A layout with the battery, off, and what else is laid out: kit_places."""
         spots = {("battery", end): (*at, 0) for end, at in zip(("plus", "minus"), BATTERY_ENDS)}
+        bodies = {"battery": BATTERY_AT}
         for name, at in kit.items():
-            if loose(name):
+            if at is None:
+                bodies[name] = place_for(base_of(name), bodies)
+                spots.update(zip(((name, end) for end in make(name).ends), rests(base_of(name), bodies[name])))
+            elif loose(name):
                 spots.update({(name, end): (*one, 0) for end, one in zip(make(name).ends, at)})
             else:
                 spots[name, None] = (*at, 0)
-        return {"devices": ("battery", *kit), "bodies": {"battery": BATTERY_AT}, "spots": spots, "holes": {},
+        return {"devices": ("battery", *kit), "bodies": bodies, "spots": spots, "holes": {},
                 "on": False, "thrown": {}, "turned": {}}
+
+    def kit(self):
+        """Where what the lesson needs lies before it is used, as kit_places; nothing without one."""
+        return {} if self.lesson is None else kit_places(self.lesson.course.kit)
 
     def layout(self):
         return {"devices": tuple(self.devices), "bodies": dict(self.bodies), "spots": dict(self.spots),
@@ -268,8 +283,8 @@ class CircuitShop(Workshop):
             return (*BATTERY_ENDS[self.devices[name].ends.index(end)], 0)
         if name in self.bodies:
             return rests(base_of(name), self.bodies[name])[self.devices[name].ends.index(end)]
-        if self.lesson is not None and name in KIT:
-            return (*(KIT[name] if end is None else KIT[name][self.devices[name].ends.index(end)]), 0)
+        if (at := self.kit().get(name)) is not None:
+            return (*(at if end is None else at[self.devices[name].ends.index(end)]), 0)
         x, y = self.free_spot()
         return x, y, 0
 
@@ -395,7 +410,7 @@ class CircuitShop(Workshop):
 
     def lying(self):
         """What can be taken from the mat where the lesson laid it."""
-        return {key for key in self.spots if key[0] in KIT and self.lesson is not None and self._lies(key)
+        return {key for key in self.spots if key[0] in self.kit() and self._lies(key)
                 and self.spots[key] == self.home(key)}
 
     def _up(self, key):
@@ -406,14 +421,18 @@ class CircuitShop(Workshop):
 
     def buttons(self):
         """The names in BUTTONS of those that are there now."""
+        if self.choosing:
+            return ("lessons", *(f"course {i + 1}" for i in range(len(COURSES))),
+                    "expert" if self.lesson is not None else "lesson")
         if self.lesson is None:
             nano = ("code",) if any(device.kind == "arduino" for device in self.devices.values()) else ()
             wheels = ("floor",) if self.on_floor or self.floor.motors() else ()
             shelf = (f"shelf {i + 1}" for i in range(len(self.shelf or ())))
             return "projects", "slow", "rewind", "lesson", *nano, *wheels, *shelf
         step = self.lesson.step
-        first = [f"answer {i + 1}" for i in range(len(step.asks))] or (["next"] if step.done is None else [])
-        return (*first, "expert")
+        first = [f"answer {i + 1}" for i in range(len(step.asks))] or (
+            [] if step.done or step.joins else ["next"])
+        return (*first, "lessons", "expert")
 
     def button_at(self, point):
         across, up = on_glass(np.asarray(point), self.eye)
@@ -550,6 +569,8 @@ class CircuitShop(Workshop):
         if command == "projects":
             self.wanted.append(("shelf", None))
             return
+        if command == "course":
+            command, which = "lesson", COURSES[int(which) - 1].title
         if command == "shelf":
             self.wanted.append(("open project", self.shelf[int(which) - 1][0]))
             return
@@ -701,6 +722,11 @@ class CircuitShop(Workshop):
     def remember(self, layout=None):
         """How it was before something changes, for undo: as it is now, or that layout."""
         self._layouts.append(layout or self.layout())
+
+    def load(self, board, source):
+        """Puts a program on an Arduino, to be compiled."""
+        self.remember()
+        self.state.turned[board] = source
 
     def press(self, name, now, seconds):
         """Holds a button down, or a motor still, for so long."""
@@ -921,6 +947,8 @@ class CircuitShop(Workshop):
         self._known = set(found) | {what for what in self._known if what.startswith("lit") and self.state.on}
         if self.lesson is not None and (said := self.lesson.see(now)) is not None:
             self._news.append((said, True))
+        if self.lesson is not None and self.lesson.finished:
+            self.learnt.add(self.lesson.course.title)
         return self._news.popleft() if self._news else None
 
     def smoke(self, now):
@@ -964,10 +992,12 @@ class CircuitShop(Workshop):
 
     # What is asked for
 
-    def teach(self, now):
-        """Begins the lesson, with what it needs on the mat."""
+    def teach(self, now, title=None):
+        """Begins a lesson, with what it needs on the mat: that one, or the first he has not done to the end."""
+        course = next((course for course in COURSES if course.title == title), None) or next(
+            (course for course in COURSES if course.title not in self.learnt), COURSES[0])
         self._in_hand.clear()
-        self.lesson, self.pace, self.project = Lesson(self), 1.0, None
+        self.lesson, self.pace, self.project, self.choosing = Lesson(self, course), 1.0, None, False
         self.editing = self.shelf = self.program = None
         self.go(False)
         self.clear(now)
@@ -1004,7 +1034,7 @@ class CircuitShop(Workshop):
         self.gone.clear()
         self._heat = Heat()
         self.covered, self.warmed = set(), set()
-        self.lay(self._table(KIT if self.lesson is not None else {}))
+        self.lay(self._table(self.kit()))
 
     def empty_bench(self):
         return self._table({})
@@ -1284,7 +1314,8 @@ class CircuitShop(Workshop):
         return [name for name, device in self.devices.items() if is_source(device)]
 
     def told(self):
-        return told(self)
+        return {**told(self), "lessons": {course.title: "done" if course.title in self.learnt else "not yet"
+                                          for course in COURSES}}
 
 
 def hole_name(hole):

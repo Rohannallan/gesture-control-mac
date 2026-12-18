@@ -30,11 +30,24 @@ class Desk:
         self.folder = folder
         self._edited = {}  # Arduino -> (the file its program is in while he works on it, when that was last changed)
         self.unread = []  # what is in storage and cannot be read
+        self._learnt = set()  # the lessons he has done, as they are kept
 
     def begin(self, shop):
-        """Gets out what is in storage, for a bench that has just been opened."""
+        """Gets out what is in storage and the lessons he has done, for a bench that has just been opened."""
         self.unread = circuit_project.open_storage(self.folder)
+        try:
+            self._learnt = circuit_project.learnt(self.folder)
+        except (OSError, ValueError, KeyError, TypeError):
+            self._learnt = set()
+            self.unread.append("the lessons you have done")
+        shop.learnt = set(self._learnt)
         shop.renewed()
+
+    def note(self, shop):
+        """Keeps the lessons he has done, when there is one more."""
+        if self.folder is not None and shop.learnt != self._learnt:
+            circuit_project.keep_learnt(self.folder, shop.learnt)
+            self._learnt = set(shop.learnt)
 
     def asked(self, shop, command, what):
         """Does it. What to say, or None."""
@@ -203,8 +216,7 @@ class Desk:
                 return f"There is no program {name}. There are: {', '.join(there)}"
             source = there[name]
         self._edited.pop(board, None)
-        shop.remember()
-        shop.state.turned[board] = source
+        shop.load(board, source)
         return f"Making the program {called} for the {board}" if called else f"Making the program for the {board}"
 
     def edit_program(self, shop, what):

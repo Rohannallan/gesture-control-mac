@@ -293,10 +293,14 @@ without saying her name. Without a connection she understands about three new se
 wrong one.
 
 **The electronics bench.** Once: `brew install libngspice`. Then "Ruby, open the electronics bench", or
-`--model "electronics bench"`. It opens in **learner mode**: a lesson, "Light your first LED", says on a card what to do
-and why, and a dotted line shows the move. Pinch "Next" or an answer, or say "Ruby, next", "two", "go back", "say that
-again", "do this one for me" or "give me a hint". It goes on by itself when the circuit is right, and ends with you building
-it alone. **Expert mode** (key `l`, or say it) has no lesson, only the instruments. "Look inside the board" (key `v`) shows the
+`--model "electronics bench"`. It opens in **learner mode**: 18 lessons, one for each kind of part in the box, from "Light
+your first LED" to the Arduino and the parts of a robot. Each says on a card what a part does, the science of it and what
+happens when it is joined to others; you guess before you switch on, break things on purpose, and end each lesson building
+it alone. Pinch "Next" or an answer, or say "Ruby, next", "two", "go back", "say that again", "do this one for me" or
+"give me a hint". It goes on by itself when the circuit is right. Pinch "Lessons" or say "show the lessons" to choose one;
+"lesson 3", "the transistor lesson" or "teach me about capacitors" opens it, and "next lesson" the first not done. Those
+you finish are kept, in `projects/lessons.json`. **Expert mode** (key `l`, or say it) has no lesson: the parts box,
+projects and storage, and Ruby builds with you as a partner. "Look inside the board" (key `v`) shows the
 metal strips in it and, with the power on in expert mode, the volts on each.
 
 Pinch a leg, a wire's end or a part and take it over a hole; the board comes nearer while you carry something over it.

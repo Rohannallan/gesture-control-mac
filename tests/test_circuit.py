@@ -9,16 +9,17 @@ from scipy.spatial.transform import Rotation
 from gesture_control import circuit
 from gesture_control.bench import Bench
 from gesture_control.circuit import Device, Heat, State, solve
+from gesture_control.circuit_courses import LED
 from gesture_control.circuit_library import DRAWERS, make
 from gesture_control.circuit_parts import BATTERY_AT, HOLES, legs, strip
 from gesture_control.circuit_sense import advice, levels
-from gesture_control.circuit_lesson import STEPS
 from gesture_control.circuit_shop import BUTTONS
 from gesture_control.circuit_words import BENCH, understood
 from gesture_control.manipulate import Hand
 from gesture_control.viewpoint import HALF_UP
 from gesture_control.workshop_words import steps
 
+STEPS = LED.steps
 DT = 1 / 60
 try:
     solve((make("battery"),), {}, State())

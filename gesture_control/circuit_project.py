@@ -6,6 +6,7 @@ netlist is where a printed circuit board begins. Everything stays on this Mac:
     projects/arm/project.json              a project
     projects/robots/arm/project.json       a project in a space, called "robots/arm"
     projects/storage/blinker/module.json   what he built to use again, and every version before it in "before"
+    projects/lessons.json                  the lessons he has done to the end
 """
 
 import csv
@@ -25,7 +26,7 @@ from gesture_control.circuit_parts import board_parts
 
 LAST = "last build"
 STORAGE = "storage"
-_FILE, _MODULE_FILE, _VERSION = "project.json", "module.json", 1
+_FILE, _MODULE_FILE, _LESSONS, _VERSION = "project.json", "module.json", "lessons.json", 1
 _REFS = {"battery": "BT", "resistor": "R", "led": "D", "diode": "D", "capacitor": "C", "electrolytic": "C",
          "inductor": "L", "button": "SW", "switch": "SW", "dial": "RV", "buzzer": "BZ", "motor": "M", "relay": "K",
          "npn": "Q", "pnp": "Q", "nmos": "Q", "light sensor": "R", "temperature sensor": "TH", "display": "DS",
@@ -89,6 +90,22 @@ def saved(folder):
     paths = [path for many in (f"*/{_FILE}", f"*/*/{_FILE}") for path in Path(folder).glob(many)]
     found = [(path.stat().st_mtime, path.parent.relative_to(folder).as_posix()) for path in paths]
     return [name for _, name in sorted(found, reverse=True) if name.split("/")[0] != STORAGE]
+
+
+def learnt(folder):
+    """The titles of the lessons he has done to the end. Raises ValueError when the file cannot be read."""
+    path = None if folder is None else Path(folder) / _LESSONS
+    if path is None or not path.is_file():
+        return set()
+    kept = json.loads(path.read_text(encoding="utf-8"))
+    if kept.get("version") != _VERSION:
+        raise ValueError
+    return set(kept["learnt"])
+
+
+def keep_learnt(folder, titles):
+    """Raises OSError when it cannot be written."""
+    _write(Path(folder) / _LESSONS, {"version": _VERSION, "learnt": sorted(titles)})
 
 
 def found(names, said):

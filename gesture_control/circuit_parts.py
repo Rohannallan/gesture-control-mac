@@ -40,6 +40,14 @@ HOLES = {(column, row): hole_at(column, row) for column in range(1, COLUMNS + 1)
 HOLES.update({(column, row): hole_at(column, row) for row in RAILS for column in _RAILED})
 
 
+_RAIL_NAMES = {name: row for row, (name, _) in RAILS.items()}
+
+
+def rail(name):
+    """The holes of "plus rail" and the like, by their first one, or None."""
+    return (1, _RAIL_NAMES[name]) if name in _RAIL_NAMES else None
+
+
 def strip(hole):
     """The holes that are joined to this one, itself with them: five, or all of a rail."""
     column, row = hole
@@ -910,7 +918,7 @@ def board_parts():
     return (_bench(), *_board(), *_strips())
 
 
-# Where what the lesson needs lies before it is used: (x, y) of its first leg, or of a loose end.
+# Where what the first lesson needs lies before it is used: (x, y) of its first leg, or of a loose end.
 KIT = {
     "470 ohm resistor": (25.0, 9.6),
     "100 ohm resistor": (25.0, 5.6),
@@ -924,3 +932,43 @@ KIT = {
     "orange wire": ((-12.0, -21.2), (-6.0, -21.2)),
 }
 BATTERY_ENDS = (-15.0, 16.0), (-21.0, 15.0)  # of its plus and its minus
+_WIRE_SLOTS = tuple((x, -17.8 - 1.3 * row) for row in range(3) for x in (-26.0, -19.0, -12.0, -5.0, 2.0, 9.0, 16.0))
+_KIT_LEFT, _KIT_TOP, _KIT_LOW = 23.0, 14.0, -24.0  # the mat beside the board, where the parts box is otherwise
+
+
+@lru_cache(maxsize=None)
+def kit_places(names):
+    """Where what a lesson needs lies before it is used, as KIT: the first lesson's where they lie in it, a wire on
+    the mat in front of the board, the rest in columns beside it. A thing that stays on the mat has None: it goes
+    where there is room for it."""
+    places, wires, x, y, wide = {}, iter(_WIRE_SLOTS), _KIT_LEFT, _KIT_TOP, 0.0
+    in_front = not any(kind_of(name).device.kind in BODIES for name in names)  # or there, under what lies there
+    for name in names:
+        kind = kind_of(name).device.kind
+        if kind in BODIES:
+            places[name] = None
+        elif set(names) <= set(KIT):
+            places[name] = KIT[name]
+        elif kind == "wire" and in_front:
+            at = next(wires)
+            places[name] = at, (at[0] + 5.0, at[1])
+        elif kind == "wire":
+            if y - 1.6 < _KIT_LOW:
+                x, y, wide = x + wide + 5.0, _KIT_TOP, 0.0
+            places[name] = (x, y - 1.6), (x + 5.0, y - 1.6)
+            y, wide = y - 2.6, max(wide, 5.0)
+        else:
+            spread = np.array(list(legs(name).values()))
+            on_side, _, away = lies(base_of(name))
+            if on_side:  # its body behind its legs, and its legs out in front
+                up, gap, right = max(spread[:, 1].max(), away) + 1.4, 1.6 + away, spread[:, 0].max() + 1.6
+            else:  # standing: as far as its body reaches each way, and what is tall is seen further back
+                body = np.vstack([part.vertices for part in _shape(base_of(name))])
+                up, gap = body[:, 1].max() + 0.6 + 0.8 * body[:, 2].max(), 1.6 - body[:, 1].min()
+                right = body[:, 0].max() + 0.6
+            if y - up - gap < _KIT_LOW:
+                x, y, wide = x + wide + 5.0, _KIT_TOP, 0.0  # room for the names beside them
+            places[name] = (x, y - up)
+            y, wide = y - up - gap, max(wide, right)
+    return places
+

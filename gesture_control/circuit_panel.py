@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 from gesture_control.circuit import FAR_CM, LED_MOST_A, RESISTOR_MOST_W, SONAR_CM
-from gesture_control.circuit_lesson import STEPS, TITLE
+from gesture_control.circuit_courses import COURSES
 from gesture_control.circuit_parts import label
 from gesture_control.circuit_sense import turns
 from gesture_control.circuit_shop import BUTTONS
@@ -15,7 +15,8 @@ from gesture_control.circuit_shop import BUTTONS
 _PLACE = -0.98, 0.43, 0.98, 0.96  # left, low, right, high, in halves of the screen's height from its middle
 _CARD, _EDGE, _FAINT = (244, 248, 249), (186, 190, 192), (216, 220, 222)  # BGR
 _INK, _SOFT, _DO, _RED = (34, 32, 30), (84, 80, 76), (150, 84, 20), (40, 40, 200)
-_NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "slow": "Slow motion",
+_NAMES = {"next": "Next", "expert": "Expert mode", "lesson": "Learner mode", "lessons": "Lessons",
+          "slow": "Slow motion",
           "projects": "Projects",
           "rewind": "Rewind 5 s", "code": "Program", "floor": "Let it drive"}
 _ROWS, _COLUMNS = 5, 3
@@ -35,9 +36,12 @@ class Panel:
         left, top, right, low = _box(_PLACE, w, h)
         taught = shop.lesson is not None
         shelf = tuple(shop.shelf or ())
+        choosing = tuple(sorted(shop.learnt)) if shop.choosing else None
         code = None if shop.program is None or shelf or taught else _code(shop)
-        what = h, w, tuple(sorted(pointed)), taught, shelf, code, (_lesson if taught else _instruments)(shop)
-        if shelf:
+        what = h, w, tuple(sorted(pointed)), taught, shelf, choosing, code, (_lesson if taught else _instruments)(shop)
+        if choosing is not None:
+            low = _box(BUTTONS[f"course {len(COURSES)}"], w, h)[3] + round(18 * h / 980)
+        elif shelf:
             low = _box(BUTTONS[f"shelf {len(shelf)}"], w, h)[3] + round(18 * h / 980)
         elif code:
             low = top + round((98 + _LINE * max(len(code[1]), 8)) * h / 980)
@@ -47,7 +51,10 @@ class Panel:
             self._made, self._unit = what, h / 980
             self._card = np.zeros((low - top, right - left, 3), np.uint8)
             self._card[:] = _CARD
-            if shelf:
+            if choosing is not None:
+                self._words(f"The lessons, {len(choosing)} of {len(COURSES)} done. Pinch one to begin it", 24, 34, 15,
+                            _DO, 500)
+            elif shelf:
                 self._words("Your projects. Pinch one to open it", 24, 34, 15, _DO, 500)
             elif code:
                 self._draw_code(*code)
@@ -55,6 +62,9 @@ class Panel:
                 (self._draw_lesson if taught else self._draw_instruments)(*what[-1])
             for name in shop.buttons():
                 x, y, x2, y2 = _box(BUTTONS[name], w, h)
+                if name.startswith("course"):
+                    self._course(int(name[7:]), choosing, (x - left, y - top, x2 - left, y2 - top), name in pointed)
+                    continue
                 if name.startswith("shelf"):
                     self._project(*shelf[int(name[6:]) - 1], (x - left, y - top, x2 - left, y2 - top), name in pointed)
                     continue
@@ -70,10 +80,11 @@ class Panel:
         piece = picture[top:low, left:right]
         piece[:] = self._card
 
-    def _draw_lesson(self, at, title, do, why, trouble):
-        self._words(f"{TITLE}   {at + 1} of {len(STEPS)}", 24, 34, 15, _DO, 500)
-        across, gap = 700 / len(STEPS), 4
-        for i in range(len(STEPS)):
+    def _draw_lesson(self, course, at, title, do, why, trouble):
+        steps = len(course.steps)
+        self._words(f"Lesson {COURSES.index(course) + 1}: {course.title}   {at + 1} of {steps}", 24, 34, 15, _DO, 500)
+        across, gap = 700 / steps, 4
+        for i in range(steps):
             x, colour = 24 + i * across, _DO if i <= at else _FAINT
             cv2.line(self._card, self._at(x, 48), self._at(x + across - gap, 48), colour,
                      max(round(2 * self._unit), 1))
@@ -144,6 +155,21 @@ class Panel:
                 words = words.rstrip(".")[:-2] + "..."
             self._words(words, x, y + 43, 13.5, _SOFT)
 
+    def _course(self, number, learnt, box, pointed):
+        """A lesson to begin, with whether he has done it."""
+        left, top, right, low = box
+        course = COURSES[number - 1]
+        cv2.rectangle(self._card, (left, top), (right, low), (232, 240, 244) if pointed else (236, 240, 241), -1)
+        cv2.rectangle(self._card, (left, top), (right, low), _DO if pointed else _EDGE, 1)
+        x, y = left / self._unit + 12, (top + low) / 2 / self._unit + 5.5
+        self._words(f"{number}", x, y, 15, _DO, 600)
+        title, room = course.title, (right - left) / self._unit - 92
+        while self._wide(title, 15, 500) > room:
+            title = title.rstrip(".")[:-2] + "..."
+        self._words(title, x + 26, y, 15, _INK, 500)
+        if course.title in learnt:
+            self._words("done", right / self._unit - 48, y, 13.5, _DO, 600)
+
     def _button(self, words, box, pointed, strong):
         left, top, right, low = box
         fill = (120, 62, 10) if pointed else _DO if strong else _CARD
@@ -163,7 +189,7 @@ def _box(place, w, h):
 
 def _lesson(shop):
     lesson, step = shop.lesson, shop.lesson.step
-    return lesson.at, step.title, lesson.words(step.do), lesson.words(step.why), lesson.trouble()
+    return lesson.course, lesson.at, step.title, lesson.words(step.do), lesson.words(step.why), lesson.trouble()
 
 
 def _code(shop):

@@ -11,7 +11,7 @@ import numpy as np
 
 from gesture_control.circuit import LED_SEEN_A
 from gesture_control.circuit_panel import Panel
-from gesture_control.circuit_parts import HOLES, KIT, MAT, METER_FACE, legs, strip
+from gesture_control.circuit_parts import HOLES, MAT, METER_FACE, legs, strip
 from gesture_control.circuit_sense import levels
 
 _PALE, _MARK, _FLOW = (226, 228, 226), (0, 108, 240), (20, 150, 245)  # BGR
@@ -79,7 +79,7 @@ def over(picture, view, shop, hands, now):
         lying = shop.lying()
         for name, text in _KIND_WORDS.items():
             if (name, None) in lying:
-                x, y = KIT[name]
+                x, y = shop.kit()[name]
                 across, up = (7.6, 0.75) if "resistor" in name else (1.2, -2.4) if name == "switch" else (0.6, -4.7)
                 words(text, see((x + across, y + up, MAT))[0], _PALE, 0.5)
 
