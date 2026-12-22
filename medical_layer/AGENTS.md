@@ -18,14 +18,18 @@ It protects the people it watches over and never judges, identifies or targets a
 
 ## Built by us
 
-- Our code, our models, our weights. No ready-made detection, pose, tracking or segmentation product
-  in the product.
+- Our code, our models, our weights, by default. An open model may ship only where we need one (owner, 18 December
+  2026): its licence, for code and weights, allows commercial use; our own attempt was measured beside it on the same
+  clips; the phase's note says why; and the owner said yes to the download.
 - Building blocks allowed: PyTorch, OpenCV, numpy, ONNX and what they need. Any other package only
   when a phase shows it is needed, written into the phase's note; permissive licences preferred.
 - Public data and footage only as training and test examples. Each set's source and terms go in
   `docs/medical_layer/DATA.md` before it is downloaded, and the owner says yes to each download.
 - Large existing models may be used **offline, only to pre-label training data** that a person then
-  confirms (owner, 12 December 2026). None of them ships in the product.
+  confirms (owner, 12 December 2026).
+- Weights meant to ship are trained only on pictures whose terms allow commercial use. COCO is filtered by photo licence.
+- Training uses real photos and footage only: no rotated pictures, cutouts, rendered or AI-made people, zooms or crops
+  (owner, 19 December 2026). The owner sees and approves the training recipe before each run.
 - Where something is hard, write our own logic for it rather than download something to cover it.
 - `gesture_control/`, `emergency/` and anything of Ruby's are never imported (tested).
 

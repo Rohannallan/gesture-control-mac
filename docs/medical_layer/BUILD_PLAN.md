@@ -25,8 +25,8 @@ source and makes the system better.
 
 ## Decisions this plan rests on (owner, 12 December 2026)
 
-- **Built by us.** Our code, our models, our weights. No ready-made detection, pose, tracking or
-  segmentation product. Public data and footage only as training examples, each set's terms recorded
+- **Built by us, by default.** Our code, our models, our weights. An open model is used only where we need one, under the
+  conditions in `medical_layer/AGENTS.md` (owner, 18 December 2026). Public data and footage only as training examples, each set's terms recorded
   before download. Building blocks allowed: PyTorch, OpenCV, numpy, ONNX. Where something is hard, we
   write our own logic for it rather than download something to cover it.
 - **3D and wireframe rendering wait** until the product works. 3D *measurement* (the floor, camera
@@ -175,14 +175,21 @@ what we see by eye; reference box chosen.
 **1.1 Public examples.** COCO 2017 (people boxes and body points), OOPS-Fall frames (real falls); other
 sets only after their terms are checked and the owner agrees.
 
-**1.2 Our own lying-people data.** The gap in public data. Three sources, all ours:
+**Real footage only (owner, 19 December 2026).** Training uses real photos and footage of real people. No rotated pictures, cut-out or
+pasted people, rendered or AI-made people, zooms or crops. The whole picture is only resized to the network's input. A zoom is allowed only
+for a closer look at a person already found. The earlier Blender and turning work is measured history, not the recipe.
+The full training recipe (sources, shares, every change to a picture) goes to the owner for a yes before each run.
+
+**1.2 Real people in every posture.** Lying, falling, sitting, running, bending, kneeling and unusual positions; men, women, children,
+older people; head seen and hidden; many places, cameras, light and weather. Sources, each with its terms in DATA.md before download:
+- Open Images photos listed as CC BY 2.0, chosen by their posture labels (result 30), every person boxed and checked;
+- real fall videos whose terms allow commercial use (GMDCSA24 so far), split by person;
 - the owner's recordings with consent (lying on floors, beds, sofas; different rooms and heights);
-- Blender renders of people lying, sitting and falling in many rooms, camera heights and lights,
-  labelled automatically because we made them;
 - frames from the benchmark's *training* part, labelled in our tool.
 
-**1.3 Our own augmentation logic.** Turning, perspective as seen from a ceiling or a high CCTV camera,
-blur, low light, compression, rain, crowds pasted in. It teaches the models what real cameras show.
+**1.3 A coverage chart.** Every picture is tagged by posture, age, clothes, light, place, camera height and whether the head is seen.
+Collection fills the empty cells. Many different real people and moments count; near-identical video frames do not. Open models may
+draft labels offline that a person confirms, and may later teach our model (owner, 19 December 2026).
 
 *Gate:* data counts per kind (standing, sitting, lying, far, crowded, overhead) reported; a sample of
 each checked by eye.
@@ -194,7 +201,8 @@ and box, written by us in PyTorch and trained from nothing on our GPU.
 
 - **2.1 First small run.** Train on a slice of COCO for minutes; the loss falls; boxes appear on test
   pictures. Measures GPU hours per epoch.
-- **2.2 Full training** on COCO and CrowdHuman people.
+- **2.2 Full training** on real people of every posture (phase 1.2). Our own model first; if it does not reach the pass mark, an open
+  model trained on the same data (owner, 19 December 2026).
 - **2.3 Lying and overhead people.** Trained further on phase 1.2 data. Our own logic: a lying person
   is long and low, so the network also predicts the body's angle, and the box follows the body, not
   the screen.

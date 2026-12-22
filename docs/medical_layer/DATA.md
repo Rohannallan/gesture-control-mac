@@ -53,6 +53,30 @@ Its linked Dropbox endpoint returned a content length of 102,967,273,958 bytes f
 `Anomaly-Detection-Dataset.zip` (about 103 GB). Research candidate only. Confirm terms and obtain
 the owner's approval before acquiring footage. No UCF archive downloaded.
 
+### Photos cleared for weights that ship, 18 December
+
+COCO photos carry their own Flickr licence. Of the 64,115 training photos with people, 10,322 are under Creative Commons
+Attribution and 382 have no known copyright restrictions: 10,704 in all. Only these train weights meant to ship
+(`CLEARED_LICENCES` in `medical_layer/vision/coco_people.py`). Share-alike (5,809) and no-derivatives (3,233) photos stay out
+until someone qualified has read those terms. The other 44,369 forbid commercial use. Attribution must be kept for every photo used.
+A photo licence does not cover the privacy of the people in it. val2017 is used only to measure, never to train.
+
+### Rendered people, 18 December
+
+`datasets/medical_layer/train/cutouts-01/` holds 3,840 pictures of a person alone on a clear background, 120 from each of the 32
+Blender scenes (`medical_layer/vision/blender/render_people.py`, seed 18). Bodies are MakeHuman (CC0). Motion is from the CMU
+motion capture database, free for all use under its published terms. Both are recorded in `datasets/blender/SOURCES.md`.
+Version 4 of every scene, 960 pictures, is held out and never trained on. They are placed into 4,651 cleared COCO photos that
+show a room, a street or a vehicle and have nobody labelled in them.
+
+### Real posture sources, 19 December
+
+The owner decided on 19 December to train on real photos and footage only: no rotation, cutouts, rendered people, zooms or crops.
+- `train/openimages/labels/`: [Open Images V7](https://storage.googleapis.com/openimages/web/index.html) posture and photo-source files and the
+  [MIAP extension](https://storage.googleapis.com/openimages/web/extended.html). Annotations CC BY 4.0, photos listed as CC BY 2.0 without warranty. Labels only.
+- `train/gmdcsa24/`: [GMDCSA24 v2.1](https://zenodo.org/records/13354453), archive MD5 `3d36f2c5c1a666b99639e4e9fd843efb` matches the publisher.
+  Zenodo says CC BY 4.0, the licence file inside says MIT. Both allow commercial use with credit. 4 people: split by person.
+
 ## Local surroundings intake · 14 December 2026
 
 `datasets/medical_layer/surroundings/inbox/` is the local arrival folder for authorised
