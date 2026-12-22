@@ -159,3 +159,8 @@ LOCAL_EDGE = 15
 REGIONAL_WAIT_NS = MAX_REFERENCE_US * 1000
 # Gym equipment crossed a marked floor edge at 10. Development-only comparison in result 23.
 EQUIPMENT_SHADE = 6
+
+# First people network, provisional. Checked only on COCO val2017 and eight draft
+# frames. See results/27-first-people-network.md. No live decision uses these.
+PERSON_SCORE = 0.30             # centre score needed to report a person
+PERSON_NMS = 0.60               # overlap above which the weaker box is a duplicate
